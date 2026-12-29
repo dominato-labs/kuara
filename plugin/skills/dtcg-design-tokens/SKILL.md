@@ -1,5 +1,6 @@
 ---
 name: dtcg-design-tokens
+license: MIT
 description: "Padronização de Design Tokens segundo W3C DTCG ($value, $type, $description), arquitetura em 3 camadas (Primitivo, Semântico, Componente) com espaço OKLCH, aliases com chaves simples e versionamento SemVer."
 ---
 

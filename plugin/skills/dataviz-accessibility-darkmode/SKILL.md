@@ -1,5 +1,6 @@
 ---
 name: dataviz-accessibility-darkmode
+license: MIT
 description: "Visualização de dados acessível e Dark Mode: paleta Okabe-Ito, sequenciais Viridis/Cividis, contraste WCAG 2.2 AA (4.5:1 e 3:1) com APCA Lc, elevação tonal sem preto puro e hierarquia Gestalt."
 ---
 

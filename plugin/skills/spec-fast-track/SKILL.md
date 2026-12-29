@@ -1,5 +1,6 @@
 ---
 name: spec-fast-track
+license: MIT
 description: "Fluxo inline para tarefas Tier 1 (escopo fechado em poucos arquivos, sem mudança de contrato ou superfície de segurança), com plano curto no chat, zero arquivos em specs/ e verify --fast."
 ---
 

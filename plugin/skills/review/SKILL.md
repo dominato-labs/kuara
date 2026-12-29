@@ -1,5 +1,6 @@
 ---
 name: review
+license: MIT
 description: "Auditoria independente baseada em evidências de uma mudança, PR ou spec concluída. Executa os sensores, inspeciona git diff, percorre checklist de escopo, testes, segurança e OWASP LLM/ASI/MCP e emite uma única linha VEREDITO PASS ou FAIL com achados blocker, major ou minor. Use antes de concluir uma entrega, commit relevante, PR ou deploy."
 ---
 

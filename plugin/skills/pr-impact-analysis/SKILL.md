@@ -1,5 +1,6 @@
 ---
 name: pr-impact-analysis
+license: MIT
 description: "Análise estruturada de raio de impacto (blast radius), contratos quebrados, migrações e riscos operacionais antes de concluir entregas Tier 2, sem substituir auditoria independente."
 ---
 

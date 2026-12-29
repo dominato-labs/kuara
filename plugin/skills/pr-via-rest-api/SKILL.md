@@ -1,5 +1,6 @@
 ---
 name: pr-via-rest-api
+license: MIT
 description: "Cria Pull Requests no GitHub via API REST HTTPS usando git credential fill em memória quando o GitHub MCP retorna 404 em repositórios privados ou quando o CLI gh não está disponível."
 ---
 

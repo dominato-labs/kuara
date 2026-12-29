@@ -1,5 +1,6 @@
 ---
 name: openapi-contract-first
+license: MIT
 description: "Fluxo OpenAPI 3.1 contract-first entre backend Python e frontend TypeScript: exportação determinística offline com sort_keys=True, geração tipada com openapi-typescript --read-write-markers, gate de zero drift em CI, cliente openapi-fetch e mocks openapi-msw."
 ---
 

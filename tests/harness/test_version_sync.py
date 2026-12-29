@@ -138,3 +138,34 @@ def test_foundational_adrs_exist_and_document_invariants() -> None:
         "dabs-sanity",
     ):
         assert term in adr_0003_text, f"ADR-0003 misses {term}"
+
+
+def test_plugin_json_mit_metadata() -> None:
+    plugin_data = cast(
+        dict[str, object],
+        json.loads((REPO_ROOT / "plugin" / "plugin.json").read_text(encoding="utf-8")),
+    )
+    assert plugin_data.get("license") == "MIT"
+    assert plugin_data.get("repository") == "https://github.com/MatheusR0drigues/kuara"
+    assert plugin_data.get("homepage") == "https://github.com/MatheusR0drigues/kuara"
+
+
+def test_all_52_skills_declare_mit_license() -> None:
+    skill_files = sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
+    assert len(skill_files) == 52
+    missing: list[str] = []
+    for skill_path in skill_files:
+        text = skill_path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        if not lines or lines[0].strip() != "---":
+            missing.append(skill_path.parent.name)
+            continue
+        try:
+            end_idx = lines[1:].index("---") + 1
+        except ValueError:
+            missing.append(skill_path.parent.name)
+            continue
+        frontmatter = lines[1:end_idx]
+        if not any(line.strip() == "license: MIT" for line in frontmatter):
+            missing.append(skill_path.parent.name)
+    assert missing == [], f"Skills missing `license: MIT` frontmatter: {missing}"

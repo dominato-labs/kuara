@@ -1,5 +1,6 @@
 ---
 name: auth-bff-oauth
+license: MIT
 description: "Padrão Backend-for-Frontend (BFF) com OAuth 2.1 + PKCE, cookies __Host- HttpOnly Secure SameSite=Lax, proteção CSRF, rotação de refresh token e proibição de JWT em localStorage."
 ---
 

@@ -33,6 +33,11 @@ class ProjectMeta:
     version: str
     description: str
     requires_python: str
+    license_expression: str
+    license_files: tuple[str, ...]
+    authors: tuple[tuple[str, str], ...]
+    urls: tuple[tuple[str, str], ...]
+    classifiers: tuple[str, ...]
     scripts: tuple[tuple[str, str], ...]
 
     @property
@@ -64,6 +69,39 @@ def _load_meta(root: Path) -> ProjectMeta:
     version = str(project["version"])
     description = str(project.get("description", ""))
     requires_python = str(project.get("requires-python", ">=3.11"))
+    raw_license = project.get("license", "")
+    license_expression = raw_license.strip() if isinstance(raw_license, str) else ""
+    raw_license_files = project.get("license-files", [])
+    license_files: list[str] = []
+    if isinstance(raw_license_files, list):
+        for raw_item in cast(list[object], raw_license_files):
+            rel = Path(str(raw_item))
+            if rel.is_absolute():
+                raise ValueError(f"license file must be relative: `{raw_item}`")
+            _ensure_safe_file(root, rel)
+            license_files.append(rel.as_posix())
+    raw_authors = project.get("authors", [])
+    authors: list[tuple[str, str]] = []
+    if isinstance(raw_authors, list):
+        for raw_author in cast(list[object], raw_authors):
+            if isinstance(raw_author, dict):
+                author_map = cast(dict[str, object], raw_author)
+                author_name = str(author_map.get("name", "")).strip()
+                author_email = str(author_map.get("email", "")).strip()
+                if author_name or author_email:
+                    authors.append((author_name, author_email))
+    raw_urls = project.get("urls", {})
+    urls: list[tuple[str, str]] = []
+    if isinstance(raw_urls, dict):
+        for label, target_url in cast(dict[str, object], raw_urls).items():
+            urls.append((str(label), str(target_url)))
+    raw_classifiers = project.get("classifiers", [])
+    classifiers: list[str] = []
+    if isinstance(raw_classifiers, list):
+        for item in cast(list[object], raw_classifiers):
+            text = str(item).strip()
+            if text:
+                classifiers.append(text)
     raw_scripts = project.get("scripts", {})
     scripts: list[tuple[str, str]] = []
     if isinstance(raw_scripts, dict):
@@ -75,6 +113,11 @@ def _load_meta(root: Path) -> ProjectMeta:
         version=version,
         description=description,
         requires_python=requires_python,
+        license_expression=license_expression,
+        license_files=tuple(license_files),
+        authors=tuple(authors),
+        urls=tuple(urls),
+        classifiers=tuple(classifiers),
         scripts=tuple(scripts),
     )
 
@@ -147,12 +190,27 @@ def _walk_safe_files(root: Path, rel_dir: Path, *, suffix: str | None = None) ->
 
 def _render_metadata(meta: ProjectMeta) -> bytes:
     lines = [
-        "Metadata-Version: 2.1",
+        "Metadata-Version: 2.4",
         f"Name: {meta.name}",
         f"Version: {meta.version}",
     ]
     if meta.description:
         lines.append(f"Summary: {meta.description}")
+    for author_name, author_email in meta.authors:
+        if author_name and author_email:
+            lines.append(f"Author-email: {author_name} <{author_email}>")
+        elif author_email:
+            lines.append(f"Author-email: {author_email}")
+        elif author_name:
+            lines.append(f"Author: {author_name}")
+    if meta.license_expression:
+        lines.append(f"License-Expression: {meta.license_expression}")
+    for license_file in meta.license_files:
+        lines.append(f"License-File: {license_file}")
+    for classifier in meta.classifiers:
+        lines.append(f"Classifier: {classifier}")
+    for label, target_url in meta.urls:
+        lines.append(f"Project-URL: {label}, {target_url}")
     if meta.requires_python:
         lines.append(f"Requires-Python: {meta.requires_python}")
     return ("\n".join(lines) + "\n").encode("utf-8")
@@ -174,13 +232,18 @@ def _render_entry_points(meta: ProjectMeta) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _dist_info_files(meta: ProjectMeta) -> dict[str, bytes]:
+def _dist_info_files(root: Path, meta: ProjectMeta) -> dict[str, bytes]:
     dist_info = meta.dist_info
-    return {
+    files: dict[str, bytes] = {
         f"{dist_info}/METADATA": _render_metadata(meta),
         f"{dist_info}/WHEEL": _render_wheel_file(),
         f"{dist_info}/entry_points.txt": _render_entry_points(meta),
     }
+    for rel_posix in meta.license_files:
+        files[f"{dist_info}/licenses/{rel_posix}"] = _ensure_safe_file(
+            root, Path(rel_posix)
+        ).read_bytes()
+    return files
 
 
 def _sha256_record_digest(data: bytes) -> str:
@@ -229,7 +292,7 @@ def _collect_wheel_files(root: Path, meta: ProjectMeta) -> dict[str, bytes]:
     for single in SINGLE_FILE_ALLOWLIST:
         rel = Path(single)
         files[f"kuara/_kit/{rel.as_posix()}"] = _ensure_safe_file(root, rel).read_bytes()
-    files.update(_dist_info_files(meta))
+    files.update(_dist_info_files(root, meta))
     return files
 
 
@@ -241,6 +304,8 @@ def _collect_sdist_files(root: Path, meta: ProjectMeta) -> dict[str, bytes]:
             raise ValueError(f"refusing to package symlink `{top_file}`")
         if candidate.is_file():
             files[top_file] = _ensure_safe_file(root, Path(top_file)).read_bytes()
+    for rel_posix in meta.license_files:
+        files[rel_posix] = _ensure_safe_file(root, Path(rel_posix)).read_bytes()
     for rel in _walk_safe_files(root, Path("src/kuara"), suffix=".py"):
         files[rel.as_posix()] = _ensure_safe_file(root, rel).read_bytes()
     for rel in _walk_safe_files(root, Path("scripts/harness"), suffix=".py"):
@@ -255,12 +320,15 @@ def _collect_sdist_files(root: Path, meta: ProjectMeta) -> dict[str, bytes]:
 
 
 def _write_metadata_dir(metadata_directory: str) -> str:
-    meta = _load_meta(REPO_ROOT)
+    root = REPO_ROOT
+    meta = _load_meta(root)
     target_dir = Path(metadata_directory) / meta.dist_info
     target_dir.mkdir(parents=True, exist_ok=True)
-    for arcname, payload in sorted(_dist_info_files(meta).items()):
-        filename = Path(arcname).name
-        (target_dir / filename).write_bytes(payload)
+    for arcname, payload in sorted(_dist_info_files(root, meta).items()):
+        rel_inside = Path(arcname).relative_to(meta.dist_info)
+        target = target_dir / rel_inside
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
     return meta.dist_info
 
 
@@ -322,7 +390,7 @@ def build_editable(
     src_dir = (root / "src").resolve()
     files: dict[str, bytes] = {
         "kuara.pth": f"{src_dir.as_posix()}\n".encode(),
-        **_dist_info_files(meta),
+        **_dist_info_files(root, meta),
     }
     out_dir = Path(wheel_directory)
     out_dir.mkdir(parents=True, exist_ok=True)

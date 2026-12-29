@@ -1,5 +1,6 @@
 ---
 name: cross-repo-handoff
+license: MIT
 description: "Protocolo de programação agêntica multi-repositório sem Context Rot: mapa frio docs/context/ecosystem-contracts.md (<= 1024 tokens), Handoff Brief extrativo (<= 1500 tokens), ordem Producer-First em 3 ondas e sessão única por repositório."
 ---
 

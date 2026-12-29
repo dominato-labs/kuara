@@ -1,5 +1,6 @@
 ---
 name: ai-first-pipelines
+license: MIT
 description: "Arquitetura Agent-Operable e estágios de IA/LLM em lote no Databricks Lakehouse (ai_query, funções nativas, WAP, FinOps, quarentena LGPD e OWASP LLM/ASI). Use ao projetar ou revisar pipelines de dados testáveis por agentes e inferência batch segura. Delegue Medallion/Lakeflow (medallion-lakeflow), tuning físico Spark/Delta (spark-delta-optimization), ODCS (data-contracts-odcs), schema drift (schema-drift-gatekeeper), DABs/CI (dataops-ci-cd) e filas/streaming (etl-queue-wip)."
 ---
 

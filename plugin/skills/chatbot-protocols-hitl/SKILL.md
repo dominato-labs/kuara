@@ -1,5 +1,6 @@
 ---
 name: chatbot-protocols-hitl
+license: MIT
 description: "Protocolos e seguranca para chatbots em producao: MCP stateless 2026-07-28, pilha AG-UI/A2UI/MCP Apps/A2A, riscos OWASP ASI01-ASI10, isolamento CaMeL e Human-in-the-Loop graduado por risco."
 ---
 

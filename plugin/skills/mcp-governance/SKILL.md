@@ -1,5 +1,6 @@
 ---
 name: mcp-governance
+license: MIT
 description: "Auditoria e governança de servidores MCP (MCP03, MCP09, MCP10): fixação exata sem @latest ou npx -y, controles 1P HTTPS (allowlist, TLS 1.2+, TOFU SHA-256, DLP), stdio no Windows, orçamento de contexto e higiene STDIO."
 ---
 

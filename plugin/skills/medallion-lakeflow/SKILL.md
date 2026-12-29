@@ -1,5 +1,6 @@
 ---
 name: medallion-lakeflow
+license: MIT
 description: "Arquitetura Medallion (Bronze, Silver, Gold) e pipelines Lakeflow com Expectations, DQX v0.18, Metric Views YAML 1.1, Unity Ontology, Lakeflow Connect, LGPD com Deletion Vectors e Functional Core. Use ao projetar ou revisar pipelines Databricks/Spark em camadas e contratos Unity Catalog. Não use para otimização física de shuffle/Delta (use spark-delta-optimization) ou workflows CI/CD (use dataops-ci-cd)."
 ---
 

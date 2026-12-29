@@ -1,5 +1,6 @@
 ---
 name: vault-graph-rag
+license: MIT
 description: "Navegação em grafos de conhecimento Markdown/Obsidian por camadas (catálogo -> hubs -> notas atômicas -> trechos com linha exata) para economizar tokens e preservar contexto."
 ---
 

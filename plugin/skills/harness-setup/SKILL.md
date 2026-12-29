@@ -1,5 +1,6 @@
 ---
 name: harness-setup
+license: MIT
 description: "Diagnostica o porte do repositório (Perfis 1, 2 e 3), instala o harness local via cli.py init com os packs adequados e organiza as camadas Quente, Morna e Fria de contexto e contratos, validando com doctor e verify. Use ao inicializar, especializar ou migrar o harness e a arquitetura de contexto de um projeto."
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: chatbot-evals-llmops
+license: MIT
 description: "Avaliacao continua e LLMOps para chatbots: metrica de consistencia pass^k, avaliacao em 4 camadas de tool calling, higiene de eval harness, OpenTelemetry GenAI e playbook de adocao em 5 marcos."
 ---
 
