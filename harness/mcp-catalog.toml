@@ -1,4 +1,4 @@
-# Catalogo declarativo de servidores MCP curados para o ai-harness (SSOT, opt-in).
+# Catalogo declarativo de servidores MCP curados para o kuara (SSOT, opt-in).
 # Este arquivo e somente leitura e nunca cria nem altera configuracoes MCP do usuario.
 
 schema_version = 1
@@ -6,11 +6,11 @@ schema_version = 1
 [[servers]]
 id = "spec-board-mcp"
 display_name = "Spec Board MCP (Local RO)"
-maintainer = "ai-harness"
+maintainer = "kuara"
 provenance = "first-party"
 maturity = "Pre-1.0"
-verified_at = "2026-12-21"
-official_docs_url = "https://github.com/devinato/ai-harness"
+verified_at = "2026-12-29"
+official_docs_url = "https://github.com/MatheusR0drigues/kuara"
 protocol_revision = "2025-03-26"
 transport = "stdio"
 pinned_artifact = "packages/spec-board-mcp@0.1.0"
@@ -35,18 +35,18 @@ external_egress_or_write = false
 [servers.snippets.antigravity]
 config_path = "~/.gemini/config/mcp_config.json"
 server_key = "spec-board-mcp"
-config = { command = "node", args = ["/path/to/ai-harness/packages/spec-board-mcp/dist/server.mjs"] }
+config = { command = "node", args = ["/path/to/kuara/packages/spec-board-mcp/dist/server.mjs"] }
 
 [servers.snippets.claude_code]
 config_path = "~/.claude.json"
 server_key = "spec-board-mcp"
-config = { type = "stdio", command = "node", args = ["/path/to/ai-harness/packages/spec-board-mcp/dist/server.mjs"] }
+config = { type = "stdio", command = "node", args = ["/path/to/kuara/packages/spec-board-mcp/dist/server.mjs"] }
 
 [servers.snippets.claude_desktop]
 mode = "stdio-json"
 config_path = "claude_desktop_config.json"
 server_key = "spec-board-mcp"
-config = { command = "node", args = ["/path/to/ai-harness/packages/spec-board-mcp/dist/server.mjs", "--workspace", "/path/to/consumer-repo"] }
+config = { command = "node", args = ["/path/to/kuara/packages/spec-board-mcp/dist/server.mjs", "--workspace", "/path/to/consumer-repo"] }
 
 [[servers]]
 id = "microsoft-learn"
@@ -442,6 +442,139 @@ mode = "stdio-json"
 config_path = "claude_desktop_config.json"
 server_key = "playwright-qa-isolated"
 config = { command = "docker", args = ["run", "-i", "--rm", "--init", "mcr.microsoft.com/playwright/mcp:v0.0.88", "--headless", "--isolated", "--caps=testing"] }
+
+[[servers]]
+id = "dbhub"
+display_name = "Bytebase DBHub Postgres/SQL MCP (Read-Only)"
+maintainer = "Bytebase"
+provenance = "first-party"
+maturity = "GA"
+verified_at = "2026-12-29"
+official_docs_url = "https://github.com/bytebase/dbhub"
+protocol_revision = "2025-03-26"
+transport = "stdio"
+pinned_artifact = "@bytebase/dbhub@2.9.0"
+version_pinning_mode = "exact-version"
+read_only_enforced = true
+read_only_mechanism = "Pinned @bytebase/dbhub@2.9.0 with --config .harness/dbhub.readonly.toml (readonly=true on execute_sql) and SELECT-only DB role"
+required_ro_markers = ["--config", "dbhub.readonly.toml"]
+auth_model = "dsn-in-local-readonly-toml"
+required_scopes = ["SELECT"]
+required_env_vars = []
+recommended_scope = "project"
+context_loading_policy = "deferred"
+eager_tools = []
+domains = ["python", "data-engineering", "postgres"]
+privacy_notice = ""
+
+[servers.trifecta]
+reads_private_data = true
+ingests_untrusted_content = false
+external_egress_or_write = false
+
+[servers.snippets.antigravity]
+config_path = ".agents/mcp_config.json"
+server_key = "dbhub"
+config = { command = "npx", args = ["--no-install", "@bytebase/dbhub@2.9.0", "--config", ".harness/dbhub.readonly.toml"] }
+
+[servers.snippets.claude_code]
+config_path = ".mcp.json"
+server_key = "dbhub"
+config = { type = "stdio", command = "npx", args = ["--no-install", "@bytebase/dbhub@2.9.0", "--config", ".harness/dbhub.readonly.toml"] }
+
+[servers.snippets.claude_desktop]
+mode = "stdio-json"
+config_path = "claude_desktop_config.json"
+server_key = "dbhub"
+config = { command = "npx", args = ["--no-install", "@bytebase/dbhub@2.9.0", "--config", ".harness/dbhub.readonly.toml"] }
+
+[[servers]]
+id = "sentry-mcp"
+display_name = "Sentry MCP Server (Read-Only Inspect)"
+maintainer = "Sentry"
+provenance = "first-party"
+maturity = "GA"
+verified_at = "2026-12-29"
+official_docs_url = "https://docs.sentry.io/product/sentry-mcp/"
+protocol_revision = "2025-03-26"
+transport = "stdio"
+pinned_artifact = "@sentry/mcp-server@4.9.0"
+version_pinning_mode = "exact-version"
+read_only_enforced = true
+read_only_mechanism = "Pinned @sentry/mcp-server@4.9.0 restricted to --skills=inspect with read-only token scopes"
+required_ro_markers = ["--skills=inspect"]
+auth_model = "pat-env"
+required_scopes = ["org:read", "project:read", "team:read", "event:read"]
+required_env_vars = ["SENTRY_ACCESS_TOKEN"]
+recommended_scope = "project"
+context_loading_policy = "deferred"
+eager_tools = []
+domains = ["python", "node", "web-ui", "web-bff", "observability"]
+privacy_notice = ""
+
+[servers.trifecta]
+reads_private_data = true
+ingests_untrusted_content = true
+external_egress_or_write = false
+
+[servers.snippets.antigravity]
+config_path = ".agents/mcp_config.json"
+server_key = "sentry-mcp"
+config = { command = "npx", args = ["--no-install", "@sentry/mcp-server@4.9.0", "--skills=inspect"] }
+
+[servers.snippets.claude_code]
+config_path = ".mcp.json"
+server_key = "sentry-mcp"
+config = { type = "stdio", command = "npx", args = ["--no-install", "@sentry/mcp-server@4.9.0", "--skills=inspect"] }
+
+[servers.snippets.claude_desktop]
+mode = "stdio-json"
+config_path = "claude_desktop_config.json"
+server_key = "sentry-mcp"
+config = { command = "npx", args = ["--no-install", "@sentry/mcp-server@4.9.0", "--skills=inspect"] }
+
+[[servers]]
+id = "linear-readonly"
+display_name = "Linear MCP (Read-Only)"
+maintainer = "Linear"
+provenance = "first-party"
+maturity = "GA"
+verified_at = "2026-12-29"
+official_docs_url = "https://linear.app/docs/mcp"
+protocol_revision = "2025-03-26"
+transport = "streamable-http"
+endpoint = "https://mcp.linear.app/mcp/readonly"
+version_pinning_mode = "remote-tofu-sha256"
+read_only_enforced = true
+read_only_mechanism = "Dedicated Linear /mcp/readonly endpoint exposing only read tools with read-only OAuth/API scope"
+required_ro_markers = ["/mcp/readonly"]
+auth_model = "oauth-or-api-key-header"
+required_scopes = ["read"]
+required_env_vars = []
+recommended_scope = "project"
+context_loading_policy = "deferred"
+eager_tools = []
+domains = ["product", "project-management"]
+privacy_notice = ""
+
+[servers.trifecta]
+reads_private_data = true
+ingests_untrusted_content = true
+external_egress_or_write = false
+
+[servers.snippets.antigravity]
+config_path = ".agents/mcp_config.json"
+server_key = "linear-readonly"
+config = { serverUrl = "https://mcp.linear.app/mcp/readonly" }
+
+[servers.snippets.claude_code]
+config_path = ".mcp.json"
+server_key = "linear-readonly"
+config = { type = "http", url = "https://mcp.linear.app/mcp/readonly" }
+
+[servers.snippets.claude_desktop]
+mode = "custom-connector-ui"
+instruction = "Settings > Connectors > Add custom connector: https://mcp.linear.app/mcp/readonly"
 
 [[servers]]
 id = "context7"
