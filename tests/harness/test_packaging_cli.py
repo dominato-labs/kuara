@@ -539,3 +539,40 @@ def test_build_backend_skips_case_insensitive_env_files(
     assert "kuara/_kit/harness/.ENV" not in names
     assert "kuara/_kit/harness/.Env.local" not in names
     assert "kuara/_kit/harness/.env.example" in names
+
+
+@pytest.mark.parametrize(
+    "bad_license_entry",
+    [
+        "sub/../LICENSE",
+        "../LICENSE",
+        "C:LICENSE",
+        "C:/LICENSE",
+        "/LICENSE",
+    ],
+)
+def test_build_backend_rejects_traversal_and_drive_in_license_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_license_entry: str
+) -> None:
+    from kuara import _build_backend
+
+    fake_src = _create_fake_source(tmp_path / "fake_lic_src")
+    (fake_src / "sub").mkdir()
+    (fake_src / "pyproject.toml").write_text(
+        f"[project]\n"
+        f'name = "kuara"\n'
+        f'version = "{EXPECTED_VERSION}"\n'
+        'description = "demo"\n'
+        'license = "MIT"\n'
+        f'license-files = ["{bad_license_entry}"]\n'
+        'requires-python = ">=3.11"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(_build_backend, "REPO_ROOT", fake_src)
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+
+    with pytest.raises(ValueError):
+        _build_backend.build_wheel(str(dist_dir))
+    with pytest.raises(ValueError):
+        _build_backend.build_sdist(str(dist_dir))

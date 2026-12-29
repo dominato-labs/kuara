@@ -307,3 +307,36 @@ def test_sec08_real_core_toml_declares_explicit_subagent_routing_section() -> No
     assert set(section.keys()) == expected_keys
     for key in expected_keys:
         assert section[key] == list(getattr(canonical, key))
+
+
+def test_sec08_light_swarm_model_blocks_project_heavy_model_tokens(tmp_path: Path) -> None:
+    cfg_path = _write_project(
+        tmp_path,
+        """
+[project]
+name = "custom-heavy-swarm"
+
+[subagent_routing]
+heavy_model_tokens = ["titan"]
+""",
+    )
+    ev_mutating = Event(
+        agent="antigravity",
+        event="pre",
+        tool="swarm",
+        kind="subagent",
+        action="add",
+        model="gemini-helium-titan-low",
+    )
+    assert guards.subagent_routing(ev_mutating) is None
+    assert guards.subagent_routing(ev_mutating, config_path=cfg_path) is not None
+
+    ev_readonly = Event(
+        agent="antigravity",
+        event="pre",
+        tool="swarm",
+        kind="subagent",
+        action="status",
+        model="gemini-helium-titan-low",
+    )
+    assert guards.subagent_routing(ev_readonly, config_path=cfg_path) is None
