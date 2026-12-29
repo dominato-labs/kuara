@@ -33,13 +33,13 @@ Regras do plano:
     - _Requisitos: 5.1, 5.2, 5.3, 5.4, 5.5_
     - _Depende de: 1.1_
 
-- [ ] 2. Correção e Expansão Read-Only do Catálogo MCP (`MCP-01` e `MCP-04`)
-  - [ ] 2.1 Atualizar e adicionar testes em `tests/harness/test_mcp_catalog.py` para `spec-board-mcp` e o trio RO `MCP-04` (devem falhar)
+- [x] 2. Correção e Expansão Read-Only do Catálogo MCP (`MCP-01` e `MCP-04`)
+  - [x] 2.1 Atualizar e adicionar testes em `tests/harness/test_mcp_catalog.py` para `spec-board-mcp` e o trio RO `MCP-04` (devem falhar)
     - Adicionar `test_mcp01_spec_board_uses_kuara_refs`, atualizar o inventário esperado para `14` servidores (`13` first-party + `context7`) com `dbhub`, `sentry-mcp` e `linear-readonly`, aceitar `verified_at` em `("2026-12-21", "2026-12-29")`, e adicionar `test_mcp04_new_servers_pass_validator_and_mcp02_audit` e `test_mcp_catalog_validation_never_writes_user_configs`.
     - Demo: `uv run pytest tests/harness/test_mcp_catalog.py -q` (deve falhar antes da atualização de `harness/mcp-catalog.toml`)
     - _Requisitos: 6.1, 6.2, 6.3, 6.4_
     - _Depende de: 1.2_
-  - [ ] 2.2 Atualizar `harness/mcp-catalog.toml` com `MCP-01` e as 3 novas entradas RO (`dbhub`, `sentry-mcp`, `linear-readonly`)
+  - [x] 2.2 Atualizar `harness/mcp-catalog.toml` com `MCP-01` e as 3 novas entradas RO (`dbhub`, `sentry-mcp`, `linear-readonly`)
     - Corrigir `spec-board-mcp` (`maintainer = "kuara"`, `official_docs_url = "https://github.com/MatheusR0drigues/kuara"`, `verified_at = "2026-12-29"`, snippets `/path/to/kuara/packages/spec-board-mcp/dist/server.mjs`).
     - Adicionar `dbhub` (`@bytebase/dbhub@2.9.0` com `--config .harness/dbhub.readonly.toml`), `sentry-mcp` (`@sentry/mcp-server@4.9.0` com `--skills=inspect`) e `linear-readonly` (`https://mcp.linear.app/mcp/readonly`), sem alterar `scripts/harness/mcp_catalog.py` nem gravar qualquer arquivo `mcp_config.json`/`.mcp.json`.
     - Demo: `uv run pytest tests/harness/test_mcp_catalog.py -q` e `uv run python scripts/harness/verify.py --fast`
