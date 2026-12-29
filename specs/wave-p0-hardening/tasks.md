@@ -128,7 +128,7 @@ Regras do plano:
     - _Requisitos: 7.3_
     - _Depende de: 8.1_
 
-- [ ] 9. Convergência Pós-Pausa Humana, Verificação Completa e Auditoria Independente (Gate 4)
+- [x] 9. Convergência Pós-Pausa Humana, Verificação Completa e Auditoria Independente (Gate 4)
   - [x] 9.1 Adicionar e executar testes de convergência pós-pausa humana e validar `verify.py --fast` verde
     - Adicionar em `tests/harness/test_integrity.py` o teste `test_sec07_cli_and_hook_state_dir_converge` validando convergência exata `cli.STATE_DIR == hook.STATE_DIR` (POSIX e Windows) e recusa de `STATE_DIR` adulterado em `cli.py`.
     - Adicionar em `tests/harness/test_subagent_routing.py` a asserção de que o `harness/core.toml` real do repositório declara explicitamente a seção `[subagent_routing]` com todas as 8 listas canônicas.
@@ -136,7 +136,7 @@ Regras do plano:
     - Demo: `uv run pytest tests/harness/test_integrity.py tests/harness/test_subagent_routing.py -q` e `uv run python scripts/harness/verify.py --fast`
     - _Requisitos: 3.5, 4.1, 7.3_
     - _Depende de: 8.2_
-  - [ ] 9.2 Executar `verify.py` completo, revisar `git diff --stat` e concluir auditoria independente (`code-reviewer` e `security-auditor`)
+  - [x] 9.2 Executar `verify.py` completo, revisar `git diff --stat` e concluir auditoria independente (`code-reviewer` e `security-auditor`)
     - Executar `uv run python scripts/harness/verify.py` (suíte completa, `exit 0` e `ALL GATES PASSED`) e inspecionar `git diff --stat` confirmando ausência de arquivos fora de escopo, segredos ou sensores enfraquecidos.
     - Acionar em contexto independente os subagentes `code-reviewer` e `security-auditor`, corrigir eventuais achados `blocker`/`major` (reacionando pausa humana de `check_tamper.py --update` caso alguma correção altere arquivo monitorado) e reexecutar `uv run python scripts/harness/verify.py` até obter `ALL GATES PASSED` e `VEREDITO: PASS` de ambos os auditores.
     - Demo: `uv run python scripts/harness/verify.py` e `git diff --stat`
