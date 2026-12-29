@@ -113,15 +113,15 @@ Regras do plano:
     - _Requisitos: 7.1_
     - _Depende de: 7.1_
 
-- [ ] 8. Pausa Humana Consolidada: Edição de Arquivos Privilegiados e Selagem da Baseline Anti-Tamper
-  - [ ] 8.1 Aplicar `SEC-07` (`STATE_DIR` POSIX `kuara-<uid>`, `0o700` + `lstat`) em `scripts/harness/cli.py` e declarar `[subagent_routing]` em `harness/core.toml`
+- [x] 8. Pausa Humana Consolidada: Edição de Arquivos Privilegiados e Selagem da Baseline Anti-Tamper
+  - [x] 8.1 Aplicar `SEC-07` (`STATE_DIR` POSIX `kuara-<uid>`, `0o700` + `lstat`) em `scripts/harness/cli.py` e declarar `[subagent_routing]` em `harness/core.toml`
     - _Executor: humano_
     - Atualizar `scripts/harness/cli.py` (raiz de recuperação protegida pelo `ADR-0001`, sintaxe compatível Python 3.6+) com `default_state_dir()`, `validate_state_dir()` e `ensure_secure_state_dir()` convergentes com `scripts/harness/hook.py` (POSIX `kuara-<uid>` com `0o700` e `lstat()`; Windows `kuara`), protegendo `prepare_integrity_snapshot`, `clear_integrity_snapshot` e `recover_integrity_snapshot`.
     - Adicionar a tabela explícita `[subagent_routing]` em `harness/core.toml` conforme especificado em `specs/wave-p0-hardening/design.md`.
     - Demo: `uv run python scripts/harness/check_structure.py`, `uv run ruff check scripts/harness/cli.py` e `uv run pyright scripts/harness/cli.py`
     - _Requisitos: 3.1, 3.2, 3.3, 3.4, 3.5, 4.1_
     - _Depende de: 7.2_
-  - [ ] 8.2 Selar a baseline anti-tamper `harness/baseline.json` executando `check_tamper.py --update`
+  - [x] 8.2 Selar a baseline anti-tamper `harness/baseline.json` executando `check_tamper.py --update`
     - _Executor: humano_
     - Revisar os diffs dos arquivos monitorados (`scripts/harness/guards.py`, `scripts/harness/hook.py`, `scripts/harness/cli.py`, `scripts/harness/config.py`, `scripts/harness/doctor.py` e `harness/core.toml`), executar `uv run python scripts/harness/check_tamper.py --update` e confirmar `uv run python scripts/harness/check_tamper.py` com código `0`.
     - Demo: `uv run python scripts/harness/check_tamper.py --update` e `uv run python scripts/harness/check_tamper.py`
