@@ -105,6 +105,45 @@ _QUOTED_TEXT_RE = re.compile(r"[\"']([^\"']+)[\"']")
 _PYTHON_VERB_RE = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$")
 _PYTHON_INLINE_FLAG_RE = re.compile(r"^-[bBdEiIOqsSuvP]*c(.*)$")
 _PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
+_NODE_VERB_RE = re.compile(r"^node(?:\.exe)?$")
+_NODE_VALUE_FLAGS = frozenset(
+    {
+        "-r",
+        "--require",
+        "--import",
+        "--loader",
+        "--conditions",
+        "-C",
+        "--env-file",
+        "--experimental-loader",
+        "--max-old-space-size",
+        "--inspect-port",
+    }
+)
+_INLINE_PYTHON_HTTP_RE = re.compile(
+    r"\b(?:import|from)\s+(?:urllib\.request|http\.client|requests|httpx)\b"
+    r"|\bfrom\s+urllib\s+import\s+[^;\n]*\brequest\b"
+    r"|\bfrom\s+http\s+import\s+[^;\n]*\bclient\b"
+    r"|\b(?:urllib\.request|http\.client|requests|httpx)\s*\.\s*[A-Za-z_]"
+    r"|__import__\s*\(\s*[\"'](?:urllib\.request|http\.client|requests|httpx)[\"']\s*\)",
+    re.IGNORECASE,
+)
+_INLINE_NODE_HTTP_RE = re.compile(
+    r"\bfetch\s*\("
+    r"|\b(?:http|https)\s*\.\s*(?:request|get)\s*\("
+    r"|\brequire\s*\(\s*[\"'](?:node:)?(?:http|https)[\"']\s*\)"
+    r"|\bfrom\s+[\"'](?:node:)?(?:http|https)[\"']"
+    r"|\bimport\s*\(\s*[\"'](?:node:)?(?:http|https)[\"']\s*\)",
+    re.IGNORECASE,
+)
+_NON_HTTP_SCHEME_RE = re.compile(
+    r"\b(?:ftp|file|ws|wss|sftp|gopher|ldap)://[^\s\"'<>`)]+", re.IGNORECASE
+)
+_INLINE_HOST_ARG_RE = re.compile(
+    r"\b(?:HTTPS?Connection\s*\(\s*[\"']([^\"']+)[\"']"
+    r"|(?:hostname|host)\s*[:=]\s*[\"']([^\"']+)[\"'])",
+    re.IGNORECASE,
+)
 _RUNNER_CMD = frozenset({"cmd", "cmd.exe"})
 _WRAPPER_PREFIXES = frozenset(
     {"timeout", "sudo", "env", "xargs", "nohup", "nice", "command", "builtin", "time"}
@@ -285,6 +324,7 @@ _RUNTIME_PREFIXES = ("scripts/harness/", ".harness/runtime/")
 # curl short options are case-sensitive (-F form vs -f fail, -T upload vs -t telnet, -d data vs
 # -D dump-header), so they are compared exactly; long options are compared case-insensitively.
 _CURL_UPLOAD_SHORT_FLAGS = frozenset({"-d", "-F", "-T"})
+_CURL_UPLOAD_SHORT_PREFIXES = ("-d", "-F", "-T")
 _CURL_UPLOAD_FLAGS = frozenset(
     {
         "--data",
@@ -298,7 +338,90 @@ _CURL_UPLOAD_FLAGS = frozenset(
         "--upload-file",
     }
 )
-_CURL_UPLOAD_PREFIXES = ("-d", "-F", "-T", "--data=", "--data-binary=", "--upload-file=", "--form=")
+_CURL_UPLOAD_LONG_PREFIXES = (
+    "--data=",
+    "--data-raw=",
+    "--data-binary=",
+    "--data-urlencode=",
+    "--data-ascii=",
+    "--json=",
+    "--form=",
+    "--form-string=",
+    "--upload-file=",
+)
+_CURL_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_CURL_SHORT_VALUE_FLAGS = frozenset(
+    {
+        "-H",
+        "-o",
+        "-u",
+        "-A",
+        "-e",
+        "-b",
+        "-c",
+        "-w",
+        "-d",
+        "-F",
+        "-T",
+        "-X",
+        "-m",
+        "-K",
+        "-x",
+        "-D",
+        "-E",
+    }
+)
+_CURL_LONG_VALUE_FLAGS = frozenset(
+    {
+        "--header",
+        "--output",
+        "--user",
+        "--user-agent",
+        "--referer",
+        "--cookie",
+        "--cookie-jar",
+        "--write-out",
+        "--data",
+        "--data-raw",
+        "--data-binary",
+        "--data-urlencode",
+        "--data-ascii",
+        "--json",
+        "--form",
+        "--form-string",
+        "--upload-file",
+        "--request",
+        "--connect-timeout",
+        "--max-time",
+        "--config",
+        "--cacert",
+        "--cert",
+        "--key",
+        "--proxy",
+        "--resolve",
+        "--connect-to",
+        "--interface",
+        "--retry",
+        "--retry-delay",
+        "--max-redirs",
+        "--dump-header",
+        "--oauth2-bearer",
+    }
+)
+_CURL_VALUE_FLAGS = _CURL_SHORT_VALUE_FLAGS | _CURL_LONG_VALUE_FLAGS
+_WGET_UPLOAD_FLAGS = ("--post-file", "--post-data", "--body-file", "--body-data")
+_PWSH_WEB_VALUE_PARAMS = (
+    "-method",
+    "-body",
+    "-infile",
+    "-outfile",
+    "-headers",
+    "-contenttype",
+    "-timeoutsec",
+    "-useragent",
+    "-form",
+)
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\((https?://[^)\s]+)\)", re.IGNORECASE)
 _HTML_AUTO_URL_RE = re.compile(
@@ -1721,7 +1844,7 @@ def dangerous_shell(event: Event) -> str | None:
             git_reason = _check_git_danger(args)
             if git_reason:
                 return git_reason
-        if verb == "rm":
+        if verb in ("rm", "rm.exe"):
             has_rec = any(
                 t == "--recursive" or _has_short_flag(t, "r") or _has_short_flag(t, "R")
                 for t in args
@@ -1730,14 +1853,42 @@ def dangerous_shell(event: Event) -> str | None:
             if has_rec and has_force and not _rm_rf_targets_all_safe(args):
                 return "`rm -rf` deletes directory trees without confirmation."
         if verb in ("remove-item", "ri"):
-            lowered = {t.lower() for t in args}
-            has_rec = any(t in lowered for t in ("-recurse", "-r"))
-            has_force = any(t in lowered for t in ("-force", "-fo"))
+            has_rec = False
+            has_force = False
+            for idx, tok in enumerate(args):
+                raw_name, sep, raw_val = tok.lower().partition(":")
+                if sep and raw_val in ("$false", "false", "0"):
+                    continue
+                if (
+                    not sep
+                    and idx + 1 < len(args)
+                    and args[idx + 1].lower()
+                    in (
+                        "$false",
+                        "false",
+                        "0",
+                    )
+                ):
+                    continue
+                if raw_name.startswith("-r") and "-recurse".startswith(raw_name):
+                    has_rec = True
+                if (
+                    len(raw_name) >= 3
+                    and raw_name.startswith("-f")
+                    and "-force".startswith(raw_name)
+                ):
+                    has_force = True
             if has_rec and has_force:
                 return "`Remove-Item -Recurse -Force` deletes directory trees without confirmation."
-        if verb in ("rd", "rmdir", "del", "erase"):
-            lowered = {t.lower() for t in args}
-            if "/s" in lowered and "/q" in lowered:
+        if verb in ("rd", "rd.exe", "rmdir", "rmdir.exe", "del", "del.exe", "erase", "erase.exe"):
+            switches: set[str] = set()
+            for tok in args:
+                low = tok.lower()
+                if low.startswith("/"):
+                    for part in low.split("/"):
+                        if part:
+                            switches.add(f"/{part}")
+            if "/s" in switches and "/q" in switches:
                 return f"`{verb} /s /q` deletes directory trees silently."
         if verb in _RUNNER_PWSH and _pwsh_scan(args)[1]:
             return (
@@ -1756,19 +1907,118 @@ def _is_remote_rsync_or_scp(arg: str) -> bool:
     return bool(rest or "@" in host)
 
 
-def _is_loopback_only_target(args: Sequence[str]) -> bool:
-    urls: list[str] = []
-    for tok in args:
-        urls.extend(m.group(0) for m in _ANY_HTTP_URL_RE.finditer(tok))
-    if not urls:
+def _is_loopback_host(host: str) -> bool:
+    candidate = host.strip().lower()
+    if not candidate:
         return False
-    for url in urls:
-        try:
-            hostname = urlparse(url).hostname
-        except ValueError:
-            return False
-        if hostname not in ("127.0.0.1", "localhost", "::1"):
-            return False
+    if candidate in _LOOPBACK_HOSTS:
+        return True
+    try:
+        hostname = urlparse(f"http://{candidate}").hostname
+    except ValueError:
+        return False
+    return (hostname or "").lower() in _LOOPBACK_HOSTS
+
+
+def _is_loopback_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and (
+        (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
+    )
+
+
+def _url_host(url: str) -> str:
+    try:
+        return urlparse(url).netloc or "remote host"
+    except ValueError:
+        return "remote host"
+
+
+def _collect_pwsh_targets(args: Sequence[str]) -> list[str]:
+    targets: list[str] = []
+    idx = 0
+    after_dash_dash = False
+    while idx < len(args):
+        tok = args[idx]
+        if not after_dash_dash and tok == "--":
+            after_dash_dash = True
+            idx += 1
+            continue
+        if after_dash_dash:
+            targets.append(tok)
+            idx += 1
+            continue
+        colon = _PWSH_COLON_PARAM_RE.match(tok)
+        if colon is not None:
+            name, val = colon.group(1), colon.group(2)
+            if _pwsh_param(name, "-uri", prefixes=True):
+                targets.append(val)
+            idx += 1
+            continue
+        if _pwsh_param(tok, "-uri", prefixes=True):
+            if idx + 1 < len(args):
+                targets.append(args[idx + 1])
+            idx += 2
+            continue
+        if any(_pwsh_param(tok, p, prefixes=True) for p in _PWSH_WEB_VALUE_PARAMS):
+            idx += 2
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        targets.append(tok)
+        idx += 1
+    return targets
+
+
+def _collect_curl_targets(args: Sequence[str]) -> list[str]:
+    targets: list[str] = []
+    idx = 0
+    after_dash_dash = False
+    while idx < len(args):
+        tok = args[idx]
+        low = tok.lower()
+        if not after_dash_dash and tok == "--":
+            after_dash_dash = True
+            idx += 1
+            continue
+        if after_dash_dash:
+            targets.append(tok)
+            idx += 1
+            continue
+        if low == "--url":
+            if idx + 1 < len(args):
+                targets.append(args[idx + 1])
+            idx += 2
+            continue
+        if low.startswith("--url="):
+            targets.append(tok.split("=", 1)[1])
+            idx += 1
+            continue
+        if tok in _CURL_SHORT_VALUE_FLAGS or low in _CURL_LONG_VALUE_FLAGS:
+            idx += 2
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        targets.append(tok)
+        idx += 1
+    return targets
+
+
+def _is_loopback_only_target(args: Sequence[str], *, is_pwsh: bool = False) -> bool:
+    targets = _collect_pwsh_targets(args) if is_pwsh else _collect_curl_targets(args)
+    if not targets:
+        return False
+    if not all(_is_loopback_url(target) for target in targets):
+        return False
+    for tok in args:
+        for match in _ANY_HTTP_URL_RE.finditer(tok):
+            if not _is_loopback_url(match.group(0).rstrip("),;")):
+                return False
     return True
 
 
@@ -1802,6 +2052,90 @@ def _curl_has_file_upload(args: Sequence[str]) -> bool:
     return False
 
 
+def _wget_upload(seg: _Segment, args: Sequence[str]) -> str | None:
+    if seg.piped_in:
+        return "`wget` upload/POST options are blocked; save or inspect a local file instead."
+    for i, tok in enumerate(args):
+        low = tok.lower()
+        if low in _WGET_UPLOAD_FLAGS or any(low.startswith(f"{f}=") for f in _WGET_UPLOAD_FLAGS):
+            return "`wget` upload/POST options are blocked; save or inspect a local file instead."
+        method = ""
+        if low == "--method" and i + 1 < len(args):
+            method = args[i + 1]
+        elif low.startswith("--method="):
+            method = tok.split("=", 1)[1]
+        if method.strip("\"'").upper() in _CURL_WRITE_METHODS:
+            return "`wget` upload/POST options are blocked; save or inspect a local file instead."
+    return None
+
+
+def _is_node_verb(verb: str) -> bool:
+    return bool(_NODE_VERB_RE.fullmatch(verb))
+
+
+def _parse_inline_node(verb: str, args: Sequence[str]) -> tuple[bool, str, tuple[str, ...]] | None:
+    """Return `(has_code, code, extra_args)` for `node [-flags] -e/--eval/-p/--print ...`."""
+    if not _is_node_verb(verb):
+        return None
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        low = tok.lower()
+        if tok in ("--", "-") or not tok.startswith("-"):
+            return None
+        if tok in ("-e", "-p") or low in ("--eval", "--print"):
+            if idx + 1 < len(args):
+                return True, args[idx + 1], tuple(args[idx + 2 :])
+            return False, "", ()
+        if low.startswith(("--eval=", "--print=")):
+            return True, tok.split("=", 1)[1], tuple(args[idx + 1 :])
+        if (tok.startswith("-e") or tok.startswith("-p")) and not tok.startswith("--"):
+            return True, tok[2:], tuple(args[idx + 1 :])
+        if tok in _NODE_VALUE_FLAGS or low in _NODE_VALUE_FLAGS:
+            idx += 2
+            continue
+        idx += 1
+    return None
+
+
+def _inline_targets_all_loopback(combined: str) -> bool:
+    if _NON_HTTP_SCHEME_RE.search(combined):
+        return False
+    urls = [m.group(0).rstrip("),;'\"") for m in _ANY_HTTP_URL_RE.finditer(combined)]
+    if not urls or not all(_is_loopback_url(url) for url in urls):
+        return False
+    for match in _INLINE_HOST_ARG_RE.finditer(combined):
+        host = match.group(1) or match.group(2) or ""
+        if not _is_loopback_host(host):
+            return False
+    return True
+
+
+def _inline_http_egress(verb: str, args: Sequence[str]) -> str | None:
+    py_parsed = _parse_inline_python(verb, args)
+    if py_parsed is not None:
+        has_code, code, extra_args = py_parsed
+        if has_code and _INLINE_PYTHON_HTTP_RE.search(code):
+            combined = f"{code} {' '.join(extra_args)}"
+            if not _inline_targets_all_loopback(combined):
+                return (
+                    f"inline `{verb}` HTTP client targeting non-loopback or dynamic destination "
+                    "is blocked; use local files or loopback endpoints."
+                )
+        return None
+    node_parsed = _parse_inline_node(verb, args)
+    if node_parsed is not None:
+        has_code, code, extra_args = node_parsed
+        if has_code and _INLINE_NODE_HTTP_RE.search(code):
+            combined = f"{code} {' '.join(extra_args)}"
+            if not _inline_targets_all_loopback(combined):
+                return (
+                    f"inline `{verb}` HTTP client targeting non-loopback or dynamic destination "
+                    "is blocked; use local files or loopback endpoints."
+                )
+    return None
+
+
 def data_egress(event: Event) -> str | None:
     """Guard 5: block outbound file uploads, piped network sends, and raw sockets."""
     if event.kind != "shell" or not event.command:
@@ -1819,14 +2153,10 @@ def data_egress(event: Event) -> str | None:
             reason = _curl_upload(seg, args)
             if reason:
                 return reason
-        if verb in ("wget", "wget.exe") and (
-            seg.piped_in
-            or any(
-                t.startswith(("--post-file", "--post-data", "--method=POST", "--method=PUT"))
-                for t in args
-            )
-        ):
-            return "`wget` upload/POST options are blocked; save or inspect a local file instead."
+        if verb in ("wget", "wget.exe"):
+            reason = _wget_upload(seg, args)
+            if reason:
+                return reason
         # In Windows PowerShell `curl` and `wget` are aliases of Invoke-WebRequest.
         if verb in _PWSH_WEB_CMDS or verb in ("curl", "wget"):
             reason = _pwsh_web_upload(verb, args, piped_in=seg.piped_in)
@@ -1839,6 +2169,26 @@ def data_egress(event: Event) -> str | None:
                     f"`{verb}` upload to remote target `{positional[-1]}` is blocked; keep "
                     "artifacts in a local file."
                 )
+        inline_reason = _inline_http_egress(verb, args)
+        if inline_reason:
+            return inline_reason
+    return None
+
+
+def _curl_write_method(args: Sequence[str]) -> str | None:
+    for i, tok in enumerate(args):
+        low = tok.lower()
+        method = ""
+        if tok == "-X" and i + 1 < len(args):
+            method = args[i + 1]
+        elif tok.startswith("-X") and len(tok) > 2:
+            method = tok[2:]
+        elif low == "--request" and i + 1 < len(args):
+            method = args[i + 1]
+        elif low.startswith("--request="):
+            method = tok.split("=", 1)[1]
+        if method.strip("\"'").upper() in _CURL_WRITE_METHODS:
+            return method.strip("\"'")
     return None
 
 
@@ -1853,13 +2203,13 @@ def _curl_upload(seg: _Segment, args: tuple[str, ...]) -> str | None:
         if (
             tok in _CURL_UPLOAD_SHORT_FLAGS
             or tok.lower() in _CURL_UPLOAD_FLAGS
-            or tok.startswith(_CURL_UPLOAD_PREFIXES)
+            or tok.startswith(_CURL_UPLOAD_SHORT_PREFIXES)
+            or tok.lower().startswith(_CURL_UPLOAD_LONG_PREFIXES)
         ):
             return "`curl` upload flags are blocked; inspect or save to a local file instead."
-    for i, tok in enumerate(args):
-        method = args[i + 1] if tok in ("-X", "--request") and i + 1 < len(args) else ""
-        if method.upper() in ("POST", "PUT", "PATCH"):
-            return f"`curl -X {method}` outbound write is blocked; use local files instead."
+    method = _curl_write_method(args)
+    if method:
+        return f"`curl -X {method}` outbound write is blocked; use local files instead."
     return None
 
 
@@ -1881,7 +2231,7 @@ def _pwsh_web_upload(verb: str, args: tuple[str, ...], *, piped_in: bool = False
         for tok in lowered
         for name in ("-infile", "-form")
     )
-    if not piped_in and _is_loopback_only_target(args) and not has_file_upload:
+    if not piped_in and _is_loopback_only_target(args, is_pwsh=True) and not has_file_upload:
         return None
     for tok in lowered:
         if any(_pwsh_param(tok, name, prefixes=prefixes) for name in _PWSH_UPLOAD_PARAMS):
@@ -1917,14 +2267,18 @@ def _url_payload_finding(url: str) -> str | None:
 def exfil_url(event: Event) -> str | None:
     """Guard 6: block remote markdown/HTML resource embeds or curl calls carrying encoded blobs."""
     if event.kind == "write" and event.content:
-        for match in _MD_IMAGE_RE.finditer(event.content):
-            reason = _url_payload_finding(match.group(1))
-            if reason:
-                return reason
-        for match in _HTML_AUTO_URL_RE.finditer(event.content):
-            reason = _url_payload_finding(match.group(1))
-            if reason:
-                return reason
+        for pattern in (_MD_IMAGE_RE, _HTML_AUTO_URL_RE):
+            for match in pattern.finditer(event.content):
+                url = match.group(1)
+                reason = _url_payload_finding(url)
+                if reason:
+                    return reason
+                if not _is_loopback_url(url) and ("?" in url or "#" in url):
+                    host = _url_host(url)
+                    return (
+                        f"auto-loading reference to `{host}` includes query or fragment "
+                        "parameters (EchoLeak risk); use a static or local asset instead."
+                    )
     if event.kind == "shell" and event.command:
         for match in _ANY_HTTP_URL_RE.finditer(event.command):
             reason = _url_payload_finding(match.group(0))
