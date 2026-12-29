@@ -129,7 +129,7 @@ Regras do plano:
     - _Depende de: 8.1_
 
 - [ ] 9. Convergência Pós-Pausa Humana, Verificação Completa e Auditoria Independente (Gate 4)
-  - [ ] 9.1 Adicionar e executar testes de convergência pós-pausa humana e validar `verify.py --fast` verde
+  - [x] 9.1 Adicionar e executar testes de convergência pós-pausa humana e validar `verify.py --fast` verde
     - Adicionar em `tests/harness/test_integrity.py` o teste `test_sec07_cli_and_hook_state_dir_converge` validando convergência exata `cli.STATE_DIR == hook.STATE_DIR` (POSIX e Windows) e recusa de `STATE_DIR` adulterado em `cli.py`.
     - Adicionar em `tests/harness/test_subagent_routing.py` a asserção de que o `harness/core.toml` real do repositório declara explicitamente a seção `[subagent_routing]` com todas as 8 listas canônicas.
     - Executar `uv run python scripts/harness/verify.py --fast` confirmando `exit 0` (`ALL GATES PASSED`, agora incluindo `controls` / `check_tamper.py`).

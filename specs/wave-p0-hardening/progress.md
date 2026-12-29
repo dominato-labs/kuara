@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P0
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1-3 aprovados; Fatias 1 a 7 (agente) e Fatia 8 (`8.1` e `8.2` — humano: `cli.py`, `harness/core.toml` e `harness/baseline.json` `22/22` selados) concluídas com `verify.py --fast` verde
-- **Em andamento:** Tarefa `9.1` (testes finais de convergência `cli.STATE_DIR == hook.STATE_DIR` e `[subagent_routing]` explícito em `harness/core.toml`)
+- **Concluído:** Gates 1-3 aprovados; Fatias 1 a 7 (agente), Fatia 8 (`8.1` e `8.2` — humano: `cli.py`, `harness/core.toml` e `harness/baseline.json` `22/22` selados) e Tarefa `9.1` (testes de convergência `cli.STATE_DIR == hook.STATE_DIR` e `[subagent_routing]` explícito em `harness/core.toml`) concluídas com `verify.py --fast` verde
+- **Em andamento:** nenhum (aguardando início de `9.2`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir `9.1` via `implementer`, commitar e executar `9.2` (`verify.py` completo + auditoria `code-reviewer` e `security-auditor`)
+- **Próximo passo:** Commitar `9.1` e executar `9.2` (`verify.py` completo + `git diff --stat` + auditoria independente `code-reviewer` e `security-auditor`)
 
 ## Gates
 
@@ -39,6 +39,7 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - 2026-12-29 - Fatia 6 (`6.1` e `6.2` — `SEC-08` parte agente) concluída: `SubagentRoutingConfig`, `CORE_KEYS`/`TOP_LEVEL_KEYS` com `"subagent_routing"`, validação de tokens/esquema, mesclagem aditiva segura com rejeição de conflito pesado vs leve (`"inherit"`, `heavy_model_tokens`, `heavy_swarm_tokens`) e `load_subagent_routing(config_path, root=REPO_ROOT)` adicionados em `scripts/harness/config.py`; `subagent_routing(event, config_path=None)` em `scripts/harness/guards.py` parametrizado com falha fechada em `ConfigError`/`OSError` após retorno rápido para não-`subagent`; `handle_pre` e `run` em `scripts/harness/hook.py` passando `config_path` apenas a `guards.subagent_routing`. `harness/core.toml` preservado intacto (edição humana em `8.1`). Testes `test_config.py::test_sec08_subagent_routing_additive_merge_and_conflict_rejection` e `test_subagent_routing.py` criados e verdes; `check_tamper.py` acusa exclusivamente `scripts/harness/config.py`, `scripts/harness/guards.py` e `scripts/harness/hook.py` (selagem humana em `8.2`).
 - 2026-12-29 - Fatia 7 (`7.1` e `7.2` — bump SemVer `0.1.0 -> 0.2.0`) concluída: manifestos, `CHANGELOG.md`, `doctor.py`, `README.md`, `uv.lock` e testes sincronizados para `0.2.0` (`spec-board-mcp` mantido em `0.1.0`).
 - 2026-12-29 - Fatia 8 (`8.1` e `8.2` — humano) concluída: `SEC-07` aplicado em `scripts/harness/cli.py`, `[subagent_routing]` declarado em `harness/core.toml` e `harness/baseline.json` selado (`22/22` arquivos verificados, `verify.py --fast` `ALL GATES PASSED`).
+- 2026-12-29 - Tarefa `9.1` concluída: adicionados `test_sec07_cli_and_hook_state_dir_converge` em `tests/harness/test_integrity.py` (convergência `cli.STATE_DIR == hook.STATE_DIR`, POSIX `kuara-1000`, Windows `kuara`, rejeição de symlink/`st_uid != 1000`/`0o755` em `prepare`/`clear`/`recover_integrity_snapshot` sem escrita e *fail-closed* em `cli.main(["hook", "pre", ...])` Antigravity/Claude) e `test_sec08_real_core_toml_declares_explicit_subagent_routing_section` em `tests/harness/test_subagent_routing.py` (8 listas canônicas em `harness/core.toml` idênticas a `config.SubagentRoutingConfig()`), com `pytest`, `pyright` e `verify.py --fast` verdes (`ALL GATES PASSED`).
 
 ## Archival (Referências Frias)
 
