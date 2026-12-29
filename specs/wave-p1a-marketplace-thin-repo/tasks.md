@@ -35,8 +35,8 @@ Regras do plano:
 
 ## Fatia 2: Manifestos Nativos de Marketplace na Raiz (`P1.1`, versão inicial `0.2.0`)
 
-- [ ] 2. Entregar os 4 manifestos nativos raiz (`0.2.0`) e estender `check_changelog.py` e `check_structure.py`
-  - [ ] 2.1 Escrever testes para manifestos nativos raiz, `check_native_manifests` e sincronia em `check_changelog.py` (devem falhar)
+- [x] 2. Entregar os 4 manifestos nativos raiz (`0.2.0`) e estender `check_changelog.py` e `check_structure.py`
+  - [x] 2.1 Escrever testes para manifestos nativos raiz, `check_native_manifests` e sincronia em `check_changelog.py` (devem falhar)
     - Adicionar em `tests/harness/test_check_structure.py` os testes `test_native_root_manifests_exist_with_valid_metadata_and_no_mcp` (validando versão atual `0.2.0`, licença `MIT`, URL canônica, zero placeholders e zero `mcpServers`/MCP nos 4 manifestos raiz) e `test_check_native_manifests_rejects_missing_fields_mcp_and_leaks` (incluindo cobertura de `leak_files`).
     - Adicionar em `tests/harness/test_release_craft.py` o teste `test_version_sync_covers_native_manifests_marketplace_and_package_init` validando `_collect_manifest_versions`, `_read_base_version` e `_extract_version_from_blob` para `gemini-extension.json`, `.claude-plugin/marketplace.json` (`metadata.version` e `plugins[i].version`) e `src/kuara/__init__.py`.
     - _Requisitos: 1.1, 1.2, 1.3_
@@ -44,7 +44,7 @@ Regras do plano:
     - _Arquivos:_ `tests/harness/test_check_structure.py`, `tests/harness/test_release_craft.py`
     - _Verificação:_ `uv run pytest tests/harness/test_check_structure.py tests/harness/test_release_craft.py -k "native_root_manifests or check_native_manifests or version_sync_covers_native" -q` (deve falhar antes da implementação)
     - Demo: `uv run pytest tests/harness/test_check_structure.py tests/harness/test_release_craft.py -k "native_root_manifests or check_native_manifests or version_sync_covers_native" -q`
-  - [ ] 2.2 Criar os 4 manifestos nativos raiz (`0.2.0`) e atualizar `check_changelog.py` e `check_structure.py`
+  - [x] 2.2 Criar os 4 manifestos nativos raiz (`0.2.0`) e atualizar `check_changelog.py` e `check_structure.py`
     - Criar `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json` e `gemini-extension.json` conforme `design.md` inicialmente com `"version": "0.2.0"` (preservando `changelog-version-sync` verde até a Fatia 7 e mantendo `plugin/plugin.json` intacto com suas 8 chaves).
     - Atualizar `_collect_manifest_versions`, `_read_base_version` e `_extract_version_from_blob` em `harness/packs/release-craft/scripts/check_changelog.py` para cobrir `gemini-extension.json`, `.claude-plugin/marketplace.json` (`metadata.version` + `plugins[i].version`) e `src/kuara/__init__.py`.
     - Implementar `check_native_manifests` e incluir os 4 manifestos raiz em `leak_files` em `scripts/harness/check_structure.py`, preservando `tests/harness/test_smoke.py`.

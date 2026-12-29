@@ -115,6 +115,21 @@ PLUGIN_NAME = "kuara"
 PLUGIN_FIELDS = ("displayName", "version", "description")
 PLUGIN_ROOT_FORBIDDEN = ("hooks.json",)
 PLUGIN_ANYWHERE_FORBIDDEN = ("mcp_config.json",)
+NATIVE_MANIFEST_FILES = (
+    ".claude-plugin/marketplace.json",
+    ".claude-plugin/plugin.json",
+    ".antigravity-plugin/plugin.json",
+    "gemini-extension.json",
+)
+CANONICAL_REPO_URL = "https://github.com/MatheusR0drigues/kuara"
+CANONICAL_OWNER_URL = "https://github.com/MatheusR0drigues"
+NATIVE_LICENSE = "MIT"
+_SEMVER_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
+_MCP_FORBIDDEN_REFS = ("mcp_config.json", ".mcp.json")
 OTHER_IDE_DIRS = frozenset({".claude", ".kiro", ".codex"})
 PLUGIN_FORBIDDEN_DIRS = OTHER_IDE_DIRS
 RESERVED_AGENT_NAMES = frozenset({"self", "browser", "research", "deepagent", "review-agent"})
@@ -1603,6 +1618,167 @@ def check_plugin(root: Path, *, _plugin_tree: _TreeSnapshot | None = None) -> li
     ]
 
 
+def _find_mcp_servers_paths(obj: object, prefix: str = "") -> list[str]:
+    paths: list[str] = []
+    if isinstance(obj, dict):
+        for key, value in cast(dict[str, object], obj).items():
+            loc = f"{prefix}.{key}" if prefix else key
+            if key.lower() == "mcpservers":
+                paths.append(loc)
+            paths.extend(_find_mcp_servers_paths(value, loc))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(cast(list[object], obj)):
+            paths.extend(_find_mcp_servers_paths(item, f"{prefix}[{idx}]"))
+    return paths
+
+
+def _require_str(table: dict[str, object], field: str, where: str, errors: list[str]) -> str | None:
+    value = table.get(field)
+    if not isinstance(value, str) or not value.strip():
+        errors.append(f'{where}: "{field}" must be a non-empty string')
+        return None
+    return value.strip()
+
+
+def _check_semver_field(
+    table: dict[str, object],
+    field: str,
+    where: str,
+    errors: list[str],
+    expected_version: str | None = None,
+) -> str | None:
+    value = _require_str(table, field, where, errors)
+    if value is None:
+        return None
+    if _SEMVER_RE.fullmatch(value) is None:
+        errors.append(f'{where}: "{field}" (`{value}`) must be valid SemVer')
+        return None
+    if expected_version is not None and value != expected_version:
+        errors.append(f'{where}: "{field}" (`{value}`) must match `{expected_version}`')
+    return value
+
+
+def _check_exact_str(
+    table: dict[str, object], field: str, expected: str, where: str, errors: list[str]
+) -> None:
+    value = table.get(field)
+    if value != expected:
+        errors.append(f'{where}: "{field}" must be "{expected}"')
+
+
+def _check_marketplace_manifest(
+    table: dict[str, object], where: str, expected_version: str | None, errors: list[str]
+) -> None:
+    _check_exact_str(table, "name", PLUGIN_NAME, where, errors)
+    owner = table.get("owner")
+    if not isinstance(owner, dict):
+        errors.append(f'{where}: "owner" must be a JSON object')
+    else:
+        owner_table = cast(dict[str, object], owner)
+        _require_str(owner_table, "name", f"{where} (owner)", errors)
+        _check_exact_str(owner_table, "url", CANONICAL_OWNER_URL, f"{where} (owner)", errors)
+
+    metadata_version: str | None = None
+    metadata = table.get("metadata")
+    if not isinstance(metadata, dict):
+        errors.append(f'{where}: "metadata" must be a JSON object')
+    else:
+        meta_table = cast(dict[str, object], metadata)
+        metadata_version = _check_semver_field(
+            meta_table, "version", f"{where} (metadata)", errors, expected_version
+        )
+        _require_str(meta_table, "description", f"{where} (metadata)", errors)
+
+    plugins = table.get("plugins")
+    if not isinstance(plugins, list) or not plugins:
+        errors.append(f'{where}: "plugins" must be a non-empty list')
+        return
+    for idx, raw_entry in enumerate(cast(list[object], plugins)):
+        entry_where = f"{where} (plugins[{idx}])"
+        if not isinstance(raw_entry, dict):
+            errors.append(f"{entry_where}: must be a JSON object")
+            continue
+        entry = cast(dict[str, object], raw_entry)
+        if idx == 0:
+            _check_exact_str(entry, "name", PLUGIN_NAME, entry_where, errors)
+        else:
+            _require_str(entry, "name", entry_where, errors)
+        _require_str(entry, "source", entry_where, errors)
+        _check_semver_field(
+            entry,
+            "version",
+            entry_where,
+            errors,
+            metadata_version if metadata_version is not None else expected_version,
+        )
+        _require_str(entry, "description", entry_where, errors)
+        _check_exact_str(entry, "license", NATIVE_LICENSE, entry_where, errors)
+        _check_exact_str(entry, "repository", CANONICAL_REPO_URL, entry_where, errors)
+
+
+def check_native_manifests(root: Path) -> list[str]:
+    """Validate the 4 root marketplace/IDE manifests when running on the source repo."""
+    plugin_manifest = root / PLUGIN / "plugin.json"
+    if not plugin_manifest.is_file():
+        return []
+
+    expected_version: str | None = None
+    try:
+        plugin_data = json.loads(read(plugin_manifest))
+    except json.JSONDecodeError:
+        plugin_data = None
+    if isinstance(plugin_data, dict):
+        raw_ver = cast(dict[str, object], plugin_data).get("version")
+        if isinstance(raw_ver, str) and _SEMVER_RE.fullmatch(raw_ver.strip()) is not None:
+            expected_version = raw_ver.strip()
+
+    errors: list[str] = []
+    for manifest_rel in NATIVE_MANIFEST_FILES:
+        path = root / manifest_rel
+        if not path.is_file():
+            errors.append(f"{manifest_rel}: file is missing")
+            continue
+        raw_text = read(path)
+        if "{{" in raw_text or "}}" in raw_text:
+            errors.append(f"{manifest_rel}: contains unresolved placeholder")
+        lowered = raw_text.lower()
+        for forbidden_ref in _MCP_FORBIDDEN_REFS:
+            if forbidden_ref in lowered:
+                errors.append(
+                    f"{manifest_rel}: MCP config references (`{forbidden_ref}`) are forbidden"
+                )
+        data = _load_json(path, root, errors)
+        if data is None:
+            continue
+        if not isinstance(data, dict):
+            errors.append(f"{manifest_rel}: must be a JSON object")
+            continue
+        table = cast(dict[str, object], data)
+        for mcp_path in _find_mcp_servers_paths(table):
+            errors.append(f'{manifest_rel}: forbidden key "mcpServers" at `{mcp_path}`')
+        if manifest_rel == ".claude-plugin/marketplace.json":
+            _check_marketplace_manifest(table, manifest_rel, expected_version, errors)
+            continue
+
+        _check_exact_str(table, "name", PLUGIN_NAME, manifest_rel, errors)
+        _check_semver_field(table, "version", manifest_rel, errors, expected_version)
+        _require_str(table, "description", manifest_rel, errors)
+        _check_exact_str(table, "license", NATIVE_LICENSE, manifest_rel, errors)
+        _check_exact_str(table, "repository", CANONICAL_REPO_URL, manifest_rel, errors)
+        _check_exact_str(table, "homepage", CANONICAL_REPO_URL, manifest_rel, errors)
+        if manifest_rel == ".claude-plugin/plugin.json":
+            _require_str(table, "skills", manifest_rel, errors)
+            _require_str(table, "agents", manifest_rel, errors)
+        elif manifest_rel == ".antigravity-plugin/plugin.json":
+            _require_str(table, "displayName", manifest_rel, errors)
+            _require_str(table, "rules", manifest_rel, errors)
+            _require_str(table, "skills", manifest_rel, errors)
+            _require_str(table, "agents", manifest_rel, errors)
+        elif manifest_rel == "gemini-extension.json":
+            _require_str(table, "contextFileName", manifest_rel, errors)
+    return errors
+
+
 def leak_files(
     root: Path,
     *,
@@ -1617,6 +1793,10 @@ def leak_files(
         found += sorted(
             p for p in plugin.rglob("*") if p.suffix in (".md", ".json") and p.is_file()
         )
+    for manifest_rel in NATIVE_MANIFEST_FILES:
+        manifest_path = root / manifest_rel
+        if manifest_path.is_file():
+            found.append(manifest_path)
     templates = root / "harness" / "templates"
     if templates.is_dir():
         found += sorted(p for p in templates.iterdir() if p.is_file())
@@ -1772,6 +1952,7 @@ CHECKS: tuple[Callable[[Path], list[str]], ...] = (
     check_catalog,
     check_mcp_catalog,
     check_plugin,
+    check_native_manifests,
     check_leaks,
     check_local_agents,
 )

@@ -1,7 +1,7 @@
 # Progresso: wave-p1a-marketplace-thin-repo
 
 - **Feature:** `wave-p1a-marketplace-thin-repo` em `specs/wave-p1a-marketplace-thin-repo/`
-- **Fase atual:** Implement (Fatia 2 em andamento)
+- **Fase atual:** Implement (Fatia 3 em andamento)
 - **Última atualização:** 2026-12-29
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,8 +13,8 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-A
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1..3 aprovados; Fatia 1 (`1.1`..`1.2` — `ADR-0005`, `verify.py --fast` `ALL GATES PASSED`)
-- **Em andamento:** Fatia 2 (`2.1`..`2.2` — `P1.1` 4 manifestos raiz `0.2.0`, `check_changelog.py`, `check_structure.py`) via `implementer`
+- **Concluído:** Gates 1..3 aprovados; Fatia 1 (`ADR-0005`, `e8c42bb`); Fatia 2 (`P1.1` 4 manifestos raiz `0.2.0`, `check_changelog.py`, `check_structure.py`)
+- **Em andamento:** Fatia 3 (`3.1`..`3.2` — `ARCH-04` remoção de duplicatas em `plugin/scripts/` e materialização em `_build_backend.py`) via `implementer`
 - **Bloqueios e anti-loop:** nenhum
 - **Próximo passo:** Concluir Fatias 1..7 em sequência com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 8 (`8.1` e `8.2`)
 

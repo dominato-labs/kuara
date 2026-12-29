@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from typing import cast
 
 import check_structure as cs
 import config
@@ -96,6 +97,7 @@ def make_repo(root: Path) -> Path:
     write_pack(root, "python")
     write_hook_configs(root)
     make_plugin(root)
+    _write_native_manifests(root, version="0.1.0")
     for slug in sorted(cs.CORE_SKILL_NAMES - {"spec-driven"}):
         write(
             root,
@@ -1861,3 +1863,265 @@ def test_claude_hooks_reject_legacy_scripts_harness_cli_in_dotdir_consumer(
         ".claude/settings.json" in err and "Stop" in err and ".harness/runtime/cli.py" in err
         for err in errors
     ), errors
+
+
+def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
+    write(
+        root,
+        ".claude-plugin/marketplace.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "owner": {
+                    "name": "Matheus Rodrigues",
+                    "url": "https://github.com/MatheusR0drigues",
+                },
+                "metadata": {
+                    "version": version,
+                    "description": "Harness multi-provedor Kûara.",
+                },
+                "plugins": [
+                    {
+                        "name": "kuara",
+                        "source": "./",
+                        "version": version,
+                        "description": "Plugin Kûara.",
+                        "license": "MIT",
+                        "repository": "https://github.com/MatheusR0drigues/kuara",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+    )
+    write(
+        root,
+        ".claude-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "version": version,
+                "description": "Plugin Kûara para Claude Code.",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "skills": "./plugin/skills",
+                "agents": "./plugin/agents",
+            },
+            indent=2,
+        ),
+    )
+    write(
+        root,
+        ".antigravity-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "displayName": "Kûara",
+                "version": version,
+                "description": "Plugin Kûara para Google Antigravity.",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "rules": "./plugin/rules",
+                "skills": "./plugin/skills",
+                "agents": "./plugin/agents",
+            },
+            indent=2,
+        ),
+    )
+    write(
+        root,
+        "gemini-extension.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "version": version,
+                "description": "Extensão Kûara para Gemini CLI.",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "contextFileName": "AGENTS.md",
+            },
+            indent=2,
+        ),
+    )
+
+
+def _has_mcp_servers_key(obj: object) -> bool:
+    if isinstance(obj, dict):
+        table = cast(dict[str, object], obj)
+        for key, value in table.items():
+            if key.lower() == "mcpservers" or _has_mcp_servers_key(value):
+                return True
+    elif isinstance(obj, list):
+        for item in cast(list[object], obj):
+            if _has_mcp_servers_key(item):
+                return True
+    return False
+
+
+def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
+    expected_url = "https://github.com/MatheusR0drigues/kuara"
+    expected_owner_url = "https://github.com/MatheusR0drigues"
+    expected_version = "0.2.0"
+    manifest_rels = (
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+    )
+
+    parsed: dict[str, dict[str, object]] = {}
+    for rel_path in manifest_rels:
+        path = cs.REPO_ROOT / rel_path
+        assert path.is_file(), f"missing native manifest: {rel_path}"
+        raw_text = path.read_text(encoding="utf-8")
+        assert "{{" not in raw_text and "}}" not in raw_text, f"placeholder in {rel_path}"
+        assert "mcp_config.json" not in raw_text.lower()
+        assert ".mcp.json" not in raw_text.lower()
+        data = json.loads(raw_text)
+        assert isinstance(data, dict), f"{rel_path} must be JSON object"
+        table = cast(dict[str, object], data)
+        assert not _has_mcp_servers_key(table), f"mcpServers forbidden in {rel_path}"
+        parsed[rel_path] = table
+
+    marketplace = parsed[".claude-plugin/marketplace.json"]
+    assert marketplace["name"] == "kuara"
+    owner = cast(dict[str, object], marketplace["owner"])
+    assert isinstance(owner["name"], str) and owner["name"].strip()
+    assert owner["url"] == expected_owner_url
+    metadata = cast(dict[str, object], marketplace["metadata"])
+    assert metadata["version"] == expected_version
+    assert isinstance(metadata["description"], str) and metadata["description"].strip()
+    plugins = cast(list[dict[str, object]], marketplace["plugins"])
+    assert len(plugins) >= 1
+    assert plugins[0]["name"] == "kuara"
+    assert plugins[0]["source"] == "./"
+    assert plugins[0]["version"] == expected_version
+    assert plugins[0]["license"] == "MIT"
+    assert plugins[0]["repository"] == expected_url
+
+    claude_manifest = parsed[".claude-plugin/plugin.json"]
+    assert claude_manifest["name"] == "kuara"
+    assert claude_manifest["version"] == expected_version
+    assert claude_manifest["license"] == "MIT"
+    assert claude_manifest["repository"] == expected_url
+    assert claude_manifest["homepage"] == expected_url
+    assert claude_manifest["skills"] == "./plugin/skills"
+    assert claude_manifest["agents"] == "./plugin/agents"
+
+    ag_manifest = parsed[".antigravity-plugin/plugin.json"]
+    assert ag_manifest["name"] == "kuara"
+    assert isinstance(ag_manifest["displayName"], str) and ag_manifest["displayName"].strip()
+    assert ag_manifest["version"] == expected_version
+    assert ag_manifest["license"] == "MIT"
+    assert ag_manifest["repository"] == expected_url
+    assert ag_manifest["homepage"] == expected_url
+    assert ag_manifest["rules"] == "./plugin/rules"
+    assert ag_manifest["skills"] == "./plugin/skills"
+    assert ag_manifest["agents"] == "./plugin/agents"
+
+    gemini_manifest = parsed["gemini-extension.json"]
+    assert gemini_manifest["name"] == "kuara"
+    assert gemini_manifest["version"] == expected_version
+    assert gemini_manifest["license"] == "MIT"
+    assert gemini_manifest["repository"] == expected_url
+    assert gemini_manifest["homepage"] == expected_url
+    assert gemini_manifest["contextFileName"] == "AGENTS.md"
+
+    assert cs.check_native_manifests(cs.REPO_ROOT) == []
+
+
+def test_check_native_manifests_rejects_missing_fields_mcp_and_leaks(tmp_path: Path) -> None:
+    root = make_plugin(tmp_path / "valid")
+    write(
+        root,
+        "plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "displayName": "Kûara",
+                "version": "0.2.0",
+                "description": "d",
+            }
+        ),
+    )
+    _write_native_manifests(root, version="0.2.0")
+    assert cs.check_native_manifests(root) == []
+
+    leak_rel_paths = {p.relative_to(root).as_posix() for p in cs.leak_files(root)}
+    assert {
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+    } <= leak_rel_paths
+
+    # 1) Invalid JSON
+    bad_json = make_plugin(tmp_path / "bad_json")
+    _write_native_manifests(bad_json, version="0.1.0")
+    write(bad_json, "gemini-extension.json", "{")
+    json_errors = cs.check_native_manifests(bad_json)
+    assert any("gemini-extension.json" in e and "valid JSON" in e for e in json_errors), json_errors
+
+    # 2) Missing required fields
+    missing_field = make_plugin(tmp_path / "missing_field")
+    _write_native_manifests(missing_field, version="0.1.0")
+    write(
+        missing_field,
+        ".claude-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "version": "0.1.0",
+                "description": "Plugin",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+            }
+        ),
+    )
+    missing_errors = cs.check_native_manifests(missing_field)
+    assert any(".claude-plugin/plugin.json" in e and "skills" in e for e in missing_errors), (
+        missing_errors
+    )
+
+    # 3) Nested mcpServers at depth
+    nested_mcp = make_plugin(tmp_path / "nested_mcp")
+    _write_native_manifests(nested_mcp, version="0.1.0")
+    mp_doc = json.loads(
+        (nested_mcp / ".claude-plugin/marketplace.json").read_text(encoding="utf-8")
+    )
+    mp_doc["plugins"][0]["mcpServers"] = {"rogue": {"command": "npx"}}
+    write(nested_mcp, ".claude-plugin/marketplace.json", json.dumps(mp_doc))
+    mcp_errors = cs.check_native_manifests(nested_mcp)
+    assert any("mcpServers" in e for e in mcp_errors), mcp_errors
+
+    # 4) Invalid canonical URL + leak detection
+    bad_url = make_plugin(tmp_path / "bad_url")
+    _write_native_manifests(bad_url, version="0.1.0")
+    write(
+        bad_url,
+        ".antigravity-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "displayName": "Kûara",
+                "version": "0.1.0",
+                "description": "Desc com {{placeholder}}",
+                "license": "MIT",
+                "repository": "https://example.com/rogue",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "rules": "./plugin/rules",
+                "skills": "./plugin/skills",
+                "agents": "./plugin/agents",
+            }
+        ),
+    )
+    url_errors = cs.check_native_manifests(bad_url)
+    assert any(".antigravity-plugin/plugin.json" in e and "repository" in e for e in url_errors), (
+        url_errors
+    )
+    leak_errors = cs.check_leaks(bad_url)
+    assert any(".antigravity-plugin/plugin.json" in e for e in leak_errors), leak_errors

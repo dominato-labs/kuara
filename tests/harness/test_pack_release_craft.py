@@ -458,3 +458,132 @@ def test_require_bump_enforces_patch_for_product_fix_or_changelog_edit(tmp_path:
         ),
     )
     assert code_ok == 0, msg_ok
+
+
+def test_version_sync_covers_native_manifests_marketplace_and_package_init(
+    tmp_path: Path,
+) -> None:
+    mod = _load_changelog_module()
+    _write_versioned_repo(tmp_path, "0.2.0")
+    (tmp_path / ".antigravity-plugin").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".antigravity-plugin" / "plugin.json").write_text(
+        '{\n  "name": "kuara",\n  "version": "0.2.0"\n}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "gemini-extension.json").write_text(
+        '{\n  "name": "kuara",\n  "version": "0.2.0"\n}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / ".claude-plugin" / "marketplace.json").write_text(
+        '{\n  "name": "kuara",\n  "metadata": {"version": "0.2.0"},\n'
+        '  "plugins": [{"name": "kuara", "version": "0.2.0"}]\n}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "kuara").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "src" / "kuara" / "__init__.py").write_text(
+        '"""Package."""\n\n__version__ = "0.2.0"\n',
+        encoding="utf-8",
+    )
+
+    versions, errors = mod._collect_manifest_versions(tmp_path.resolve())
+    assert errors == []
+    assert versions["gemini-extension.json"] == "0.2.0"
+    assert versions[".claude-plugin/plugin.json"] == "0.2.0"
+    assert versions[".antigravity-plugin/plugin.json"] == "0.2.0"
+    assert versions["src/kuara/__init__.py"] == "0.2.0"
+    assert versions[".claude-plugin/marketplace.json:metadata.version"] == "0.2.0"
+    assert versions[".claude-plugin/marketplace.json:plugins[0].version"] == "0.2.0"
+    assert mod.check_repo(tmp_path, check_version_sync=True) == (0, "CHANGELOG SANITY PASSED")
+
+    # Drift in gemini-extension.json, src/kuara/__init__.py, and marketplace.json fails sync
+    (tmp_path / "gemini-extension.json").write_text(
+        '{"name": "kuara", "version": "0.1.0"}\n', encoding="utf-8"
+    )
+    code_gem, msg_gem = mod.check_repo(tmp_path, check_version_sync=True)
+    assert code_gem == 1
+    assert "gemini-extension.json" in msg_gem
+    (tmp_path / "gemini-extension.json").write_text(
+        '{"name": "kuara", "version": "0.2.0"}\n', encoding="utf-8"
+    )
+
+    (tmp_path / "src" / "kuara" / "__init__.py").write_text(
+        '__version__ = "0.1.0"\n', encoding="utf-8"
+    )
+    code_init, msg_init = mod.check_repo(tmp_path, check_version_sync=True)
+    assert code_init == 1
+    assert "src/kuara/__init__.py" in msg_init
+    (tmp_path / "src" / "kuara" / "__init__.py").write_text(
+        '__version__ = "0.2.0"\n', encoding="utf-8"
+    )
+
+    (tmp_path / ".claude-plugin" / "marketplace.json").write_text(
+        '{"name": "kuara", "metadata": {"version": "0.2.0"}, '
+        '"plugins": [{"name": "kuara", "version": "0.1.0"}]}\n',
+        encoding="utf-8",
+    )
+    code_mp, msg_mp = mod.check_repo(tmp_path, check_version_sync=True)
+    assert code_mp == 1
+    assert ".claude-plugin/marketplace.json" in msg_mp
+
+    # _extract_version_from_blob and _read_base_version coverage
+    assert (
+        mod._extract_version_from_blob("gemini-extension.json", '{"version": "0.2.0"}') == "0.2.0"
+    )
+    assert (
+        mod._extract_version_from_blob(".antigravity-plugin/plugin.json", '{"version": "0.2.0"}')
+        == "0.2.0"
+    )
+    assert (
+        mod._extract_version_from_blob(".claude-plugin/plugin.json", '{"version": "0.2.0"}')
+        == "0.2.0"
+    )
+    assert (
+        mod._extract_version_from_blob(
+            ".claude-plugin/marketplace.json",
+            '{"metadata": {"version": "0.2.0"}, "plugins": [{"version": "0.2.0"}]}',
+        )
+        == "0.2.0"
+    )
+    assert mod._extract_version_from_blob("src/kuara/__init__.py", '__version__ = "0.2.0"\n') == (
+        "0.2.0"
+    )
+
+    def _only_blob(target_rel: str, content: str):
+        def _runner(args: list[str], repo_root: Path) -> subprocess.CompletedProcess[str]:
+            if args == ["show", f"aaa111:{target_rel}"]:
+                return subprocess.CompletedProcess(
+                    args=["git", *args], returncode=0, stdout=content, stderr=""
+                )
+            return subprocess.CompletedProcess(
+                args=["git", *args], returncode=128, stdout="", stderr=""
+            )
+
+        return _runner
+
+    assert (
+        mod._read_base_version(
+            "aaa111",
+            tmp_path.resolve(),
+            _only_blob("gemini-extension.json", '{"version": "0.2.0"}'),
+        )
+        == "0.2.0"
+    )
+    assert (
+        mod._read_base_version(
+            "aaa111",
+            tmp_path.resolve(),
+            _only_blob(
+                ".claude-plugin/marketplace.json",
+                '{"metadata": {"version": "0.2.0"}, "plugins": []}',
+            ),
+        )
+        == "0.2.0"
+    )
+    assert (
+        mod._read_base_version(
+            "aaa111",
+            tmp_path.resolve(),
+            _only_blob("src/kuara/__init__.py", '__version__ = "0.2.0"\n'),
+        )
+        == "0.2.0"
+    )
