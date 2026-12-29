@@ -100,13 +100,13 @@ Regras do plano:
     - _Requisitos: 4.1, 4.2, 4.3, 4.4_
     - _Depende de: 6.1_
 
-- [ ] 7. Bump SemVer Sincronizado `0.1.0 -> 0.2.0`
-  - [ ] 7.1 Atualizar testes de sincronização de versão e empacotamento para `0.2.0` (devem falhar antes do bump dos manifestos)
+- [x] 7. Bump SemVer Sincronizado `0.1.0 -> 0.2.0`
+  - [x] 7.1 Atualizar testes de sincronização de versão e empacotamento para `0.2.0` (devem falhar antes do bump dos manifestos)
     - Atualizar `EXPECTED_VERSION = "0.2.0"` em `tests/harness/test_version_sync.py` (desacoplando a asserção histórica `"0.1.0"` de `docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md`) e em `tests/harness/test_packaging_cli.py`.
     - Demo: `uv run pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py -q` (deve falhar por divergência `0.1.0` vs `0.2.0` antes da tarefa 7.2)
     - _Requisitos: 7.1_
     - _Depende de: 6.2_
-  - [ ] 7.2 Atualizar `CHANGELOG.md`, `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `scripts/harness/doctor.py` e `README.md` para `0.2.0`
+  - [x] 7.2 Atualizar `CHANGELOG.md`, `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `scripts/harness/doctor.py` e `README.md` para `0.2.0`
     - Adicionar a seção `## [0.2.0] - 2026-12-29` no topo do `CHANGELOG.md` (Keep a Changelog 1.1.0) e sincronizar a versão `0.2.0` em todos os manifestos listados (preservando `packages/spec-board-mcp/package.json` em `0.1.0`).
     - Validar `pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py`, `check_changelog.py --check-version-sync --require-bump`, `ruff` e `pyright`.
     - Demo: `uv run pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py -q` e `uv run python harness/packs/release-craft/scripts/check_changelog.py --check-version-sync --require-bump`
