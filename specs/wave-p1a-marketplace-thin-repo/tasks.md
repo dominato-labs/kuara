@@ -56,8 +56,8 @@ Regras do plano:
 
 ## Fatia 3: Eliminação de Duplicatas em `plugin/scripts/` e Materialização no Build (`ARCH-04`)
 
-- [ ] 3. Remover cópias duplicadas em `plugin/scripts/` e materializá-las deterministicamente em `_build_backend.py`
-  - [ ] 3.1 Atualizar e escrever testes para ausência de duplicatas no checkout e materialização no `.whl`/`.tar.gz` (devem falhar)
+- [x] 3. Remover cópias duplicadas em `plugin/scripts/` e materializá-las deterministicamente em `_build_backend.py`
+  - [x] 3.1 Atualizar e escrever testes para ausência de duplicatas no checkout e materialização no `.whl`/`.tar.gz` (devem falhar)
     - Atualizar `tests/harness/test_smoke.py` (`test_plugin_ships_only_the_shared_scripts` exigindo apenas `ecosystem_ops.py`, `pr_via_rest_api.py` e `spec_sync.py` em `plugin/scripts/`, e adicionar `test_plugin_shared_scripts_materialized_in_wheel_and_sdist`).
     - Adicionar em `tests/harness/test_packaging_cli.py` o teste `test_build_backend_materializes_shared_scripts_deterministically` validando paridade byte a byte com `scripts/harness/{check_secrets,validate_spec}.py` no `.whl` (`kuara/_kit/plugin/scripts/`) e no `.tar.gz` (`plugin/scripts/`), determinismo entre 2 builds consecutivos e `[build-system] requires = []`.
     - Adicionar em `tests/harness/test_check_structure.py` o teste `test_check_plugin_scripts_forbids_duplicates_and_resolves_skill_refs`.
@@ -66,7 +66,7 @@ Regras do plano:
     - _Arquivos:_ `tests/harness/test_smoke.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_check_structure.py`
     - _Verificação:_ `uv run pytest tests/harness/test_smoke.py tests/harness/test_packaging_cli.py tests/harness/test_check_structure.py -k "shared_scripts or materializes_shared_scripts or forbids_duplicates" -q` (deve falhar antes da implementação)
     - Demo: `uv run pytest tests/harness/test_smoke.py tests/harness/test_packaging_cli.py tests/harness/test_check_structure.py -k "shared_scripts or materializes_shared_scripts or forbids_duplicates" -q`
-  - [ ] 3.2 Remover `plugin/scripts/{validate_spec,check_secrets}.py`, materializar no `_build_backend.py` e ajustar `check_structure.py`
+  - [x] 3.2 Remover `plugin/scripts/{validate_spec,check_secrets}.py`, materializar no `_build_backend.py` e ajustar `check_structure.py`
     - Remover `plugin/scripts/validate_spec.py` e `plugin/scripts/check_secrets.py` do controle de versão, preservando os 3 helpers específicos do plugin.
     - Adicionar `MATERIALIZED_PLUGIN_SCRIPTS = ("check_secrets.py", "validate_spec.py")` em `src/kuara/_build_backend.py` e injetar os bytes validados por `_ensure_safe_file` em `_collect_wheel_files` (`kuara/_kit/plugin/scripts/`) e `_collect_sdist_files` (`plugin/scripts/`).
     - Atualizar `_check_plugin_scripts` e `_check_plugin_skills` em `scripts/harness/check_structure.py` para falhar se houver cópia duplicada em `plugin/scripts/` e resolver `../../scripts/{validate_spec,check_secrets}.py` nas skills para `scripts/harness/<nome>` sem relaxar escapes fora de `plugin/`.

@@ -78,7 +78,6 @@ def make_plugin(root: Path) -> Path:
     write(root, "plugin/skills/spec-driven/resources/tasks.md", "# Tarefas\n")
     for name in cs.SHARED_SCRIPTS:
         write(root, f"scripts/harness/{name}", f"# canonical {name}\n")
-        write(root, f"plugin/scripts/{name}", f"# canonical {name}\n")
     for name in AGENT_TOOLS:
         write(root, f"plugin/agents/{name}.md", agent(name))
     return root
@@ -676,26 +675,46 @@ def test_auditor_without_verdict_vocabulary_is_reported(tmp_path: Path) -> None:
     ]
 
 
-def test_plugin_scripts_must_match_the_canonical_copies(tmp_path: Path) -> None:
-    root = make_plugin(tmp_path)
-    write(root, "plugin/scripts/check_secrets.py", "# drifted\n")
-    (root / "scripts/harness/validate_spec.py").unlink()
+def test_check_plugin_scripts_forbids_duplicates_and_resolves_skill_refs(
+    tmp_path: Path,
+) -> None:
+    root = make_plugin(tmp_path / "valid")
+    assert cs.check_plugin(root) == []
 
-    assert cs.check_plugin(root) == [
-        "plugin/scripts/check_secrets.py: differs from scripts/harness/check_secrets.py; copy the "
-        "canonical file byte for byte",
-        "scripts/harness/validate_spec.py: canonical copy is missing",
+    # Duplicated shared scripts in plugin/scripts/ must fail in source checkout
+    dup_root = make_plugin(tmp_path / "duplicate")
+    write(dup_root, "plugin/scripts/check_secrets.py", "# duplicate\n")
+    write(dup_root, "plugin/scripts/validate_spec.py", "# duplicate\n")
+    dup_errors = cs._check_plugin_scripts(dup_root / "plugin", dup_root)  # pyright: ignore[reportPrivateUsage]
+    assert len(dup_errors) == 2
+    assert any("plugin/scripts/check_secrets.py" in e for e in dup_errors)
+    assert any("plugin/scripts/validate_spec.py" in e for e in dup_errors)
+
+    # Missing canonical script in scripts/harness/ fails both _check_plugin_scripts and skill refs
+    missing_root = make_plugin(tmp_path / "missing_canonical")
+    (missing_root / "scripts/harness/validate_spec.py").unlink()
+    missing_script_errors = cs._check_plugin_scripts(  # pyright: ignore[reportPrivateUsage]
+        missing_root / "plugin", missing_root
+    )
+    assert missing_script_errors == ["scripts/harness/validate_spec.py: canonical copy is missing"]
+    missing_skill_errors = cs._check_plugin_skills(  # pyright: ignore[reportPrivateUsage]
+        missing_root / "plugin", missing_root
+    )
+    assert missing_skill_errors == [
+        "plugin/skills/spec-driven/SKILL.md: `../../scripts/validate_spec.py` does not exist"
     ]
 
-
-def test_missing_plugin_script_breaks_the_skill_reference_too(tmp_path: Path) -> None:
-    root = make_plugin(tmp_path)
-    (root / "plugin/scripts/validate_spec.py").unlink()
-
-    assert cs.check_plugin(root) == [
-        "plugin/skills/spec-driven/SKILL.md: `../../scripts/validate_spec.py` does not exist",
-        "plugin/scripts/validate_spec.py: file is missing",
-    ]
+    # Escapes outside plugin/ must stay blocked even when targeting scripts/harness/
+    escape_root = make_plugin(tmp_path / "escape")
+    skill = escape_root / "plugin/skills/spec-driven/SKILL.md"
+    skill.write_text(
+        skill.read_text(encoding="utf-8") + "\nVeja `../../../scripts/harness/validate_spec.py`.\n",
+        encoding="utf-8",
+    )
+    escape_errors = cs._check_plugin_skills(  # pyright: ignore[reportPrivateUsage]
+        escape_root / "plugin", escape_root
+    )
+    assert any("escapes plugin/" in e for e in escape_errors), escape_errors
 
 
 @pytest.mark.parametrize(

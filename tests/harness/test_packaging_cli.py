@@ -226,6 +226,65 @@ def test_build_sdist_creates_deterministic_tarball(tmp_path: Path) -> None:
     assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
 
 
+def test_build_backend_materializes_shared_scripts_deterministically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kuara import _build_backend
+
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    build_system = cast(dict[str, object], pyproject["build-system"])
+    assert build_system["requires"] == []
+
+    shared_names = ("check_secrets.py", "validate_spec.py")
+
+    # 1) Real checkout: deterministic across 2 builds and byte-identical to scripts/harness/
+    dist_a = tmp_path / "dist_a"
+    dist_b = tmp_path / "dist_b"
+    sdist_a = tmp_path / "sdist_a"
+    sdist_b = tmp_path / "sdist_b"
+    for folder in (dist_a, dist_b, sdist_a, sdist_b):
+        folder.mkdir()
+
+    wheel_a = dist_a / _build_backend.build_wheel(str(dist_a))
+    wheel_b = dist_b / _build_backend.build_wheel(str(dist_b))
+    tar_a = sdist_a / _build_backend.build_sdist(str(sdist_a))
+    tar_b = sdist_b / _build_backend.build_sdist(str(sdist_b))
+    assert wheel_a.read_bytes() == wheel_b.read_bytes()
+    assert tar_a.read_bytes() == tar_b.read_bytes()
+
+    prefix = f"kuara-{EXPECTED_VERSION}/"
+    with zipfile.ZipFile(wheel_a, "r") as zf, tarfile.open(tar_a, "r:gz") as tf:
+        for name in shared_names:
+            expected_bytes = (REPO_ROOT / "scripts" / "harness" / name).read_bytes()
+            assert zf.read(f"kuara/_kit/plugin/scripts/{name}") == expected_bytes
+            member = tf.extractfile(f"{prefix}plugin/scripts/{name}")
+            assert member is not None
+            assert member.read() == expected_bytes
+
+    # 2) Synthetic source without plugin/scripts/ copies on disk: backend must materialize them
+    fake_src = _create_fake_source(tmp_path / "fake_mat_src")
+    for name in shared_names:
+        (fake_src / "scripts" / "harness" / name).write_text(
+            f"# canonical {name}\n", encoding="utf-8"
+        )
+    monkeypatch.setattr(_build_backend, "REPO_ROOT", fake_src)
+
+    syn_dist = tmp_path / "syn_dist"
+    syn_sdist = tmp_path / "syn_sdist"
+    syn_dist.mkdir()
+    syn_sdist.mkdir()
+    syn_wheel = syn_dist / _build_backend.build_wheel(str(syn_dist))
+    syn_tar = syn_sdist / _build_backend.build_sdist(str(syn_sdist))
+
+    with zipfile.ZipFile(syn_wheel, "r") as zf, tarfile.open(syn_tar, "r:gz") as tf:
+        for name in shared_names:
+            expected_bytes = (fake_src / "scripts" / "harness" / name).read_bytes()
+            assert zf.read(f"kuara/_kit/plugin/scripts/{name}") == expected_bytes
+            member = tf.extractfile(f"{prefix}plugin/scripts/{name}")
+            assert member is not None
+            assert member.read() == expected_bytes
+
+
 def test_pyproject_pep639_metadata_and_zero_runtime_deps() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     build_system = cast(dict[str, object], pyproject["build-system"])
@@ -275,6 +334,8 @@ def _create_fake_source(root: Path) -> Path:
         f'__version__ = "{EXPECTED_VERSION}"\n', encoding="utf-8"
     )
     (root / "scripts" / "harness" / "init.py").write_text("# stub\n", encoding="utf-8")
+    (root / "scripts" / "harness" / "check_secrets.py").write_text("# secrets\n", encoding="utf-8")
+    (root / "scripts" / "harness" / "validate_spec.py").write_text("# validate\n", encoding="utf-8")
     (root / "harness" / "core.toml").write_text("", encoding="utf-8")
     (root / "plugin" / "plugin.json").write_text("{}", encoding="utf-8")
     (root / "docs" / "adr" / "0000-template.md").write_text("# ADR\n", encoding="utf-8")

@@ -7,6 +7,8 @@ triggers the secret scanner itself.
 from __future__ import annotations
 
 import json
+import zipfile
+from pathlib import Path
 
 import check_secrets
 import guards
@@ -111,8 +113,12 @@ def test_synthetic_mock_never_exempts_high_confidence_rules(line: str) -> None:
     assert check_secrets.scan_text(line, "src/a.py") != []
 
 
-def test_plugin_check_secrets_is_identical_to_scripts_harness() -> None:
-    harness_bytes = (REPO_ROOT / "scripts" / "harness" / "check_secrets.py").read_bytes()
-    plugin_bytes = (REPO_ROOT / "plugin" / "scripts" / "check_secrets.py").read_bytes()
+def test_plugin_check_secrets_is_identical_to_scripts_harness(tmp_path: Path) -> None:
+    from kuara import _build_backend
 
-    assert plugin_bytes == harness_bytes
+    harness_bytes = (REPO_ROOT / "scripts" / "harness" / "check_secrets.py").read_bytes()
+    assert not (REPO_ROOT / "plugin" / "scripts" / "check_secrets.py").exists()
+
+    wheel_path = tmp_path / _build_backend.build_wheel(str(tmp_path))
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        assert zf.read("kuara/_kit/plugin/scripts/check_secrets.py") == harness_bytes

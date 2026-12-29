@@ -1466,6 +1466,7 @@ def _check_plugin_skills(
     skills = plugin / "skills"
     errors: list[str] = []
     resolved_plugin = plugin.resolve()
+    resolved_plugin_scripts = (plugin / "scripts").resolve()
     skill_folders = (
         sorted(d for d in plugin_tree.dirs if d.parent == skills)
         if plugin_tree is not None
@@ -1483,6 +1484,10 @@ def _check_plugin_skills(
                     f"{rel(skill, root)}: `{ref}` escapes plugin/ and breaks once the plugin is "
                     "installed globally"
                 )
+            elif target.parent == resolved_plugin_scripts and target.name in SHARED_SCRIPTS:
+                canonical = root / "scripts" / "harness" / target.name
+                if not canonical.is_file():
+                    errors.append(f"{rel(skill, root)}: `{ref}` does not exist")
             elif not target.exists():
                 errors.append(f"{rel(skill, root)}: `{ref}` does not exist")
     if skills.is_dir():
@@ -1586,21 +1591,17 @@ def _check_plugin_agents(plugin: Path, root: Path) -> list[str]:
 
 def _check_plugin_scripts(plugin: Path, root: Path) -> list[str]:
     scripts = plugin / "scripts"
-    if not scripts.is_dir():
-        return []
     errors: list[str] = []
     for name in SHARED_SCRIPTS:
         copy = scripts / name
         canonical = root / "scripts" / "harness" / name
-        if not copy.is_file():
-            errors.append(f"{rel(copy, root)}: file is missing")
-        elif not canonical.is_file():
-            errors.append(f"scripts/harness/{name}: canonical copy is missing")
-        elif copy.read_bytes() != canonical.read_bytes():
+        if copy.exists() or copy.is_symlink():
             errors.append(
-                f"{rel(copy, root)}: differs from scripts/harness/{name}; copy the canonical file "
-                "byte for byte"
+                f"{rel(copy, root)}: duplicate shared script forbidden in source checkout; "
+                f"canonical source lives in scripts/harness/{name} and is materialized on build"
             )
+        if not canonical.is_file():
+            errors.append(f"scripts/harness/{name}: canonical copy is missing")
     return errors
 
 
