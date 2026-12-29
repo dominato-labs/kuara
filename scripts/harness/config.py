@@ -16,7 +16,7 @@ from typing import Literal, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_RELATIVE = Path("harness") / "core.toml"
-CORE_KEYS = frozenset({"controls", "gates"})
+CORE_KEYS = frozenset({"controls", "gates", "subagent_routing"})
 DEFAULT_TIMEOUT = 600
 GROUPS = ("core", "harness", "stack")
 SUPPORTED_PROVIDERS: tuple[str, ...] = ("antigravity", "claude")
@@ -64,6 +64,7 @@ TOP_LEVEL_KEYS = frozenset(
         "test_integrity",
         "controls",
         "gates",
+        "subagent_routing",
         "agents",
         "init",
         "ecosystem",
@@ -96,6 +97,20 @@ SECRETS_KEYS = frozenset({"extra_patterns", "exempt_paths", "safe_values", "safe
 SCAN_KEYS = frozenset({"include", "exempt_paths"})
 TEST_INTEGRITY_KEYS = frozenset({"include", "exempt_paths", "protected_fixtures"})
 CONTROLS_KEYS = frozenset({"required_gates", "required_guards"})
+SUBAGENT_ROUTING_KEYS = frozenset(
+    {
+        "heavy_model_tokens",
+        "heavy_swarm_tokens",
+        "light_claude_tokens",
+        "light_antigravity_models",
+        "light_antigravity_tokens",
+        "light_swarm_unconditional_tokens",
+        "light_swarm_tiered_tokens",
+        "light_swarm_allowed_tiers",
+    }
+)
+SUBAGENT_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_SUBAGENT_SUBTOKEN_RE = re.compile(r"[a-z0-9]+")
 PATTERN_KEYS = frozenset({"name", "regex"})
 GATE_KEYS = frozenset({"name", "command", "hint", "fast", "group", "timeout", "requires_glob"})
 GATE_REQUIRED = ("name", "command", "hint", "group")
@@ -343,6 +358,29 @@ class ControlsBaseline:
 
 
 @dataclass(frozen=True, slots=True)
+class SubagentRoutingConfig:
+    """Declarative model classification lists used by `guards.subagent_routing` (SEC-08)."""
+
+    heavy_model_tokens: tuple[str, ...] = ("fable", "opus", "pro")
+    heavy_swarm_tokens: tuple[str, ...] = (
+        "opus",
+        "pro",
+        "fable",
+        "carbon",
+        "orchestrator",
+        "argon",
+        "xhigh",
+        "extra",
+    )
+    light_claude_tokens: tuple[str, ...] = ("haiku", "sonnet")
+    light_antigravity_models: tuple[str, ...] = ("flash", "flash_lite", "flash-lite")
+    light_antigravity_tokens: tuple[str, ...] = ("flash", "helium")
+    light_swarm_unconditional_tokens: tuple[str, ...] = ("helium", "flash", "hydrogen", "haiku")
+    light_swarm_tiered_tokens: tuple[str, ...] = ("neon", "sonnet")
+    light_swarm_allowed_tiers: tuple[str, ...] = ("low", "medium")
+
+
+@dataclass(frozen=True, slots=True)
 class EcosystemSettings:
     """Declarative multi-repo topology and contract paths read from [ecosystem]."""
 
@@ -417,6 +455,7 @@ class HarnessConfig:
     determinism: ScanSettings = ScanSettings()
     test_integrity: TestIntegritySettings = TestIntegritySettings()
     controls: ControlsBaseline = ControlsBaseline()
+    subagent_routing: SubagentRoutingConfig = SubagentRoutingConfig()
     core_required_gates: tuple[str, ...] = ()
     agents_allow_override: tuple[str, ...] = ()
     init_skip_templates: tuple[str, ...] = ()
@@ -1142,8 +1181,141 @@ def _parse_gardening(value: object) -> GardeningSettings:
     )
 
 
+def _parse_routing_tokens(value: object, where: str) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ConfigError(f"{where} must be a list of non-empty strings")
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(cast(list[object], value)):
+        if not isinstance(raw, str):
+            raise ConfigError(f"{where}[{index}] must be a non-empty string")
+        token = raw.strip().lower()
+        if not token or SUBAGENT_TOKEN_RE.fullmatch(token) is None:
+            raise ConfigError(
+                f"{where}[{index}]: invalid token `{raw}` "
+                "(expected lowercase alphanumeric matching ^[a-z0-9][a-z0-9._-]*$)"
+            )
+        if token not in seen:
+            seen.add(token)
+            cleaned.append(token)
+    return tuple(cleaned)
+
+
+def _validate_subagent_routing(routing: SubagentRoutingConfig, where: str) -> None:
+    heavy_models = set(routing.heavy_model_tokens) | {"inherit"}
+    heavy_swarm = set(routing.heavy_swarm_tokens)
+
+    for field_name, tokens in (
+        ("light_claude_tokens", routing.light_claude_tokens),
+        ("light_antigravity_models", routing.light_antigravity_models),
+        ("light_antigravity_tokens", routing.light_antigravity_tokens),
+        ("light_swarm_unconditional_tokens", routing.light_swarm_unconditional_tokens),
+        ("light_swarm_tiered_tokens", routing.light_swarm_tiered_tokens),
+        ("light_swarm_allowed_tiers", routing.light_swarm_allowed_tiers),
+    ):
+        for token in tokens:
+            candidates = (
+                [token, *_SUBAGENT_SUBTOKEN_RE.findall(token)]
+                if field_name == "light_antigravity_models"
+                else [token]
+            )
+            for candidate in candidates:
+                if candidate in heavy_models:
+                    raise ConfigError(
+                        f"{where}.{field_name}: light token `{token}` conflicts with "
+                        f"heavy/blocked token `{candidate}`"
+                    )
+                if field_name != "light_claude_tokens" and candidate in heavy_swarm:
+                    raise ConfigError(
+                        f"{where}.{field_name}: light token `{token}` conflicts with "
+                        f"heavy_swarm_tokens entry `{candidate}`"
+                    )
+
+
+def _parse_subagent_routing(
+    value: object,
+    *,
+    use_defaults: bool,
+    where: str = "subagent_routing",
+) -> SubagentRoutingConfig:
+    defaults = (
+        SubagentRoutingConfig()
+        if use_defaults
+        else SubagentRoutingConfig(
+            heavy_model_tokens=(),
+            heavy_swarm_tokens=(),
+            light_claude_tokens=(),
+            light_antigravity_models=(),
+            light_antigravity_tokens=(),
+            light_swarm_unconditional_tokens=(),
+            light_swarm_tiered_tokens=(),
+            light_swarm_allowed_tiers=(),
+        )
+    )
+    if value is None:
+        return defaults
+    table = _table(value, where)
+    _check_keys(table, SUBAGENT_ROUTING_KEYS, where)
+    routing = SubagentRoutingConfig(
+        heavy_model_tokens=(
+            _parse_routing_tokens(table["heavy_model_tokens"], f"{where}.heavy_model_tokens")
+            if "heavy_model_tokens" in table
+            else defaults.heavy_model_tokens
+        ),
+        heavy_swarm_tokens=(
+            _parse_routing_tokens(table["heavy_swarm_tokens"], f"{where}.heavy_swarm_tokens")
+            if "heavy_swarm_tokens" in table
+            else defaults.heavy_swarm_tokens
+        ),
+        light_claude_tokens=(
+            _parse_routing_tokens(table["light_claude_tokens"], f"{where}.light_claude_tokens")
+            if "light_claude_tokens" in table
+            else defaults.light_claude_tokens
+        ),
+        light_antigravity_models=(
+            _parse_routing_tokens(
+                table["light_antigravity_models"], f"{where}.light_antigravity_models"
+            )
+            if "light_antigravity_models" in table
+            else defaults.light_antigravity_models
+        ),
+        light_antigravity_tokens=(
+            _parse_routing_tokens(
+                table["light_antigravity_tokens"], f"{where}.light_antigravity_tokens"
+            )
+            if "light_antigravity_tokens" in table
+            else defaults.light_antigravity_tokens
+        ),
+        light_swarm_unconditional_tokens=(
+            _parse_routing_tokens(
+                table["light_swarm_unconditional_tokens"],
+                f"{where}.light_swarm_unconditional_tokens",
+            )
+            if "light_swarm_unconditional_tokens" in table
+            else defaults.light_swarm_unconditional_tokens
+        ),
+        light_swarm_tiered_tokens=(
+            _parse_routing_tokens(
+                table["light_swarm_tiered_tokens"], f"{where}.light_swarm_tiered_tokens"
+            )
+            if "light_swarm_tiered_tokens" in table
+            else defaults.light_swarm_tiered_tokens
+        ),
+        light_swarm_allowed_tiers=(
+            _parse_routing_tokens(
+                table["light_swarm_allowed_tiers"], f"{where}.light_swarm_allowed_tiers"
+            )
+            if "light_swarm_allowed_tiers" in table
+            else defaults.light_swarm_allowed_tiers
+        ),
+    )
+    _validate_subagent_routing(routing, where)
+    return routing
+
+
 def parse(data: dict[str, object], *, config_label: str = "harness.toml") -> HarnessConfig:
     _check_keys(data, TOP_LEVEL_KEYS, config_label)
+    is_core = Path(config_label).name == "core.toml"
     project = _table(data.get("project", {}), "project")
     _check_keys(project, PROJECT_KEYS, "project")
     secrets = _table(data.get("secrets", {}), "secrets")
@@ -1182,6 +1354,9 @@ def parse(data: dict[str, object], *, config_label: str = "harness.toml") -> Har
         determinism=_parse_scan(data.get("determinism", {}), "determinism"),
         test_integrity=_parse_test_integrity(data.get("test_integrity", {})),
         controls=_parse_controls(data.get("controls", {}), "controls"),
+        subagent_routing=_parse_subagent_routing(
+            data.get("subagent_routing"), use_defaults=is_core
+        ),
         agents_allow_override=agents_allow_override,
         init_skip_templates=init_skip_templates,
         ecosystem=_parse_ecosystem(data.get("ecosystem")),
@@ -1227,10 +1402,37 @@ def merge(
         required_gates=_union(core.controls.required_gates, project.controls.required_gates),
         required_guards=_union(core.controls.required_guards, project.controls.required_guards),
     )
+    core_routing = core.subagent_routing
+    proj_routing = project.subagent_routing
+    merged_routing = SubagentRoutingConfig(
+        heavy_model_tokens=_union(core_routing.heavy_model_tokens, proj_routing.heavy_model_tokens),
+        heavy_swarm_tokens=_union(core_routing.heavy_swarm_tokens, proj_routing.heavy_swarm_tokens),
+        light_claude_tokens=_union(
+            core_routing.light_claude_tokens, proj_routing.light_claude_tokens
+        ),
+        light_antigravity_models=_union(
+            core_routing.light_antigravity_models, proj_routing.light_antigravity_models
+        ),
+        light_antigravity_tokens=_union(
+            core_routing.light_antigravity_tokens, proj_routing.light_antigravity_tokens
+        ),
+        light_swarm_unconditional_tokens=_union(
+            core_routing.light_swarm_unconditional_tokens,
+            proj_routing.light_swarm_unconditional_tokens,
+        ),
+        light_swarm_tiered_tokens=_union(
+            core_routing.light_swarm_tiered_tokens, proj_routing.light_swarm_tiered_tokens
+        ),
+        light_swarm_allowed_tiers=_union(
+            core_routing.light_swarm_allowed_tiers, proj_routing.light_swarm_allowed_tiers
+        ),
+    )
+    _validate_subagent_routing(merged_routing, f"{cfg_label} [subagent_routing]")
     return replace(
         project,
         gates=core.gates + project.gates,
         controls=controls,
+        subagent_routing=merged_routing,
         core_required_gates=core.controls.required_gates,
     )
 
@@ -1435,7 +1637,9 @@ def load(path: Path | None = None, *, harness_root: Path | None = None) -> Harne
     core_label = local_layout.core_rel.as_posix()
     for key in core_data:
         if key not in CORE_KEYS:
-            raise ConfigError(f"{core_label}: unknown key `{key}` (allowed: controls, gates)")
+            raise ConfigError(
+                f"{core_label}: unknown key `{key}` (allowed: {', '.join(sorted(CORE_KEYS))})"
+            )
     merged = merge(
         parse(core_data, config_label=core_label),
         parse(_read(target), config_label=local_layout.config_rel.as_posix()),
@@ -1452,6 +1656,38 @@ def load(path: Path | None = None, *, harness_root: Path | None = None) -> Harne
         else:
             packs_list.append(load_pack(harness_root, name, layout=harness_layout))
     return merge_packs(merged, tuple(packs_list), layout=local_layout)
+
+
+def load_subagent_routing(
+    config_path: Path | None = None, *, root: Path = REPO_ROOT
+) -> SubagentRoutingConfig:
+    """Load validated `[subagent_routing]` from `config_path` or the repository root."""
+    if config_path is not None:
+        try:
+            return load(config_path).subagent_routing
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise ConfigError(f"{config_path.as_posix()}: failed to read config: {exc}") from exc
+    target = resolve_config_path(root)
+    if target.is_file():
+        try:
+            return load(target).subagent_routing
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise ConfigError(f"{target.as_posix()}: failed to read config: {exc}") from exc
+    core_path = root / detect_layout(root).core_rel
+    if core_path.is_file():
+        try:
+            core_data = _read(core_path)
+            core_label = detect_layout(root).core_rel.as_posix()
+            for key in core_data:
+                if key not in CORE_KEYS:
+                    raise ConfigError(
+                        f"{core_label}: unknown key `{key}` "
+                        f"(allowed: {', '.join(sorted(CORE_KEYS))})"
+                    )
+            return parse(core_data, config_label=core_label).subagent_routing
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise ConfigError(f"{core_path.as_posix()}: failed to read config: {exc}") from exc
+    return SubagentRoutingConfig()
 
 
 def _parse_catalog_profiles(raw_profiles: dict[str, object], where: str) -> dict[int, ProfileEntry]:
