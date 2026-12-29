@@ -1,5 +1,6 @@
 ---
 name: conventional-commits-pr
+license: MIT
 description: "Padroniza commits atômicos no formato Conventional Commits 1.0.0 e descrições estruturadas de Pull Requests com resumo, raio de impacto, evidência real de sensores e plano de rollback. Use ao preparar commits, revisar histórico de branch ou redigir descrição de PR."
 ---
 

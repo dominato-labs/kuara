@@ -1,5 +1,6 @@
 ---
 name: fix-bug
+license: MIT
 description: "Corrige defeito com reprodução, teste de regressão escrito antes da correção e que precisa falhar primeiro, análise de causa raiz, mudança mínima e parada após 2 falhas da mesma abordagem. Use quando algo quebrou, um teste falha inesperadamente, há regressão ou o usuário relata comportamento errado."
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: json-schema-cross-repo
+license: MIT
 description: "Fluxo produtor-consumidor com JSON Schema Draft 2020-12 entre repositórios independentes: produtor estrito com FormatChecker RFC 3339, consumidor tolerante forward-compatible sem eval/Ajv no bundle de navegador (CSP script-src 'self') e sidecars .sha256."
 ---
 

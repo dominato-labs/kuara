@@ -1,5 +1,6 @@
 ---
 name: secure-rag-design
+license: MIT
 description: "Arquitetura RAG segura (LLM01, LLM02, LLM08): Authorization-First Retrieval com pré-filtragem ACL antes do top-K vetorial, rastreabilidade de proveniência, índices segregados e higienização contra injeção."
 ---
 

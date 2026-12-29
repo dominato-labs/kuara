@@ -1,5 +1,6 @@
 ---
 name: changelog-patch-notes
+license: MIT
 description: "Gera e valida CHANGELOG.md (Keep a Changelog 1.1.0 + SemVer 2.0.0) e Patch Notes factuais orientados a produto a partir de diffs reais do Git, separando entregas visíveis ao usuário (máximo 3) de refatorações internas (held_back). Use ao fechar releases, preparar notas de versão ou roteiros de patch note em vídeo."
 ---
 

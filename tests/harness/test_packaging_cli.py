@@ -41,12 +41,15 @@ def _verify_wheel_metadata_and_record(wheel_path: Path) -> set[str]:
         assert f"{EXPECTED_DIST_INFO}/METADATA" in names
         assert f"{EXPECTED_DIST_INFO}/WHEEL" in names
         assert f"{EXPECTED_DIST_INFO}/entry_points.txt" in names
+        assert f"{EXPECTED_DIST_INFO}/licenses/LICENSE" in names
         assert f"{EXPECTED_DIST_INFO}/RECORD" in names
 
         metadata = zf.read(f"{EXPECTED_DIST_INFO}/METADATA").decode("utf-8")
-        assert "Metadata-Version: 2.1" in metadata
+        assert "Metadata-Version: 2.4" in metadata
         assert "Name: kuara" in metadata
         assert f"Version: {EXPECTED_VERSION}" in metadata
+        assert "License-Expression: MIT" in metadata
+        assert "License-File: LICENSE" in metadata
         assert "Requires-Python: >=3.11" in metadata
 
         wheel_meta = zf.read(f"{EXPECTED_DIST_INFO}/WHEEL").decode("utf-8")
@@ -223,6 +226,27 @@ def test_build_sdist_creates_deterministic_tarball(tmp_path: Path) -> None:
     assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
 
 
+def test_pyproject_pep639_metadata_and_zero_runtime_deps() -> None:
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    build_system = cast(dict[str, object], pyproject["build-system"])
+    assert build_system["requires"] == []
+
+    project = cast(dict[str, object], pyproject["project"])
+    assert project["dependencies"] == []
+    assert project["license"] == "MIT"
+    assert project["license-files"] == ["LICENSE"]
+    assert (REPO_ROOT / "LICENSE").is_file()
+
+    authors = cast(list[dict[str, str]], project["authors"])
+    assert len(authors) >= 1
+    assert all(isinstance(a.get("name"), str) and a["name"].strip() for a in authors)
+
+    classifiers = cast(list[str], project["classifiers"])
+    assert not any(c.startswith("License ::") for c in classifiers)
+    assert "Programming Language :: Python :: 3.11" in classifiers
+    assert "Operating System :: OS Independent" in classifiers
+
+
 def _create_fake_source(root: Path) -> Path:
     (root / "src" / "kuara").mkdir(parents=True)
     (root / "scripts" / "harness").mkdir(parents=True)
@@ -230,10 +254,23 @@ def _create_fake_source(root: Path) -> Path:
     (root / "plugin").mkdir(parents=True)
     (root / "docs" / "adr").mkdir(parents=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "kuara"\nversion = "{EXPECTED_VERSION}"\n'
-        'description = "demo"\nrequires-python = ">=3.11"\n',
+        f"[project]\n"
+        f'name = "kuara"\n'
+        f'version = "{EXPECTED_VERSION}"\n'
+        'description = "demo"\n'
+        'license = "MIT"\n'
+        'license-files = ["LICENSE"]\n'
+        'authors = [{ name = "Demo Author", email = "demo@example.test" }]\n'
+        'classifiers = ["Programming Language :: Python :: 3.11"]\n'
+        'requires-python = ">=3.11"\n'
+        "\n"
+        "[project.urls]\n"
+        'Homepage = "https://example.test/kuara"\n'
+        'Repository = "https://example.test/kuara.git"\n'
+        'Issues = "https://example.test/kuara/issues"\n',
         encoding="utf-8",
     )
+    (root / "LICENSE").write_text("MIT License\nDemo text.\n", encoding="utf-8")
     (root / "src" / "kuara" / "__init__.py").write_text(
         f'__version__ = "{EXPECTED_VERSION}"\n', encoding="utf-8"
     )
@@ -242,6 +279,109 @@ def _create_fake_source(root: Path) -> Path:
     (root / "plugin" / "plugin.json").write_text("{}", encoding="utf-8")
     (root / "docs" / "adr" / "0000-template.md").write_text("# ADR\n", encoding="utf-8")
     return root
+
+
+def test_build_backend_pep639_wheel_metadata_and_sdist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kuara import _build_backend
+
+    license_bytes = (REPO_ROOT / "LICENSE").read_bytes()
+
+    meta_wheel_dir = tmp_path / "meta_wheel"
+    meta_wheel_dir.mkdir()
+    assert _build_backend.prepare_metadata_for_build_wheel(str(meta_wheel_dir)) == (
+        EXPECTED_DIST_INFO
+    )
+    wheel_meta_license = meta_wheel_dir / EXPECTED_DIST_INFO / "licenses" / "LICENSE"
+    assert wheel_meta_license.read_bytes() == license_bytes
+
+    meta_edit_dir = tmp_path / "meta_edit"
+    meta_edit_dir.mkdir()
+    assert _build_backend.prepare_metadata_for_build_editable(str(meta_edit_dir)) == (
+        EXPECTED_DIST_INFO
+    )
+    edit_meta_license = meta_edit_dir / EXPECTED_DIST_INFO / "licenses" / "LICENSE"
+    assert edit_meta_license.read_bytes() == license_bytes
+
+    dist_a = tmp_path / "dist_a"
+    dist_b = tmp_path / "dist_b"
+    edit_dir = tmp_path / "edit"
+    sdist_a = tmp_path / "sdist_a"
+    sdist_b = tmp_path / "sdist_b"
+    for folder in (dist_a, dist_b, edit_dir, sdist_a, sdist_b):
+        folder.mkdir()
+
+    wheel_a = dist_a / _build_backend.build_wheel(str(dist_a))
+    wheel_b = dist_b / _build_backend.build_wheel(str(dist_b))
+    assert wheel_a.read_bytes() == wheel_b.read_bytes()
+    _verify_wheel_metadata_and_record(wheel_a)
+
+    with zipfile.ZipFile(wheel_a, "r") as zf:
+        wheel_metadata = zf.read(f"{EXPECTED_DIST_INFO}/METADATA").decode("utf-8")
+        assert zf.read(f"{EXPECTED_DIST_INFO}/licenses/LICENSE") == license_bytes
+
+    for required_header in (
+        "Metadata-Version: 2.4",
+        "License-Expression: MIT",
+        "License-File: LICENSE",
+        "Author: Matheus Rodrigues",
+        "Project-URL: Homepage, https://github.com/MatheusR0drigues/kuara",
+        "Project-URL: Repository, https://github.com/MatheusR0drigues/kuara",
+        "Project-URL: Issues, https://github.com/MatheusR0drigues/kuara/issues",
+        "Classifier: Programming Language :: Python :: 3.11",
+        "Requires-Python: >=3.11",
+    ):
+        assert required_header in wheel_metadata
+    assert "Classifier: License ::" not in wheel_metadata
+
+    editable_wheel = edit_dir / _build_backend.build_editable(str(edit_dir))
+    _verify_wheel_metadata_and_record(editable_wheel)
+    with zipfile.ZipFile(editable_wheel, "r") as zf:
+        assert zf.read(f"{EXPECTED_DIST_INFO}/licenses/LICENSE") == license_bytes
+
+    tar_a = sdist_a / _build_backend.build_sdist(str(sdist_a))
+    tar_b = sdist_b / _build_backend.build_sdist(str(sdist_b))
+    assert tar_a.read_bytes() == tar_b.read_bytes()
+
+    prefix = f"kuara-{EXPECTED_VERSION}/"
+    with tarfile.open(tar_a, "r:gz") as tf:
+        pkg_info_member = tf.extractfile(f"{prefix}PKG-INFO")
+        license_member = tf.extractfile(f"{prefix}LICENSE")
+        assert pkg_info_member is not None
+        assert license_member is not None
+        assert pkg_info_member.read().decode("utf-8") == wheel_metadata
+        assert license_member.read() == license_bytes
+
+    # Synthetic source with Author email and symlink rejection on LICENSE.
+    fake_src = _create_fake_source(tmp_path / "fake_email_src")
+    monkeypatch.setattr(_build_backend, "REPO_ROOT", fake_src)
+    fake_dist = tmp_path / "fake_dist"
+    fake_dist.mkdir()
+    fake_wheel = fake_dist / _build_backend.build_wheel(str(fake_dist))
+    with zipfile.ZipFile(fake_wheel, "r") as zf:
+        fake_metadata = zf.read(f"{EXPECTED_DIST_INFO}/METADATA").decode("utf-8")
+    assert "Author-email: Demo Author <demo@example.test>" in fake_metadata
+
+    license_path = fake_src / "LICENSE"
+    outside = tmp_path / "outside_license.txt"
+    outside.write_text("external", encoding="utf-8")
+    try:
+        license_path.unlink()
+        license_path.symlink_to(outside)
+    except OSError:
+        license_path.write_text("MIT License\n", encoding="utf-8")
+        orig_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(self: Path) -> bool:
+            return self == license_path or orig_is_symlink(self)
+
+        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+
+    with pytest.raises(ValueError, match="symlink"):
+        _build_backend.build_wheel(str(fake_dist))
+    with pytest.raises(ValueError, match="symlink"):
+        _build_backend.build_sdist(str(fake_dist))
 
 
 def test_build_backend_rejects_symlinks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

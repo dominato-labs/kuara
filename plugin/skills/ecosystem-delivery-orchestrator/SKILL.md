@@ -1,5 +1,6 @@
 ---
 name: ecosystem-delivery-orchestrator
+license: MIT
 description: "Orquestrador de entrega multi-repositório em Lote 1 (code) e Lote 2 (iac): gera plano topológico via ecosystem_ops.py batch-plan, serializa hotspots (single-writer), limita a 1 executor por repositório em worktree dedicada, compõe as skills do harness sem duplicação e exige revisão independente e Gate Humano 2 antes de PR/deploy e cleanup-worktrees. Use após triagem aprovada no Gate Humano 1."
 ---
 

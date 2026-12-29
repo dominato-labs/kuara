@@ -19,13 +19,13 @@ Regras do plano:
 
 ## Tarefas
 
-- [ ] 1. Licenciamento MIT e Empacotamento PEP 639 (`LIC-01`..`LIC-03`, mantendo versão `0.1.0` até a Fatia 7)
-  - [ ] 1.1 Escrever testes de metadados PEP 639, `plugin/plugin.json` e `license: MIT` nas 52 skills (devem falhar)
+- [x] 1. Licenciamento MIT e Empacotamento PEP 639 (`LIC-01`..`LIC-03`, mantendo versão `0.1.0` até a Fatia 7)
+  - [x] 1.1 Escrever testes de metadados PEP 639, `plugin/plugin.json` e `license: MIT` nas 52 skills (devem falhar)
     - Atualizar `tests/harness/test_packaging_cli.py` com `test_pyproject_pep639_metadata_and_zero_runtime_deps`, asserções PEP 639 (`Metadata-Version: 2.4`, `License-Expression: MIT`, `License-File: LICENSE`, `Author`, `Project-URL`, `Classifier`, `<dist-info>/licenses/LICENSE` no wheel/RECORD/`prepare_metadata_for_build_*`, `LICENSE` no sdist e rejeição de symlink em `LICENSE`) e atualização da fixture `_create_fake_source`.
     - Adicionar em `tests/harness/test_version_sync.py` os testes `test_plugin_json_mit_metadata` e `test_all_52_skills_declare_mit_license`.
     - Demo: `uv run pytest tests/harness/test_packaging_cli.py tests/harness/test_version_sync.py -q` (deve falhar nos novos casos antes da implementação)
     - _Requisitos: 5.1, 5.2, 5.3, 5.4, 5.5_
-  - [ ] 1.2 Implementar `LIC-01`..`LIC-03` em `pyproject.toml`, `src/kuara/_build_backend.py`, `plugin/plugin.json` e nas 52 `plugin/skills/*/SKILL.md`
+  - [x] 1.2 Implementar `LIC-01`..`LIC-03` em `pyproject.toml`, `src/kuara/_build_backend.py`, `plugin/plugin.json` e nas 52 `plugin/skills/*/SKILL.md`
     - Declarar `license = "MIT"`, `license-files = ["LICENSE"]`, `authors` e `classifiers` (sem `License :: ...`, conforme PEP 639) em `pyproject.toml`, mantendo `dependencies = []` e `requires = []`.
     - Atualizar `src/kuara/_build_backend.py` para emitir `Metadata-Version: 2.4`, gravar `<dist-info>/licenses/LICENSE` preservando subdiretórios em `_write_metadata_dir` e no `RECORD`, incluir `LICENSE` no sdist e preservar determinismo byte a byte `stdlib-only`.
     - Adicionar `"license"`, `"repository"` e `"homepage"` em `plugin/plugin.json` e `license: MIT` no frontmatter YAML de todas as `52` skills em `plugin/skills/*/SKILL.md`.

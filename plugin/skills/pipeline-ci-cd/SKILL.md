@@ -1,5 +1,6 @@
 ---
 name: pipeline-ci-cd
+license: MIT
 description: "CI/CD universal e seguro no GitHub Actions: federação OIDC sem chaves estáticas, Actions fixadas por SHA de 40 caracteres, prevenção de script injection, concurrency, Environments, Reusable Workflows e FinOps 2026. Use ao criar ou revisar workflows .github/workflows/ e composite actions. Não use para pipelines exclusivos de DataOps/DABs (use dataops-ci-cd) ou Terraform puro (use terraform-iac)."
 ---
 

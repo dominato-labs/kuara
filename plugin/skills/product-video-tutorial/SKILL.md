@@ -1,5 +1,6 @@
 ---
 name: product-video-tutorial
+license: MIT
 description: "Produz vídeos tutoriais de produto (Modo A) e patch notes (Modo B, 'carimbo de produto, não espetáculo') de forma determinística em 2 camadas (Motor Universal + Adapters React/Streamlit/Power BI e perfil .video-harness/) e 2 estágios (--mode draft gratuito a US$ 0,00 via edge-tts WordBoundary -> aprovação humana -> --mode studio Master 1080p Vertex AI ADC), com física M3E e motion graphics nativos HTML/CSS/SVG. Use ao criar demonstrações de UI, tutoriais ou patch notes em vídeo."
 ---
 

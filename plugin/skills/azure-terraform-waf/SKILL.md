@@ -1,5 +1,6 @@
 ---
 name: azure-terraform-waf
+license: MIT
 description: "Arquitetura Microsoft Azure (WAF/CAF), infraestrutura como código com Terraform (azurerm, azapi, Azure Verified Modules), Managed Identities, Azure Key Vault, Private Endpoints e Azure MCP Server. Use quando projetar, revisar ou diagnosticar infraestrutura Azure e módulos Terraform no Azure. Não use para identidade OIDC Entra/Fabric no GitHub (use entra-fabric-oidc) nem para guardrails genéricos de Terraform agnóstico de nuvem (use terraform-iac)."
 ---
 

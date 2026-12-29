@@ -1,5 +1,6 @@
 ---
 name: terraform-iac
+license: MIT
 description: "Infraestrutura como Código segura com Terraform: state remoto com lock, .terraform.lock.hcl versionado, zero segredos no tfstate (OIDC/WIF, IAM Auth, ephemeral e *_wo em Terraform >= 1.11), desacoplamento sem terraform_remote_state, refatoração segura e segregação Plan vs Apply. Use ao projetar, revisar ou refatorar módulos e pipelines Terraform."
 ---
 

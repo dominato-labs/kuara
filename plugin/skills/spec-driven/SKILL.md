@@ -1,5 +1,6 @@
 ---
 name: spec-driven
+license: MIT
 description: "Conduz feature ou mudança não trivial pelas fases Specify, Design, Tasks e Implement em specs/<feature>/, com gate determinístico e aprovação explícita do usuário entre as fases, usando os subagentes planner, implementer e code-reviewer. Use ao iniciar ou retomar uma feature, mudança de contrato ou arquitetura, refatoração ampla ou quando pedirem uma spec."
 ---
 
