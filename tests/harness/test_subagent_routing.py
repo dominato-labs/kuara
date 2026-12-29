@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import tomllib
+from dataclasses import fields
 from pathlib import Path
+from typing import cast
 
 import config
 import guards
@@ -288,3 +291,19 @@ def test_sec08_invalid_config_fails_closed(tmp_path: Path, label: str, project_t
     )
     assert resp_claude.code == 2
     assert "subagent_routing" in resp_claude.stderr
+
+
+def test_sec08_real_core_toml_declares_explicit_subagent_routing_section() -> None:
+    core_path = Path(__file__).resolve().parents[2] / "harness" / "core.toml"
+    data = tomllib.loads(core_path.read_text(encoding="utf-8"))
+    assert "subagent_routing" in data
+    raw_section = data["subagent_routing"]
+    assert isinstance(raw_section, dict)
+    section = cast(dict[str, object], raw_section)
+
+    canonical = config.SubagentRoutingConfig()
+    expected_keys = {f.name for f in fields(canonical)}
+    assert len(expected_keys) == 8
+    assert set(section.keys()) == expected_keys
+    for key in expected_keys:
+        assert section[key] == list(getattr(canonical, key))
