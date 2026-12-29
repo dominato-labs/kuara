@@ -18,11 +18,12 @@ import importlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, cast
+from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Type, cast
 
 MIN_VERSION = (3, 11)
 USAGE = (
@@ -40,7 +41,68 @@ def _detect_runtime_rel(script_file: Path, root: Path) -> str:
 
 
 RUNTIME_REL = _detect_runtime_rel(Path(__file__), REPO_ROOT)
-STATE_DIR = Path(tempfile.gettempdir()) / "ai-harness"
+_NATIVE_PATH: Type[Path] = type(Path())
+
+
+def _current_uid() -> int:
+    uid_fn = getattr(os, "getuid", None)
+    if not callable(uid_fn):
+        raise PermissionError("Cannot determine POSIX UID for STATE_DIR")
+    return int(cast(Callable[[], int], uid_fn)())
+
+
+def default_state_dir() -> Path:
+    """Resolve STATE_DIR per UID on POSIX (`kuara-<uid>`) and compatibly on Windows (`kuara`)."""
+    base = _NATIVE_PATH(tempfile.gettempdir())
+    if os.name == "nt":
+        return base / "kuara"
+    return base / "kuara-{}".format(_current_uid())
+
+
+def validate_state_dir(path: Path) -> None:
+    """Validate STATE_DIR ownership and mode without following symlinks (`SEC-07`)."""
+    if os.name == "nt":
+        if path.is_symlink():
+            raise PermissionError("STATE_DIR must not be a symlink: {}".format(path))
+        if path.exists() and not path.is_dir():
+            raise PermissionError("STATE_DIR must be a directory: {}".format(path))
+        return
+    st = os.lstat(str(path))
+    if stat.S_ISLNK(st.st_mode):
+        raise PermissionError("STATE_DIR must not be a symlink: {}".format(path))
+    if not stat.S_ISDIR(st.st_mode):
+        raise PermissionError("STATE_DIR must be a directory: {}".format(path))
+    expected_uid = _current_uid()
+    if st.st_uid != expected_uid:
+        raise PermissionError(
+            "STATE_DIR owner UID mismatch (expected {}, got {}): {}".format(
+                expected_uid, st.st_uid, path
+            )
+        )
+    if (st.st_mode & 0o077) != 0:
+        raise PermissionError(
+            "STATE_DIR exposes insecure permissions ({}): {}".format(
+                oct(stat.S_IMODE(st.st_mode)), path
+            )
+        )
+
+
+def ensure_secure_state_dir(path: Path) -> Path:
+    """Create STATE_DIR with mode `0o700` on POSIX if missing and always validate it."""
+    if os.name == "nt":
+        validate_state_dir(path)
+        path.mkdir(parents=True, exist_ok=True)
+        validate_state_dir(path)
+        return path
+    if not os.path.lexists(str(path)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(str(path), 0o700)
+    validate_state_dir(path)
+    return path
+
+
+STATE_DIR = default_state_dir()
 SNAPSHOT_TTL = 30.0
 _PROTECTED_FILENAMES = (
     "cli.py",
@@ -157,6 +219,8 @@ def prepare_integrity_snapshot(
     now: Optional[float] = None,
 ) -> None:
     """Journal exact pre-write bytes for existing protected modules."""
+    if os.path.lexists(str(state_dir)):
+        validate_state_dir(state_dir)
     targets = protected_paths(paths, str(root), root)
     files: List[Dict[str, str]] = []
     for target in targets:
@@ -170,6 +234,7 @@ def prepare_integrity_snapshot(
         )
     if not files:
         return
+    ensure_secure_state_dir(state_dir)
     document: Dict[str, object] = {
         "version": 1,
         "created": time.time() if now is None else now,
@@ -183,6 +248,8 @@ def prepare_integrity_snapshot(
 def clear_integrity_snapshot(
     session: str, root: Path = REPO_ROOT, state_dir: Path = STATE_DIR
 ) -> None:
+    if os.path.lexists(str(state_dir)):
+        validate_state_dir(state_dir)
     with contextlib.suppress(FileNotFoundError):
         _journal_path(root, state_dir, session).unlink()
 
@@ -253,6 +320,8 @@ def recover_integrity_snapshot(
     session_id: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """Restore one recent matching journal after an import-time failure."""
+    if os.path.lexists(str(state_dir)):
+        validate_state_dir(state_dir)
     current_time = time.time() if now is None else now
     failed = _failure_paths(exc, root)
     candidates: List[Tuple[Path, List[Tuple[Path, bytes]]]] = []
@@ -348,7 +417,10 @@ def run_hook(rest: List[str]) -> int:
     try:
         import hook
     except BaseException as exc:  # noqa: BLE001 - import failures are the recovery trigger
-        recovered, detail = recover_integrity_snapshot(exc)
+        try:
+            recovered, detail = recover_integrity_snapshot(exc)
+        except BaseException as recover_exc:  # noqa: BLE001 - unsafe STATE_DIR stays fail-closed
+            return _crash_response(rest, recover_exc)
         if recovered:
             return _recovered_response(rest, detail)
         return _crash_response(rest, exc)
