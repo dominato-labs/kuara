@@ -58,14 +58,14 @@ Regras do plano:
     - _Requisitos: 7.2_
     - _Depende de: 3.1_
 
-- [ ] 4. Hardening das Guardas `data_egress`, `dangerous_shell` e `exfil_url` (`SEC-01`..`SEC-06`)
-  - [ ] 4.1 Escrever testes de regressão para `SEC-01`..`SEC-06` e paridade *fail-closed* Antigravity/Claude (devem falhar)
+- [x] 4. Hardening das Guardas `data_egress`, `dangerous_shell` e `exfil_url` (`SEC-01`..`SEC-06`)
+  - [x] 4.1 Escrever testes de regressão para `SEC-01`..`SEC-06` e paridade *fail-closed* Antigravity/Claude (devem falhar)
     - Adicionar em `tests/harness/test_guards.py` os testes `test_sec01_curl_attached_method_and_delete_blocked`, `test_sec01_curl_long_upload_prefixes_blocked`, `test_sec02_loopback_only_target_rejects_mixed_and_non_http`, `test_sec03_wget_method_and_body_flags_blocked`, `test_sec04_inline_python_and_node_http_egress`, `test_sec05_rm_exe_recursive_force_blocked`, `test_sec05_cmd_attached_sq_switches_blocked`, `test_sec05_remove_item_pwsh_abbreviations`, `test_sec06_exfil_url_blocks_remote_embed_query_and_fragment` e `test_sec06_exfil_url_preserves_static_remote_and_local_refs`.
     - Adicionar em `tests/harness/test_hook.py` os testes `test_sec01_to_sec04_dual_dialect_fail_closed` e `test_sec05_sec06_dual_dialect_fail_closed`.
     - Demo: `uv run pytest tests/harness/test_guards.py tests/harness/test_hook.py -k "sec01 or sec02 or sec03 or sec04 or sec05 or sec06" -q` (deve falhar antes da implementação)
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
     - _Depende de: 3.2_
-  - [ ] 4.2 Implementar `SEC-01`..`SEC-06` em `scripts/harness/guards.py`
+  - [x] 4.2 Implementar `SEC-01`..`SEC-06` em `scripts/harness/guards.py`
     - Endurecer `_curl_upload`, `_CURL_UPLOAD_SHORT_PREFIXES`/`_CURL_UPLOAD_LONG_PREFIXES`, `_is_loopback_only_target` (com parser de flags com valor e `--url`), `_wget_upload`, `_parse_inline_node` + `_inline_http_egress` (reaproveitando `_parse_inline_python`), `dangerous_shell` (`rm.exe`, `/s/q` colado, prefixos PowerShell `-r`..`-recurse` + `-fo`..`-force` preservando `-f`/`-Filter`) e `exfil_url` (bloqueio de `?`/`#` em embeds remotos fora de loopback em `write`, preservando imagens remotas estáticas sem `?`/`#`).
     - Executar `pytest`, `ruff format --check .`, `ruff check .`, `pyright`, `check_secrets.py`, `check_untrusted.py`, `check_code_risks.py`, `check_structure.py` e confirmar que `check_tamper.py` acusa apenas `scripts/harness/guards.py`.
     - Demo: `uv run pytest tests/harness/test_guards.py tests/harness/test_hook.py -q`, `uv run ruff check .` e `uv run pyright`
