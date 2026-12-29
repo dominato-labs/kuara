@@ -1,5 +1,6 @@
 ---
 name: code-gardening
+license: MIT
 description: "Conduz jardinagem contínua e neuro-simbólica de código (Code Gardening) em 5 zonas de confiança (Safe Outputs), adoção em 4 fases (0 a 3), protocolo Reproduce-First, Ciclo Ratchet e travas rígidas de FinOps opt-in para proteger integridade de testes e orçamento."
 ---
 

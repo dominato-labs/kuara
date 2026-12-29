@@ -2235,3 +2235,128 @@ def test_project_providers_rejects_invalid_values(raw_providers: object) -> None
         config.parse({"project": {"name": "demo", "providers": raw_providers}})
 
     assert "unknown key" not in str(excinfo.value)
+
+
+# [subagent_routing] declarative model routing (SEC-08, req 4.2).
+
+
+EXPLICIT_ROUTING_CORE = (
+    CORE
+    + """
+[subagent_routing]
+heavy_model_tokens = ["fable", "opus", "pro"]
+heavy_swarm_tokens = ["opus", "pro", "fable", "carbon", "orchestrator", "argon", "xhigh", "extra"]
+light_claude_tokens = ["haiku", "sonnet"]
+light_antigravity_models = ["flash", "flash_lite", "flash-lite"]
+light_antigravity_tokens = ["flash", "helium"]
+light_swarm_unconditional_tokens = ["helium", "flash", "hydrogen", "haiku"]
+light_swarm_tiered_tokens = ["neon", "sonnet"]
+light_swarm_allowed_tiers = ["low", "medium"]
+"""
+)
+
+
+def _write_routing_split(
+    tmp_path: Path, project: str, core_text: str = EXPLICIT_ROUTING_CORE
+) -> Path:
+    write_core(tmp_path, core_text)
+    path = tmp_path / "harness.toml"
+    path.write_text(project, encoding="utf-8")
+    return path
+
+
+def test_sec08_subagent_routing_additive_merge_and_conflict_rejection(tmp_path: Path) -> None:
+    assert "subagent_routing" in config.CORE_KEYS
+    assert "subagent_routing" in config.TOP_LEVEL_KEYS
+
+    # Additive extension merges over core.toml baseline and deduplicates preserving order.
+    add_dir = tmp_path / "additive"
+    cfg_path = _write_routing_split(
+        add_dir,
+        """
+[project]
+name = "demo"
+
+[subagent_routing]
+light_swarm_unconditional_tokens = ["oxygen", "helium", "  OXYGEN  "]
+heavy_model_tokens = []
+heavy_swarm_tokens = ["ultra"]
+""",
+    )
+    cfg = config.load(cfg_path)
+    assert cfg.subagent_routing.heavy_model_tokens == ("fable", "opus", "pro")
+    assert cfg.subagent_routing.heavy_swarm_tokens == (
+        "opus",
+        "pro",
+        "fable",
+        "carbon",
+        "orchestrator",
+        "argon",
+        "xhigh",
+        "extra",
+        "ultra",
+    )
+    assert cfg.subagent_routing.light_swarm_unconditional_tokens == (
+        "helium",
+        "flash",
+        "hydrogen",
+        "haiku",
+        "oxygen",
+    )
+
+    # Core omitting [subagent_routing] still supplies canonical defaults.
+    minimal_dir = tmp_path / "minimal"
+    minimal_cfg = config.load(_write_routing_split(minimal_dir, '[project]\nname = "min"\n', CORE))
+    assert minimal_cfg.subagent_routing == config.SubagentRoutingConfig()
+
+    # Unknown key is rejected.
+    bad_key_dir = tmp_path / "bad_key"
+    with pytest.raises(ConfigError, match="unknown key `extra_tokens`"):
+        config.load(
+            _write_routing_split(
+                bad_key_dir,
+                '[subagent_routing]\nextra_tokens = ["oxygen"]\n',
+            )
+        )
+
+    # Invalid types and token values are rejected.
+    for idx, bad_body in enumerate(
+        (
+            'light_claude_tokens = "sonnet"\n',
+            "light_claude_tokens = [123]\n",
+            'light_claude_tokens = [""]\n',
+            'light_claude_tokens = ["bad token!"]\n',
+            'light_antigravity_models = ["-leading"]\n',
+            "subagent_routing_not_table",
+        )
+    ):
+        bad_dir = tmp_path / f"bad_type_{idx}"
+        content = (
+            'subagent_routing = "not-a-table"\n'
+            if bad_body == "subagent_routing_not_table"
+            else f"[subagent_routing]\n{bad_body}"
+        )
+        with pytest.raises(ConfigError):
+            config.load(_write_routing_split(bad_dir, content))
+
+    # Conflicts with heavy baseline or `inherit` are rejected in merge.
+    for idx, conflict_body in enumerate(
+        (
+            'light_claude_tokens = ["pro"]\n',
+            'light_claude_tokens = ["inherit"]\n',
+            'light_antigravity_models = ["pro-flash"]\n',
+            'light_antigravity_tokens = ["opus"]\n',
+            'light_swarm_unconditional_tokens = ["xhigh"]\n',
+            'light_swarm_tiered_tokens = ["carbon"]\n',
+            'light_swarm_allowed_tiers = ["extra"]\n',
+            'heavy_model_tokens = ["flash"]\n',
+        )
+    ):
+        conflict_dir = tmp_path / f"conflict_{idx}"
+        with pytest.raises(ConfigError):
+            config.load(
+                _write_routing_split(
+                    conflict_dir,
+                    f"[subagent_routing]\n{conflict_body}",
+                )
+            )

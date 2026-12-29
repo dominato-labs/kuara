@@ -1,5 +1,6 @@
 ---
 name: dataops-ci-cd
+license: MIT
 description: "CI/CD para DataOps e Lakehouse: Databricks Asset Bundles (DABs strict, Serverless, FinOps), promoção WAP e PR Data Diff com SHALLOW CLONE, Strangler Fig + Functional Core, pyspark.testing 4.x, Terraform grants e System Tables. Use ao configurar pipelines de entrega DataOps, DABs e gates de dados em CI. Não use para workflows genéricos sem dados/BI (use pipeline-ci-cd) ou modelagem Medallion (use medallion-lakeflow)."
 ---
 

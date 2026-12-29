@@ -1,5 +1,6 @@
 ---
 name: playwright-edge-synthetic
+license: MIT
 description: "Testes E2E de borda e monitoramento sintético com Playwright: bypassCSP: false com armadilha de CSP, page.clock determinístico para AbortController sem waitForTimeout, tsconfig.e2e.json isolado, APIRequestContext para cookies/CSRF/OAuth e cron sintético @smoke fora de pico."
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: responsible-scraping
+license: MIT
 description: "Diretrizes para coleta web responsável e estável: conformidade robots.txt (RFC 9309), minimização LGPD, timeout explícito, backoff com jitter em 429, validação de seletores e higiene de sessão."
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: repo-map
+license: MIT
 description: "Mapeamento econômico de base de código via subagente researcher (modelo leve/rápido), extraindo árvore relevante, pontos de entrada, assinaturas e contratos dentro de orçamento estrito de tokens."
 ---
 

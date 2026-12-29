@@ -1,5 +1,6 @@
 ---
 name: powerbi-pbip-tmdl
+license: MIT
 description: "Boas práticas locais para projetos Power BI PBIP/PBIR/TMDL: indentação por tab, Star Schema, DAX com VAR/RETURN e DIVIDE(), Power Query seguro, Modo Estático, Power BI Modeling MCP e limpeza de PII em filtros JSON. Use quando editar, revisar ou modelar arquivos .pbip, .tmdl e .pbir locais. Não use para operações remotas no Power BI Service ou Microsoft Fabric."
 ---
 

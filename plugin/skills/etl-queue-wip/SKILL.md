@@ -1,5 +1,6 @@
 ---
 name: etl-queue-wip
+license: MIT
 description: "Dimensionamento e controle de filas ETL/streaming usando Lei de Little (L = lambda * W), aproximação de Kingman, limites de WIP (80-85%), backpressure, particionamento por chave e envelhecimento contra starvation."
 ---
 

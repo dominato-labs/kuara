@@ -1,5 +1,6 @@
 ---
 name: spark-delta-optimization
+license: MIT
 description: "Otimização prática de PySpark e Delta Lake: diagnóstico via Spark UI, AQE, Liquid Clustering (CLUSTER BY), Deletion Vectors, UniForm, Change Data Feed, Spark 4.x/DBR 17.3+ (ANSI e pyspark.testing), Column Mapping, SHALLOW CLONE, LGPD e Functional Core. Use quando diagnosticar gargalos Spark ou definir layout físico Delta. Não use para modelagem Medallion (use medallion-lakeflow) ou CI/CD (use dataops-ci-cd)."
 ---
 

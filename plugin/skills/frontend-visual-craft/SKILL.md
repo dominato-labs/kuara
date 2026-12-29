@@ -1,5 +1,6 @@
 ---
 name: frontend-visual-craft
+license: MIT
 description: "Diretrizes de composição visual, tipografia fluida, corte de ornamentos, paleta intencional, higiene de motion e copy, mídia própria e crítica visual segura em navegador real para interfaces web."
 ---
 

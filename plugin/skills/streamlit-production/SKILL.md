@@ -1,5 +1,6 @@
 ---
 name: streamlit-production
+license: MIT
 description: "Streamlit pronto para produção: arquitetura em 4 camadas, cache correto (@st.cache_data vs @st.cache_resource com TTL), @st.fragment, isolamento de session_state, paginação e testes com AppTest."
 ---
 

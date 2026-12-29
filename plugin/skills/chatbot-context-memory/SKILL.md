@@ -1,5 +1,6 @@
 ---
 name: chatbot-context-memory
+license: MIT
 description: "Engenharia de contexto e memoria para chatbots em producao: KV-Cache hit rate, operacoes Write/Select/Compress/Isolate, Tool Search, Code Mode, memoria CoALA em 4 camadas, invalidacao bi-temporal e Dreaming."
 ---
 

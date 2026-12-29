@@ -1,5 +1,6 @@
 ---
 name: modular-monolith-bff
+license: MIT
 description: "Arquitetura Modular Monolith com BFF: fronteiras de domínio sem joins cruzados entre esquemas, contratos tipados internos, pool de conexões centralizado, paginação por cursor e TanStack Query."
 ---
 

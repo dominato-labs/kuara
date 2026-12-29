@@ -27,6 +27,9 @@ EXPECTED_SERVER_IDS = frozenset(
         "databricks-devhub-docs",
         "databricks-unity-gateway",
         "playwright-qa-isolated",
+        "dbhub",
+        "sentry-mcp",
+        "linear-readonly",
         "context7",
     }
 )
@@ -109,7 +112,7 @@ def test_catalog_schema_v1_required_fields(tmp_path: Path) -> None:
         assert entry.maintainer
         assert entry.provenance in ("first-party", "third-party")
         assert entry.maturity in ("GA", "Beta", "Preview", "Pre-1.0")
-        assert entry.verified_at == "2026-12-21"
+        assert entry.verified_at in ("2026-12-21", "2026-12-29")
         assert entry.official_docs_url.startswith("https://")
         assert entry.protocol_revision
         assert entry.transport in ("streamable-http", "stdio")
@@ -140,16 +143,16 @@ def test_catalog_schema_v1_required_fields(tmp_path: Path) -> None:
         mc.load_mcp_catalog(tmp_path)
 
 
-def test_catalog_initial_inventory_11_servers() -> None:
+def test_catalog_inventory_14_servers() -> None:
     catalog = mc.load_mcp_catalog(REPO_ROOT)
     by_id = _server_map(catalog)
 
-    assert len(catalog.servers) == 11
+    assert len(catalog.servers) == 14
     assert set(by_id.keys()) == EXPECTED_SERVER_IDS
 
     first_party = {k: v for k, v in by_id.items() if v.provenance == "first-party"}
     third_party = {k: v for k, v in by_id.items() if v.provenance == "third-party"}
-    assert len(first_party) == 10
+    assert len(first_party) == 13
     assert set(third_party.keys()) == {"context7"}
 
     spec_board = by_id["spec-board-mcp"]
@@ -704,3 +707,190 @@ def test_mcp_catalog_supports_dotdir_layout_and_legacy_migration(tmp_path: Path)
     assert len(checks) == 1
     assert checks[0].name == "mcp-audit"
     assert checks[0].ok is True
+
+
+def test_mcp01_spec_board_uses_kuara_refs() -> None:
+    raw_catalog = (REPO_ROOT / CATALOG_REL).read_text(encoding="utf-8")
+    assert "github.com/devinato/ai-harness" not in raw_catalog
+    assert "/path/to/ai-harness/" not in raw_catalog
+
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    spec_board = _server_map(catalog)["spec-board-mcp"]
+    assert spec_board.maintainer == "kuara"
+    assert spec_board.verified_at == "2026-12-29"
+    assert spec_board.official_docs_url == "https://github.com/MatheusR0drigues/kuara"
+
+    expected_entry_path = "/path/to/kuara/packages/spec-board-mcp/dist/server.mjs"
+    for client in ("antigravity", "claude_code", "claude_desktop"):
+        sb_cfg = cast(dict[str, object], spec_board.snippets[client]["config"])
+        sb_args = [str(item) for item in cast(list[object], sb_cfg.get("args", []))]
+        assert expected_entry_path in sb_args, (
+            f"spec-board-mcp {client} snippet must reference {expected_entry_path}"
+        )
+
+
+def test_mcp04_new_servers_pass_validator_and_mcp02_audit(tmp_path: Path) -> None:
+    assert mc.validate_mcp_catalog(REPO_ROOT) == []
+
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    by_id = _server_map(catalog)
+
+    expected_contracts: dict[str, dict[str, object]] = {
+        "dbhub": {
+            "maintainer": "Bytebase",
+            "transport": "stdio",
+            "pinned_artifact": "@bytebase/dbhub@2.9.0",
+            "version_pinning_mode": "exact-version",
+            "official_docs_url": "https://github.com/bytebase/dbhub",
+            "required_ro_markers": ("--config", "dbhub.readonly.toml"),
+            "trifecta": (True, False, False),
+            "required_env_vars": (),
+        },
+        "sentry-mcp": {
+            "maintainer": "Sentry",
+            "transport": "stdio",
+            "pinned_artifact": "@sentry/mcp-server@4.9.0",
+            "version_pinning_mode": "exact-version",
+            "official_docs_url": "https://docs.sentry.io/product/sentry-mcp/",
+            "required_ro_markers": ("--skills=inspect",),
+            "trifecta": (True, True, False),
+            "required_env_vars": ("SENTRY_ACCESS_TOKEN",),
+        },
+        "linear-readonly": {
+            "maintainer": "Linear",
+            "transport": "streamable-http",
+            "endpoint": "https://mcp.linear.app/mcp/readonly",
+            "version_pinning_mode": "remote-tofu-sha256",
+            "official_docs_url": "https://linear.app/docs/mcp",
+            "required_ro_markers": ("/mcp/readonly",),
+            "trifecta": (True, True, False),
+            "required_env_vars": (),
+        },
+    }
+
+    for srv_id, contract in expected_contracts.items():
+        assert srv_id in by_id, f"missing server `{srv_id}` in harness/mcp-catalog.toml"
+        entry = by_id[srv_id]
+        assert entry.maintainer == contract["maintainer"]
+        assert entry.provenance == "first-party"
+        assert entry.maturity == "GA"
+        assert entry.verified_at == "2026-12-29"
+        assert entry.recommended_scope == "project"
+        assert entry.context_loading_policy == "deferred"
+        assert entry.eager_tools == ()
+        assert entry.read_only_enforced is True
+        assert entry.read_only_mechanism.strip() != ""
+        assert entry.transport == contract["transport"]
+        assert entry.version_pinning_mode == contract["version_pinning_mode"]
+        assert entry.official_docs_url == contract["official_docs_url"]
+        assert entry.required_ro_markers == contract["required_ro_markers"]
+        assert entry.required_env_vars == contract["required_env_vars"]
+        assert (
+            entry.trifecta.reads_private_data,
+            entry.trifecta.ingests_untrusted_content,
+            entry.trifecta.external_egress_or_write,
+        ) == contract["trifecta"]
+        if entry.transport == "stdio":
+            assert entry.pinned_artifact == contract["pinned_artifact"]
+        else:
+            assert entry.endpoint == contract["endpoint"]
+        assert set(entry.snippets.keys()) >= {"antigravity", "claude_code", "claude_desktop"}
+
+    # Positive MCP02 audit: all required RO markers present
+    valid_dir = tmp_path / "valid"
+    valid_cfg = {
+        "mcpServers": {
+            "dbhub": {
+                "type": "stdio",
+                "command": "npx",
+                "args": [
+                    "--no-install",
+                    "@bytebase/dbhub@2.9.0",
+                    "--config",
+                    ".harness/dbhub.readonly.toml",
+                ],
+            },
+            "sentry-mcp": {
+                "type": "stdio",
+                "command": "npx",
+                "args": ["--no-install", "@sentry/mcp-server@4.9.0", "--skills=inspect"],
+            },
+            "linear-readonly": {
+                "type": "http",
+                "url": "https://mcp.linear.app/mcp/readonly",
+            },
+        }
+    }
+    _write(valid_dir, ".mcp.json", json.dumps(valid_cfg))
+    valid_findings = mc.audit_mcp_configs(valid_dir, catalog)
+    assert all(f.ok for f in valid_findings), valid_findings
+
+    # Negative MCP02 audit: each server missing its required RO marker must fail
+    invalid_dir = tmp_path / "invalid"
+    invalid_cfg = {
+        "mcpServers": {
+            "dbhub": {
+                "type": "stdio",
+                "command": "npx",
+                "args": ["--no-install", "@bytebase/dbhub@2.9.0", "--config", "other.toml"],
+            },
+            "sentry-mcp": {
+                "type": "stdio",
+                "command": "npx",
+                "args": ["--no-install", "@sentry/mcp-server@4.9.0"],
+            },
+            "linear-readonly": {
+                "type": "http",
+                "url": "https://mcp.linear.app/mcp",
+            },
+        }
+    }
+    _write(invalid_dir, ".mcp.json", json.dumps(invalid_cfg))
+    invalid_findings = mc.audit_mcp_configs(invalid_dir, catalog)
+    mcp02_failures = {f.server_id: f.message for f in invalid_findings if f.category == "mcp02"}
+    assert set(mcp02_failures.keys()) == {"dbhub", "sentry-mcp", "linear-readonly"}
+    assert "dbhub.readonly.toml" in mcp02_failures["dbhub"]
+    assert "--skills=inspect" in mcp02_failures["sentry-mcp"]
+    assert "/mcp/readonly" in mcp02_failures["linear-readonly"]
+
+
+def test_mcp_catalog_validation_never_writes_user_configs(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    home.mkdir(parents=True)
+    src_catalog = (REPO_ROOT / CATALOG_REL).read_text(encoding="utf-8")
+    _write(repo, str(CATALOG_REL), src_catalog)
+
+    user_targets = (
+        repo / ".agents" / "mcp_config.json",
+        repo / ".mcp.json",
+        home / ".gemini" / "config" / "mcp_config.json",
+        home / ".claude.json",
+        home / "AppData" / "Roaming" / "Claude" / "claude_desktop_config.json",
+        home / ".config" / "Claude" / "claude_desktop_config.json",
+        home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json",
+    )
+
+    assert mc.validate_mcp_catalog(repo) == []
+    catalog = mc.load_mcp_catalog(repo)
+    assert mc.audit_mcp_configs(repo, catalog, include_user=True, home_dir=home) == ()
+    for target in user_targets:
+        assert not target.exists(), f"unexpected file created at {target}"
+
+    existing_payload = (
+        '{"mcpServers": {"microsoft-learn": '
+        '{"serverUrl": "https://learn.microsoft.com/api/mcp"}}}\n'
+    )
+    _write(repo, ".agents/mcp_config.json", existing_payload)
+    _write(repo, ".mcp.json", '{"mcpServers": {}}\n')
+    _write(home, ".gemini/config/mcp_config.json", existing_payload)
+    _write(home, ".config/Claude/claude_desktop_config.json", '{"mcpServers": {}}\n')
+    snapshot_before = {
+        p: (p.read_bytes(), p.stat().st_mtime_ns) for p in user_targets if p.exists()
+    }
+
+    assert mc.validate_mcp_catalog(repo) == []
+    mc.audit_mcp_configs(repo, catalog, include_user=True, home_dir=home)
+
+    snapshot_after = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in user_targets if p.exists()}
+    assert snapshot_after == snapshot_before
