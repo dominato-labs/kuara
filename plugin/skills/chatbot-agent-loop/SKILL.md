@@ -1,5 +1,6 @@
 ---
 name: chatbot-agent-loop
+license: MIT
 description: "Orquestracao, loop deterministico, execucao duravel e model routing para chatbots: escolha Workflow vs Agente, handoffs tipados, deteccao de doom loops, idempotencia, Semantic Caching e Cascade Routing."
 ---
 

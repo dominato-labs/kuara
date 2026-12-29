@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import stat
@@ -63,7 +64,12 @@ def rmtree_readonly(path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _cleanup_readonly_git_in_tmp_path(request: pytest.FixtureRequest) -> object:
-    """Ensure read-only `.git` entries inside `tmp_path` are writable before pytest teardown."""
+    """Ensure POSIX `tmp_path` uses `0o700` and `.git` entries are writable before teardown."""
+    if os.name != "nt" and "tmp_path" in request.fixturenames:
+        with contextlib.suppress(OSError):
+            tmp_dir = request.getfixturevalue("tmp_path")
+            if isinstance(tmp_dir, Path) and tmp_dir.is_dir() and not tmp_dir.is_symlink():
+                os.chmod(tmp_dir, 0o700)
     yield
     if "tmp_path" not in request.fixturenames:
         return

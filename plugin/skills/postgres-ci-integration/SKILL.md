@@ -1,5 +1,6 @@
 ---
 name: postgres-ci-integration
+license: MIT
 description: "Integração real com PostgreSQL, pgvector e Alembic em CI: container pgvector:pg17 em tmpfs (fsync=off), mascaramento ::add-mask::, ciclo completo Alembic (check, downgrade -1, limite VARCHAR(32)), ON DELETE SET NULL seletivo PG 15+, lease fencing em Outbox, SKIP LOCKED com asyncio.Event e branches efêmeros Neon."
 ---
 

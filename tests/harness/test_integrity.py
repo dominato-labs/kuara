@@ -2,13 +2,18 @@
 
 import importlib.util
 import json
+import os
 import re
+import stat
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 import cli
 import guards
+import hook
+import pytest
 from payload import Event
 
 
@@ -451,3 +456,99 @@ def test_dotdir_cli_recovers_preimage_after_name_error(tmp_path: Path) -> None:
     assert "guards.py" in message
     assert target.read_text(encoding="utf-8") == "VALUE = 1\n"
     assert not list(state.glob("integrity-*.json"))
+
+
+def _fake_stat(mode: int, uid: int) -> os.stat_result:
+    return os.stat_result((mode, 0, 0, 1, uid, uid, 0, 0, 0, 0))
+
+
+def test_sec07_cli_and_hook_state_dir_converge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.STATE_DIR == hook.STATE_DIR
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "posix")
+        m.setattr(os, "getuid", lambda: 1000, raising=False)
+        posix_cli = cli.default_state_dir()
+        posix_hook = hook.default_state_dir()
+        assert posix_cli == posix_hook
+        assert posix_cli.name == "kuara-1000"
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "nt")
+        m.delattr(os, "getuid", raising=False)
+        win_cli = cli.default_state_dir()
+        win_hook = hook.default_state_dir()
+        assert win_cli == win_hook
+        assert win_cli.name == "kuara"
+
+    root = tmp_path / "repo"
+    target = critical_file(root)
+    error = RuntimeError("boom")
+    default_state_str = str(cli.STATE_DIR)
+    real_lstat = os.lstat
+    real_lexists = os.path.lexists
+
+    tampered_cases = (
+        ("symlink", stat.S_IFLNK | 0o700, 1000, "symlink"),
+        ("wrong-uid", stat.S_IFDIR | 0o700, 2000, "UID mismatch"),
+        ("mode-0755", stat.S_IFDIR | 0o755, 1000, "insecure permissions"),
+    )
+    for label, st_mode, st_uid, expected_fragment in tampered_cases:
+        bad_dir = tmp_path / f"bad-{label}"
+        bad_dir.mkdir(mode=0o700)
+        bad_dir_str = str(bad_dir)
+
+        def fake_lstat(
+            path: str | os.PathLike[str],
+            *_args: object,
+            _bad: str = bad_dir_str,
+            _default: str = default_state_str,
+            _mode: int = st_mode,
+            _uid: int = st_uid,
+            **_kwargs: object,
+        ) -> os.stat_result:
+            if os.fspath(path) in (_bad, _default):
+                return _fake_stat(_mode, _uid)
+            return real_lstat(path)
+
+        def fake_lexists(
+            path: str | os.PathLike[str],
+            _default: str = default_state_str,
+        ) -> bool:
+            if os.fspath(path) == _default:
+                return True
+            return real_lexists(path)
+
+        with monkeypatch.context() as m:
+            m.setattr(os, "name", "posix")
+            m.setattr(os, "getuid", lambda: 1000, raising=False)
+            m.setattr(os, "lstat", fake_lstat)
+            m.setattr(os.path, "lexists", fake_lexists)
+            m.setitem(sys.modules, "hook", None)
+
+            with pytest.raises(PermissionError, match=expected_fragment):
+                cli.prepare_integrity_snapshot((str(target),), "session", root, bad_dir, now=100.0)
+            with pytest.raises(PermissionError, match=expected_fragment):
+                cli.clear_integrity_snapshot("session", root, bad_dir)
+            with pytest.raises(PermissionError, match=expected_fragment):
+                cli.recover_integrity_snapshot(error, root, bad_dir, now=101.0, import_fn=no_import)
+            assert not list(bad_dir.iterdir())
+
+            ag_code = cli.main(["hook", "pre", "--agent", "antigravity"])
+            ag_out = capsys.readouterr()
+            assert ag_code == 0
+            ag_body = json.loads(ag_out.out)
+            assert ag_body["decision"] == "deny"
+            assert "PermissionError" in ag_body["reason"]
+            assert expected_fragment in ag_body["reason"]
+
+            cl_code = cli.main(["hook", "pre", "--agent", "claude"])
+            cl_out = capsys.readouterr()
+            assert cl_code == 2
+            assert "PermissionError" in cl_out.err
+            assert expected_fragment in cl_out.err
+            assert not list(bad_dir.iterdir())

@@ -1,5 +1,6 @@
 ---
 name: create-specialist
+license: MIT
 description: "Cria e padroniza subagentes especialistas consultivos somente leitura em .agents/agents/<dominio>-architect.md após triagem objetiva, com grounding híbrido em skills, MCP, docs oficiais e release notes. Use ao criar especialista local em repositório com MCP exclusivo, bulk_data, paralelismo read-only ou verificação non-author. Não use para criar subagentes globais nem quando Skills e regras de pack bastarem."
 ---
 

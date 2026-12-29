@@ -392,7 +392,7 @@ def test_stop_uses_event_cwd_with_default_detector(tmp_path: Path) -> None:
         {**load("antigravity", "stop"), "workspacePaths": [str(repo)]},
     )
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
 
     clean_verify = FakeVerify(True)
     response = hook.run(
@@ -524,7 +524,7 @@ def test_stop_run_passes_worktree_root_to_verify_and_tamper(
     monkeypatch.setattr(hook, "default_tamper_notice", fake_tamper_notice)
 
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     body = json.dumps({**load("antigravity", "stop"), "workspacePaths": [str(wt)]})
     response = hook.run("antigravity", "stop", body, state_dir=state)
 

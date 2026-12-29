@@ -1,5 +1,6 @@
 ---
 name: verify-app
+license: MIT
 description: "Protocolo Control-Glass em 5 etapas para verificar aplicações web ou serviços em execução real com Browser integrado, porta isolada por worktree e veredito estrito PASS, FAIL ou BLOCKED."
 ---
 

@@ -25,6 +25,25 @@ required_guards = [
     "pr_confirmation",
 ]
 
+[subagent_routing]
+heavy_model_tokens = ["fable", "opus", "pro"]
+heavy_swarm_tokens = [
+    "opus",
+    "pro",
+    "fable",
+    "carbon",
+    "orchestrator",
+    "argon",
+    "xhigh",
+    "extra",
+]
+light_claude_tokens = ["haiku", "sonnet"]
+light_antigravity_models = ["flash", "flash_lite", "flash-lite"]
+light_antigravity_tokens = ["flash", "helium"]
+light_swarm_unconditional_tokens = ["helium", "flash", "hydrogen", "haiku"]
+light_swarm_tiered_tokens = ["neon", "sonnet"]
+light_swarm_allowed_tiers = ["low", "medium"]
+
 [[gates]]
 name = "secrets"
 command = ["python", "scripts/harness/check_secrets.py"]

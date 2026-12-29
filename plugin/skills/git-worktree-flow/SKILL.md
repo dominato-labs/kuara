@@ -1,5 +1,6 @@
 ---
 name: git-worktree-flow
+license: MIT
 description: "Padroniza o ciclo Git em branch de feature, com worktree dedicada opcional (../wt-<repo>-<slug>), commits livres após tarefas com verify --fast verde, push livre em branch de feature e pedido explícito de permissão para abrir Pull Request ao fim da demanda."
 ---
 

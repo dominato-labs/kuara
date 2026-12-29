@@ -1,5 +1,6 @@
 ---
 name: anthropic-claude-api
+license: MIT
 description: "Engenharia de integrações com o ecossistema Anthropic Claude (Messages API, SDKs Python/TypeScript, Prompt Caching, Adaptive e Extended Thinking, Tool Use e Message Batches API). Use quando projetar, revisar ou depurar chamadas à API da Anthropic e contratos de ferramentas MCP. Não use para auditoria de servidores MCP genéricos (use mcp-governance) nem para arquitetura RAG vetorial com ACL (use secure-rag-design)."
 ---
 

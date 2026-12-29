@@ -1,5 +1,6 @@
 ---
 name: ecosystem-audit-triage
+license: MIT
 description: "Auditoria e triagem somente leitura de ecossistemas multi-repositório: coleta issues GitHub com isolamento de conta (--gh-user em memória), verifica paridade Git local/remota, calibra severidade P0-P3 e impacto FinOps e gera manifesto audit-candidates.json v1.0 com Gate Humano 1 antes da entrega. Use ao auditar múltiplos repositórios ou priorizar demandas antes do rollout."
 ---
 

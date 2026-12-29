@@ -12,7 +12,8 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.1.0"
+EXPECTED_VERSION = "0.2.0"
+BOOTSTRAP_VERSION = "0.1.0"
 
 
 def test_all_manifests_match_current_version() -> None:
@@ -111,7 +112,7 @@ def test_foundational_adrs_exist_and_document_invariants() -> None:
         "scripts/harness/cli.py",
         "harness/baseline.json",
         "check_tamper.py --update",
-        EXPECTED_VERSION,
+        BOOTSTRAP_VERSION,
     ):
         assert term in adr_0001_text, f"ADR-0001 misses {term}"
 
@@ -138,3 +139,59 @@ def test_foundational_adrs_exist_and_document_invariants() -> None:
         "dabs-sanity",
     ):
         assert term in adr_0003_text, f"ADR-0003 misses {term}"
+
+
+def test_plugin_json_mit_metadata() -> None:
+    plugin_data = cast(
+        dict[str, object],
+        json.loads((REPO_ROOT / "plugin" / "plugin.json").read_text(encoding="utf-8")),
+    )
+    assert plugin_data.get("license") == "MIT"
+    assert plugin_data.get("repository") == "https://github.com/MatheusR0drigues/kuara"
+    assert plugin_data.get("homepage") == "https://github.com/MatheusR0drigues/kuara"
+
+
+def test_all_52_skills_declare_mit_license() -> None:
+    skill_files = sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
+    assert len(skill_files) == 52
+    missing: list[str] = []
+    for skill_path in skill_files:
+        text = skill_path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        if not lines or lines[0].strip() != "---":
+            missing.append(skill_path.parent.name)
+            continue
+        try:
+            end_idx = lines[1:].index("---") + 1
+        except ValueError:
+            missing.append(skill_path.parent.name)
+            continue
+        frontmatter = lines[1:end_idx]
+        if not any(line.strip() == "license: MIT" for line in frontmatter):
+            missing.append(skill_path.parent.name)
+    assert missing == [], f"Skills missing `license: MIT` frontmatter: {missing}"
+
+
+def test_adr_0004_documents_wave_p0_controls() -> None:
+    adr_0004 = (
+        REPO_ROOT / "docs" / "adr" / "0004-wave-p0-security-hardening-and-declarative-routing.md"
+    )
+    assert adr_0004.is_file(), f"missing {adr_0004.relative_to(REPO_ROOT)}"
+    text = adr_0004.read_text(encoding="utf-8")
+    for term in (
+        "# ADR-0004",
+        "- Date: 2026-12-29",
+        "- Status: Accepted",
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        "scripts/harness/guards.py",
+        "scripts/harness/hook.py",
+        "scripts/harness/cli.py",
+        "scripts/harness/config.py",
+        "harness/core.toml",
+        "scripts/harness/doctor.py",
+        "harness/baseline.json",
+        "check_tamper.py --update",
+    ):
+        assert term in text, f"ADR-0004 misses {term}"

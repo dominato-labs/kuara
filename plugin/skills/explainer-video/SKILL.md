@@ -1,5 +1,6 @@
 ---
 name: explainer-video
+license: MIT
 description: "Produz vídeos explicativos editoriais em 16:9 sobre conceitos técnicos, arquiteturas, frameworks, CLIs, plugins, bibliotecas, pipelines de dados, comparativos e onboarding usando palco único HTML/CSS/SVG (1920x972), supersampling 2x e pipeline Audio-First em 2 estágios (--mode draft gratuito via edge-tts -> validação -> --mode studio Vertex AI ADC), sem gravação de UI viva."
 ---
 

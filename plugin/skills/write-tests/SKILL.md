@@ -1,5 +1,6 @@
 ---
 name: write-tests
+license: MIT
 description: "Escreve ou atualiza testes automatizados com asserção de comportamento, dados sintéticos, determinismo sem rede, relógio real ou sleep, e independência entre casos. Use quando código novo, critério de aceite sem teste ou bug corrigido precisa de cobertura, ou quando um teste quebrou por mudança legítima."
 ---
 

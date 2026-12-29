@@ -5,10 +5,22 @@ backend-path = ["src"]
 
 [project]
 name = "kuara"
-version = "0.1.0"
+version = "0.2.0"
 description = "Kûara: open-source multi-provider engineering harness, standalone local kit, and plugin bundle."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matheus Rodrigues" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+]
 requires-python = ">=3.11"
 dependencies = []
 

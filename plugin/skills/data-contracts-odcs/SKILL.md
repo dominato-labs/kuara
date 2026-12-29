@@ -1,5 +1,6 @@
 ---
 name: data-contracts-odcs
+license: MIT
 description: "Definição e validação de Contratos de Dados ODCS v3.2.0 (YAML) com esquemas tipados, semântica (context, semanticType, synonyms, vector, deprecated), DQX v0.18, Metric Views, Unity Ontology, SemVer e gate data-contracts-sanity."
 ---
 

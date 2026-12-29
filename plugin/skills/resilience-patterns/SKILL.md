@@ -1,5 +1,6 @@
 ---
 name: resilience-patterns
+license: MIT
 description: "Padrões de resiliência e cache distribuído: timeout explícito, Exponential Backoff com Full Jitter, Circuit Breaker, Bulkhead, Outbox Transacional, Saga e proteção contra Cache Stampede (XFetch/Singleflight)."
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: schema-drift-gatekeeper
+license: MIT
 description: "Detecção proativa de Schema Drift entre produtor e consumidor: validação estrita em fronteiras (Pydantic v2, Pandera, StructType), gate spark-antipatterns, pyspark.testing (ignoreNullable=False), Column Mapping em streaming e linhagem até Metric Views, Unity Ontology e PBIP/TMDL."
 ---
 

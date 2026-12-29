@@ -1,7 +1,10 @@
 {
   "name": "kuara",
   "displayName": "Kûara: Engenharia Proporcional e Segura",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "license": "MIT",
+  "repository": "https://github.com/MatheusR0drigues/kuara",
+  "homepage": "https://github.com/MatheusR0drigues/kuara",
   "description": "Regras universais em PT-BR, fluxo em 3 Tiers com roteamento híbrido de modelos (flash/Gemini Helium/inherit), 52 skills sob demanda (workflow, code gardening, auditoria/entrega multi-repositório, contratos API/cross-repo, releases/changelogs, vídeo editorial/tutorial determinístico, dados/Databricks/pipelines AI-first, BI/PBIP, IaC/Terraform, Azure WAF/CAF, API Anthropic Claude, PostgreSQL/Playwright CI, segurança OWASP LLM/ASI/MCP e arquitetura) e 5 subagentes nativos com auditoria baseada em evidências.",
   "suggestedPrompts": [
     "Executar esta tarefa focalizada no fluxo Tier 1 (spec-fast-track)",

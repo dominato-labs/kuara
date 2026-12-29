@@ -52,8 +52,65 @@ import payload
 from config import ConfigError
 from payload import Event, PayloadError
 
+_NATIVE_PATH: type[Path] = type(Path())
+
+
+def _current_uid() -> int:
+    uid_fn = getattr(os, "getuid", None)
+    if not callable(uid_fn):
+        raise PermissionError("Cannot determine POSIX UID for STATE_DIR")
+    return int(cast(Callable[[], int], uid_fn)())
+
+
+def default_state_dir() -> Path:
+    """Resolve STATE_DIR per UID on POSIX (`kuara-<uid>`) and compatibly on Windows (`kuara`)."""
+    base = _NATIVE_PATH(tempfile.gettempdir())
+    if os.name == "nt":
+        return base / "kuara"
+    return base / f"kuara-{_current_uid()}"
+
+
+def validate_state_dir(path: Path) -> None:
+    """Validate STATE_DIR ownership and mode without following symlinks (`SEC-07`)."""
+    if os.name == "nt":
+        if path.is_symlink():
+            raise PermissionError(f"STATE_DIR must not be a symlink: {path}")
+        if path.exists() and not path.is_dir():
+            raise PermissionError(f"STATE_DIR must be a directory: {path}")
+        return
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        raise PermissionError(f"STATE_DIR must not be a symlink: {path}")
+    if not stat.S_ISDIR(st.st_mode):
+        raise PermissionError(f"STATE_DIR must be a directory: {path}")
+    expected_uid = _current_uid()
+    if st.st_uid != expected_uid:
+        raise PermissionError(
+            f"STATE_DIR owner UID mismatch (expected {expected_uid}, got {st.st_uid}): {path}"
+        )
+    if (st.st_mode & 0o077) != 0:
+        raise PermissionError(
+            f"STATE_DIR exposes insecure permissions ({oct(stat.S_IMODE(st.st_mode))}): {path}"
+        )
+
+
+def ensure_secure_state_dir(path: Path) -> Path:
+    """Create STATE_DIR with mode `0o700` on POSIX if missing and always validate it."""
+    if os.name == "nt":
+        validate_state_dir(path)
+        path.mkdir(parents=True, exist_ok=True)
+        validate_state_dir(path)
+        return path
+    if not os.path.lexists(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(path, 0o700)
+    validate_state_dir(path)
+    return path
+
+
 REPO_ROOT = config.REPO_ROOT
-STATE_DIR = Path(tempfile.gettempdir()) / "ai-harness"
+STATE_DIR = default_state_dir()
 MAX_CONTINUATIONS = 2
 LOCK_WAIT_TIMEOUT = 60.0
 LOCK_STALE_TTL = 300.0
@@ -135,14 +192,21 @@ def handle_pre(
     event: Event,
     active_guards: Sequence[Guard],
     confirm_guards: Sequence[Guard] | None = None,
+    *,
+    config_path: Path | None = None,
 ) -> Response:
+    guards_mod = _guards()
     effective_confirm = (
-        cast(Sequence[Guard], _guards().CONFIRM) if confirm_guards is None else confirm_guards
+        cast(Sequence[Guard], guards_mod.CONFIRM) if confirm_guards is None else confirm_guards
     )
+    subagent_guard = getattr(guards_mod, "subagent_routing", None)
     for guard in active_guards:
         name = getattr(guard, "__name__", "guard")
         try:
-            reason = guard(event)
+            if subagent_guard is not None and guard is subagent_guard:
+                reason = cast(Callable[..., str | None], guard)(event, config_path=config_path)
+            else:
+                reason = guard(event)
         except Exception as exc:  # fail closed: a broken guard must not let the call through
             return block(f"BLOCKED by harness: guard `{name}` failed ({exc}).", agent=event.agent)
         if reason:
@@ -316,7 +380,7 @@ def _acquire_verify_lock(
     sleep_fn: Callable[[float], None] = time.sleep,
     pid_alive_fn: Callable[[int], bool] = _pid_is_alive,
 ) -> bool:
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_secure_state_dir(lock_path.parent)
     start = now_fn()
     backoff = 0.1
     while True:
@@ -454,11 +518,14 @@ def _flag_file(state_dir: Path, prefix: str, session: str) -> Path:
 
 
 def _touch_flag(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_secure_state_dir(path.parent)
     path.write_text("1", encoding="utf-8")
 
 
 def _clear_flag(path: Path) -> None:
+    if not os.path.lexists(path.parent):
+        return
+    validate_state_dir(path.parent)
     path.unlink(missing_ok=True)
 
 
@@ -684,6 +751,9 @@ def _event_can_mutate(event: Event) -> bool:
 
 
 def _read_count(path: Path) -> int:
+    if not os.path.lexists(path.parent):
+        return 0
+    validate_state_dir(path.parent)
     try:
         return int(path.read_text(encoding="utf-8").strip() or 0)
     except (OSError, ValueError):
@@ -692,9 +762,12 @@ def _read_count(path: Path) -> int:
 
 def _write_count(path: Path, count: int) -> None:
     if count == 0:
+        if not os.path.lexists(path.parent):
+            return
+        validate_state_dir(path.parent)
         path.unlink(missing_ok=True)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_secure_state_dir(path.parent)
     path.write_text(str(count), encoding="utf-8")
 
 
@@ -975,6 +1048,7 @@ def run(
     notice_fn: NoticeFn = default_config_notice,
     tamper_fn: NoticeFn = default_tamper_notice,
     has_changes_fn: HasChangesFn = default_has_changes,
+    config_path: Path | None = None,
 ) -> Response:
     try:
         event = payload.parse(agent, event_name, raw)
@@ -1003,6 +1077,11 @@ def run(
 
     if event.event == "post":
         try:
+            if os.path.lexists(state_dir):
+                validate_state_dir(state_dir)
+        except PermissionError as exc:
+            return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
+        try:
             cli.clear_integrity_snapshot(event.session_id)
         except OSError as exc:
             return Response(
@@ -1011,6 +1090,7 @@ def run(
         return handle_post(event)
     if event.event == "pre":
         try:
+            ensure_secure_state_dir(state_dir)
             guards_mod = _guards()
             active_guards = (
                 cast(Sequence[Guard], guards_mod.ALL) if guards_seq is None else guards_seq
@@ -1020,16 +1100,33 @@ def run(
                 if confirm_guards_seq is None
                 else confirm_guards_seq
             )
-            resp = handle_pre(event, active_guards, effective_confirm)
+            effective_config_path = config_path
+            if effective_config_path is None:
+                candidate = config.resolve_config_path(REPO_ROOT)
+                if candidate.is_file():
+                    effective_config_path = candidate
+            resp = handle_pre(
+                event, active_guards, effective_confirm, config_path=effective_config_path
+            )
             if event.session_id and not _is_denied(resp) and _event_can_mutate(event):
                 _touch_flag(_flag_file(state_dir, "mutated", event.session_id))
             return resp
+        except PermissionError as exc:
+            return block(
+                f"BLOCKED by harness: insecure STATE_DIR ({exc}).",
+                agent=event.agent,
+            )
         except BaseException as exc:
             return block(
                 f"BLOCKED: internal harness error ({type(exc).__name__}).",
                 agent=event.agent,
             )
     if event.event == "stop":
+        try:
+            if os.path.lexists(state_dir):
+                validate_state_dir(state_dir)
+        except PermissionError as exc:
+            return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
         effective_has_changes = has_changes_fn
         if has_changes_fn is default_has_changes and event.cwd and Path(event.cwd).is_dir():
             changes_root = Path(event.cwd)
@@ -1059,27 +1156,40 @@ def run(
                 return default_tamper_notice(_get_stop_root())
 
         session_mutated = True
-        if event.session_id:
-            active_flag = _flag_file(state_dir, "active", event.session_id)
-            mutated_flag = _flag_file(state_dir, "mutated", event.session_id)
-            counter = _counter_file(state_dir, event.session_id)
-            if active_flag.is_file() and not mutated_flag.is_file() and _read_count(counter) == 0:
-                session_mutated = False
+        try:
+            if event.session_id:
+                active_flag = _flag_file(state_dir, "active", event.session_id)
+                mutated_flag = _flag_file(state_dir, "mutated", event.session_id)
+                counter = _counter_file(state_dir, event.session_id)
+                if os.path.lexists(state_dir):
+                    validate_state_dir(state_dir)
+                if (
+                    active_flag.is_file()
+                    and not mutated_flag.is_file()
+                    and _read_count(counter) == 0
+                ):
+                    session_mutated = False
 
-        return handle_stop(
-            event,
-            effective_verify,
-            state_dir,
-            effective_tamper,
-            effective_has_changes,
-            session_mutated=session_mutated,
-        )
+            return handle_stop(
+                event,
+                effective_verify,
+                state_dir,
+                effective_tamper,
+                effective_has_changes,
+                session_mutated=session_mutated,
+            )
+        except PermissionError as exc:
+            return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
     if event.event in ("pre-invocation", "post-invocation"):
         return handle_invocation(event)
     if event.session_id:
-        _touch_flag(_flag_file(state_dir, "active", event.session_id))
-        if _read_count(_counter_file(state_dir, event.session_id)) == 0:
-            _clear_flag(_flag_file(state_dir, "mutated", event.session_id))
+        try:
+            ensure_secure_state_dir(state_dir)
+            _touch_flag(_flag_file(state_dir, "active", event.session_id))
+            if _read_count(_counter_file(state_dir, event.session_id)) == 0:
+                _clear_flag(_flag_file(state_dir, "mutated", event.session_id))
+        except PermissionError as exc:
+            return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
     return handle_session_start(event, notice_fn)
 
 
