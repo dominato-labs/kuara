@@ -106,6 +106,7 @@ _PYTHON_VERB_RE = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$")
 _PYTHON_INLINE_FLAG_RE = re.compile(r"^-[bBdEiIOqsSuvP]*c(.*)$")
 _PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
 _NODE_VERB_RE = re.compile(r"^node(?:\.exe)?$")
+_NODE_INLINE_FLAG_RE = re.compile(r"^-[cip]*[ep](.*)$")
 _NODE_VALUE_FLAGS = frozenset(
     {
         "-r",
@@ -118,6 +119,7 @@ _NODE_VALUE_FLAGS = frozenset(
         "--experimental-loader",
         "--max-old-space-size",
         "--inspect-port",
+        "--input-type",
     }
 )
 _INLINE_PYTHON_HTTP_RE = re.compile(
@@ -324,7 +326,6 @@ _RUNTIME_PREFIXES = ("scripts/harness/", ".harness/runtime/")
 # curl short options are case-sensitive (-F form vs -f fail, -T upload vs -t telnet, -d data vs
 # -D dump-header), so they are compared exactly; long options are compared case-insensitively.
 _CURL_UPLOAD_SHORT_FLAGS = frozenset({"-d", "-F", "-T"})
-_CURL_UPLOAD_SHORT_PREFIXES = ("-d", "-F", "-T")
 _CURL_UPLOAD_FLAGS = frozenset(
     {
         "--data",
@@ -338,39 +339,34 @@ _CURL_UPLOAD_FLAGS = frozenset(
         "--upload-file",
     }
 )
-_CURL_UPLOAD_LONG_PREFIXES = (
-    "--data=",
-    "--data-raw=",
-    "--data-binary=",
-    "--data-urlencode=",
-    "--data-ascii=",
-    "--json=",
-    "--form=",
-    "--form-string=",
-    "--upload-file=",
-)
 _CURL_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_CURL_SHORT_VALUE_FLAGS = frozenset(
+_CURL_SHORT_VALUE_CHARS = frozenset(
     {
-        "-H",
-        "-o",
-        "-u",
-        "-A",
-        "-e",
-        "-b",
-        "-c",
-        "-w",
-        "-d",
-        "-F",
-        "-T",
-        "-X",
-        "-m",
-        "-K",
-        "-x",
-        "-D",
-        "-E",
+        "X",
+        "d",
+        "F",
+        "T",
+        "H",
+        "o",
+        "u",
+        "A",
+        "e",
+        "b",
+        "c",
+        "w",
+        "m",
+        "K",
+        "x",
+        "D",
+        "E",
+        "r",
+        "t",
+        "Y",
+        "y",
+        "z",
     }
 )
+_CURL_SHORT_VALUE_FLAGS = frozenset(f"-{ch}" for ch in _CURL_SHORT_VALUE_CHARS)
 _CURL_LONG_VALUE_FLAGS = frozenset(
     {
         "--header",
@@ -423,10 +419,18 @@ _PWSH_WEB_VALUE_PARAMS = (
 )
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
-_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\((https?://[^)\s]+)\)", re.IGNORECASE)
+_MD_IMAGE_RE = re.compile(
+    r"!\[[^\]]*\]\(\s*(?:<(https?://[^><\r\n]+)>|(https?://[^\s)\"']+))"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)",
+    re.IGNORECASE,
+)
 _HTML_AUTO_URL_RE = re.compile(
     r"<(?:img|iframe|script|link|source|audio|video|object|embed)\b[^>]*?\b"
-    r"(?:src|href|data)\s*=\s*[\"'](https?://[^\"'\s>]+)[\"']",
+    r"(?:src|href|data)\s*=\s*(?:"
+    r"\"\s*(https?://[^\"\s>]+)\s*\""
+    r"|'\s*(https?://[^'\s>]+)\s*'"
+    r"|(https?://[^\s\"'>]+)"
+    r")",
     re.IGNORECASE,
 )
 _ANY_HTTP_URL_RE = re.compile(r"https?://[^\s\"'<>`]+", re.IGNORECASE)
@@ -1832,6 +1836,40 @@ def _check_git_danger_config(rest: Sequence[str]) -> str | None:
     return None
 
 
+_PWSH_REMOVE_ITEM_VERBS = frozenset(
+    {"remove-item", "ri", "rm", "rm.exe", "rmdir", "rd", "del", "erase"}
+)
+
+
+def _is_pwsh_remove_param_token(raw_tok: str) -> bool:
+    tok = _strip_outer_quotes(raw_tok)
+    raw_name, sep, _ = tok.lower().partition(":")
+    if sep and raw_name.startswith("-"):
+        return True
+    if len(raw_name) >= 3 and raw_name.startswith("-r") and "-recurse".startswith(raw_name):
+        return True
+    if len(raw_name) >= 3 and raw_name.startswith("-f") and "-force".startswith(raw_name):
+        return True
+    return len(raw_name) >= 3 and raw_name.startswith("-fi") and "-filter".startswith(raw_name)
+
+
+def _has_pwsh_recurse_and_force(raw_args: Sequence[str]) -> bool:
+    has_rec = False
+    has_force = False
+    for raw_tok in raw_args:
+        tok = _strip_outer_quotes(raw_tok)
+        if tok == "--":
+            break
+        raw_name, sep, raw_val = tok.lower().partition(":")
+        if sep and raw_val.strip("\"'") in ("$false", "false", "0"):
+            continue
+        if raw_name.startswith("-r") and "-recurse".startswith(raw_name):
+            has_rec = True
+        if len(raw_name) >= 3 and raw_name.startswith("-f") and "-force".startswith(raw_name):
+            has_force = True
+    return has_rec and has_force
+
+
 def dangerous_shell(event: Event) -> str | None:
     """Guard 4: block destructive shell, git, PowerShell, and cmd operations."""
     if event.kind != "shell" or not event.command:
@@ -1844,41 +1882,28 @@ def dangerous_shell(event: Event) -> str | None:
             git_reason = _check_git_danger(args)
             if git_reason:
                 return git_reason
+        raw_args = _raw_tail_args(seg.raw_tokens, split_params=False)
         if verb in ("rm", "rm.exe"):
+            posix_tokens = [
+                _strip_outer_quotes(t) for t in raw_args if not _is_pwsh_remove_param_token(t)
+            ]
             has_rec = any(
                 t == "--recursive" or _has_short_flag(t, "r") or _has_short_flag(t, "R")
-                for t in args
+                for t in posix_tokens
             )
-            has_force = any(t == "--force" or _has_short_flag(t, "f") for t in args)
+            has_force = any(t == "--force" or _has_short_flag(t, "f") for t in posix_tokens)
             if has_rec and has_force and not _rm_rf_targets_all_safe(args):
                 return "`rm -rf` deletes directory trees without confirmation."
-        if verb in ("remove-item", "ri"):
-            has_rec = False
-            has_force = False
-            for idx, tok in enumerate(args):
-                raw_name, sep, raw_val = tok.lower().partition(":")
-                if sep and raw_val in ("$false", "false", "0"):
-                    continue
-                if (
-                    not sep
-                    and idx + 1 < len(args)
-                    and args[idx + 1].lower()
-                    in (
-                        "$false",
-                        "false",
-                        "0",
-                    )
-                ):
-                    continue
-                if raw_name.startswith("-r") and "-recurse".startswith(raw_name):
-                    has_rec = True
-                if (
-                    len(raw_name) >= 3
-                    and raw_name.startswith("-f")
-                    and "-force".startswith(raw_name)
-                ):
-                    has_force = True
-            if has_rec and has_force:
+        if verb in _PWSH_REMOVE_ITEM_VERBS and _has_pwsh_recurse_and_force(raw_args):
+            cleaned_raw = [_strip_outer_quotes(t) for t in raw_args]
+            has_pwsh_filter = any(
+                t.lower().startswith(("-fi", "-inc", "-exc")) for t in cleaned_raw
+            )
+            if not (
+                verb in ("rm", "rm.exe")
+                and not has_pwsh_filter
+                and _rm_rf_targets_all_safe(cleaned_raw)
+            ):
                 return "`Remove-Item -Recurse -Force` deletes directory trees without confirmation."
         if verb in ("rd", "rd.exe", "rmdir", "rmdir.exe", "del", "del.exe", "erase", "erase.exe"):
             switches: set[str] = set()
@@ -1907,23 +1932,44 @@ def _is_remote_rsync_or_scp(arg: str) -> bool:
     return bool(rest or "@" in host)
 
 
+def _has_space_or_control(text: str) -> bool:
+    return any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
 def _is_loopback_host(host: str) -> bool:
-    candidate = host.strip().lower()
-    if not candidate:
+    cleaned = host.strip().lower()
+    if not cleaned:
         return False
-    if candidate in _LOOPBACK_HOSTS:
+    if _has_space_or_control(cleaned) or any(ch in cleaned for ch in ("\\", "/", "@", "?", "#")):
+        return False
+    if cleaned in _LOOPBACK_HOSTS:
         return True
     try:
-        hostname = urlparse(f"http://{candidate}").hostname
+        parsed = urlparse(f"http://{cleaned}")
+        _ = parsed.port
     except ValueError:
         return False
-    return (hostname or "").lower() in _LOOPBACK_HOSTS
+    return (
+        parsed.path == ""
+        and parsed.params == ""
+        and parsed.query == ""
+        and parsed.fragment == ""
+        and "@" not in parsed.netloc
+        and parsed.username is None
+        and parsed.password is None
+        and (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
+    )
 
 
 def _is_loopback_url(url: str) -> bool:
+    if not url or "\\" in url or _has_space_or_control(url):
+        return False
     try:
         parsed = urlparse(url)
+        _ = parsed.port
     except ValueError:
+        return False
+    if "@" in parsed.netloc or parsed.username is not None or parsed.password is not None:
         return False
     return parsed.scheme.lower() in ("http", "https") and (
         (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
@@ -1974,13 +2020,28 @@ def _collect_pwsh_targets(args: Sequence[str]) -> list[str]:
     return targets
 
 
+def _parse_curl_short_value_opt(tok: str) -> tuple[str, str] | None:
+    """Return `(flag_char, attached_value)` for the active value-taking short option in `tok`."""
+    if not tok.startswith("-") or tok.startswith("--") or len(tok) <= 1:
+        return None
+    for pos, ch in enumerate(tok[1:]):
+        if ch in _CURL_SHORT_VALUE_CHARS:
+            return ch, tok[1 + pos + 1 :]
+    return None
+
+
+def _is_curl_routing_override_long_opt(opt_low: str) -> bool:
+    return opt_low in ("--config", "--connect-to", "--resolve") or opt_low.startswith(
+        ("--proxy", "--preproxy", "--socks")
+    )
+
+
 def _collect_curl_targets(args: Sequence[str]) -> list[str]:
     targets: list[str] = []
     idx = 0
     after_dash_dash = False
     while idx < len(args):
         tok = args[idx]
-        low = tok.lower()
         if not after_dash_dash and tok == "--":
             after_dash_dash = True
             idx += 1
@@ -1989,17 +2050,31 @@ def _collect_curl_targets(args: Sequence[str]) -> list[str]:
             targets.append(tok)
             idx += 1
             continue
-        if low == "--url":
-            if idx + 1 < len(args):
-                targets.append(args[idx + 1])
-            idx += 2
+        short_opt = _parse_curl_short_value_opt(tok)
+        if short_opt is not None:
+            flag_char, attached = short_opt
+            if flag_char in ("x", "K"):
+                return []
+            idx += 1 if attached else 2
             continue
-        if low.startswith("--url="):
-            targets.append(tok.split("=", 1)[1])
+        if tok.startswith("--"):
+            opt_name, has_eq, opt_val = tok.partition("=")
+            opt_low = opt_name.lower()
+            if _is_curl_routing_override_long_opt(opt_low):
+                return []
+            if opt_low == "--url":
+                if has_eq:
+                    targets.append(opt_val)
+                    idx += 1
+                else:
+                    if idx + 1 < len(args):
+                        targets.append(args[idx + 1])
+                    idx += 2
+                continue
+            if not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
+                idx += 2
+                continue
             idx += 1
-            continue
-        if tok in _CURL_SHORT_VALUE_FLAGS or low in _CURL_LONG_VALUE_FLAGS:
-            idx += 2
             continue
         if tok.startswith("-"):
             idx += 1
@@ -2023,32 +2098,39 @@ def _is_loopback_only_target(args: Sequence[str], *, is_pwsh: bool = False) -> b
 
 
 def _curl_has_file_upload(args: Sequence[str]) -> bool:
-    for i, tok in enumerate(args):
-        lowered = tok.lower()
-        if (
-            tok.startswith(("-F", "-T"))
-            or lowered in ("--form", "--form-string", "--upload-file")
-            or lowered.startswith(("--form=", "--form-string=", "--upload-file="))
-        ):
-            return True
-        if tok == "-d" or lowered in _CURL_UPLOAD_FLAGS:
-            if i + 1 < len(args):
-                val = args[i + 1].lstrip("\"'")
-                if val.startswith(("@", "=@")) or (lowered == "--data-urlencode" and "@" in val):
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--":
+            break
+        short_opt = _parse_curl_short_value_opt(tok)
+        if short_opt is not None:
+            flag_char, attached = short_opt
+            if flag_char in ("F", "T"):
+                return True
+            val = attached if attached else (args[idx + 1] if idx + 1 < len(args) else "")
+            if flag_char == "d" and val.lstrip("\"'").startswith(("@", "=@")):
+                return True
+            idx += 1 if attached else 2
+            continue
+        if tok.startswith("--"):
+            opt_name, has_eq, opt_val = tok.partition("=")
+            opt_low = opt_name.lower()
+            if opt_low in ("--form", "--form-string", "--upload-file"):
+                return True
+            if opt_low in _CURL_UPLOAD_FLAGS:
+                val = opt_val if has_eq else (args[idx + 1] if idx + 1 < len(args) else "")
+                cleaned = val.lstrip("\"'")
+                if cleaned.startswith(("@", "=@")) or (
+                    opt_low == "--data-urlencode" and "@" in cleaned
+                ):
                     return True
-        elif (
-            (tok.startswith("-d") and tok[2:].lstrip("\"'").startswith(("@", "=@")))
-            or (
-                lowered.startswith(("--data", "--json"))
-                and "=" in lowered
-                and lowered.split("=", 1)[1].lstrip("\"'").startswith("@")
-            )
-            or (
-                lowered.startswith("--data-urlencode=")
-                and "@" in lowered.split("=", 1)[1].lstrip("\"'")
-            )
-        ):
-            return True
+                idx += 1 if has_eq else 2
+                continue
+            if not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
+                idx += 2
+                continue
+        idx += 1
     return False
 
 
@@ -2083,14 +2165,23 @@ def _parse_inline_node(verb: str, args: Sequence[str]) -> tuple[bool, str, tuple
         low = tok.lower()
         if tok in ("--", "-") or not tok.startswith("-"):
             return None
-        if tok in ("-e", "-p") or low in ("--eval", "--print"):
+        if low in ("--eval", "--print"):
             if idx + 1 < len(args):
                 return True, args[idx + 1], tuple(args[idx + 2 :])
             return False, "", ()
         if low.startswith(("--eval=", "--print=")):
             return True, tok.split("=", 1)[1], tuple(args[idx + 1 :])
-        if (tok.startswith("-e") or tok.startswith("-p")) and not tok.startswith("--"):
-            return True, tok[2:], tuple(args[idx + 1 :])
+        if tok.startswith("--") and "=" in tok:
+            idx += 1
+            continue
+        inline_match = _NODE_INLINE_FLAG_RE.fullmatch(tok)
+        if inline_match is not None:
+            attached = inline_match.group(1)
+            if attached:
+                return True, attached, tuple(args[idx + 1 :])
+            if idx + 1 < len(args):
+                return True, args[idx + 1], tuple(args[idx + 2 :])
+            return False, "", ()
         if tok in _NODE_VALUE_FLAGS or low in _NODE_VALUE_FLAGS:
             idx += 2
             continue
@@ -2176,20 +2267,58 @@ def data_egress(event: Event) -> str | None:
 
 
 def _curl_write_method(args: Sequence[str]) -> str | None:
-    for i, tok in enumerate(args):
-        low = tok.lower()
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--":
+            break
         method = ""
-        if tok == "-X" and i + 1 < len(args):
-            method = args[i + 1]
-        elif tok.startswith("-X") and len(tok) > 2:
-            method = tok[2:]
-        elif low == "--request" and i + 1 < len(args):
-            method = args[i + 1]
-        elif low.startswith("--request="):
-            method = tok.split("=", 1)[1]
+        short_opt = _parse_curl_short_value_opt(tok)
+        if short_opt is not None:
+            flag_char, attached = short_opt
+            if flag_char == "X":
+                method = attached if attached else (args[idx + 1] if idx + 1 < len(args) else "")
+            idx += 1 if attached else 2
+        elif tok.startswith("--"):
+            opt_name, has_eq, opt_val = tok.partition("=")
+            opt_low = opt_name.lower()
+            if opt_low == "--request":
+                method = opt_val if has_eq else (args[idx + 1] if idx + 1 < len(args) else "")
+                idx += 1 if has_eq else 2
+            elif not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
+                idx += 2
+            else:
+                idx += 1
+        else:
+            idx += 1
         if method.strip("\"'").upper() in _CURL_WRITE_METHODS:
             return method.strip("\"'")
     return None
+
+
+def _curl_has_upload_flag(args: Sequence[str]) -> bool:
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--":
+            break
+        short_opt = _parse_curl_short_value_opt(tok)
+        if short_opt is not None:
+            flag_char, attached = short_opt
+            if f"-{flag_char}" in _CURL_UPLOAD_SHORT_FLAGS:
+                return True
+            idx += 1 if attached else 2
+            continue
+        if tok.startswith("--"):
+            opt_name, has_eq, _ = tok.partition("=")
+            opt_low = opt_name.lower()
+            if opt_low in _CURL_UPLOAD_FLAGS:
+                return True
+            if not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
+                idx += 2
+                continue
+        idx += 1
+    return False
 
 
 def _curl_upload(seg: _Segment, args: tuple[str, ...]) -> str | None:
@@ -2199,14 +2328,8 @@ def _curl_upload(seg: _Segment, args: tuple[str, ...]) -> str | None:
         return "`curl` upload flags are blocked; inspect or save to a local file instead."
     if _is_loopback_only_target(args):
         return None
-    for tok in args:
-        if (
-            tok in _CURL_UPLOAD_SHORT_FLAGS
-            or tok.lower() in _CURL_UPLOAD_FLAGS
-            or tok.startswith(_CURL_UPLOAD_SHORT_PREFIXES)
-            or tok.lower().startswith(_CURL_UPLOAD_LONG_PREFIXES)
-        ):
-            return "`curl` upload flags are blocked; inspect or save to a local file instead."
+    if _curl_has_upload_flag(args):
+        return "`curl` upload flags are blocked; inspect or save to a local file instead."
     method = _curl_write_method(args)
     if method:
         return f"`curl -X {method}` outbound write is blocked; use local files instead."
@@ -2241,8 +2364,8 @@ def _pwsh_web_upload(verb: str, args: tuple[str, ...], *, piped_in: bool = False
             )
     for i, tok in enumerate(lowered):
         is_method = _pwsh_param(tok, "-method", prefixes=prefixes)
-        method = lowered[i + 1] if is_method and i + 1 < len(lowered) else ""
-        if method in ("post", "put", "patch"):
+        method = lowered[i + 1].strip("\"'") if is_method and i + 1 < len(lowered) else ""
+        if method in ("post", "put", "patch", "delete"):
             return f"`{verb} -Method {method}` is blocked; write a local file instead."
     return None
 
@@ -2269,7 +2392,9 @@ def exfil_url(event: Event) -> str | None:
     if event.kind == "write" and event.content:
         for pattern in (_MD_IMAGE_RE, _HTML_AUTO_URL_RE):
             for match in pattern.finditer(event.content):
-                url = match.group(1)
+                url = next((group for group in match.groups() if group is not None), "")
+                if not url:
+                    continue
                 reason = _url_payload_finding(url)
                 if reason:
                     return reason
@@ -3422,9 +3547,11 @@ def _is_light_swarm_model(
     raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
 ) -> bool:
     cleaned = raw_model.strip().lower()
-    if not cleaned or cleaned == "inherit":
-        return False
-    if tokens & frozenset(routing.heavy_swarm_tokens):
+    if (
+        not cleaned
+        or _is_heavy_model(raw_model, tokens, routing)
+        or (tokens & frozenset(routing.heavy_swarm_tokens))
+    ):
         return False
     if cleaned in frozenset(routing.light_antigravity_models):
         return True

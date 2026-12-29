@@ -13,7 +13,7 @@ import tomllib
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import cast
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -75,9 +75,22 @@ def _load_meta(root: Path) -> ProjectMeta:
     license_files: list[str] = []
     if isinstance(raw_license_files, list):
         for raw_item in cast(list[object], raw_license_files):
-            rel = Path(str(raw_item))
-            if rel.is_absolute():
-                raise ValueError(f"license file must be relative: `{raw_item}`")
+            item_text = str(raw_item)
+            rel = Path(item_text)
+            win_rel = PureWindowsPath(item_text)
+            if (
+                rel.is_absolute()
+                or bool(rel.drive)
+                or bool(rel.anchor)
+                or ".." in rel.parts
+                or win_rel.is_absolute()
+                or bool(win_rel.drive)
+                or bool(win_rel.anchor)
+                or ".." in win_rel.parts
+            ):
+                raise ValueError(
+                    f"license file must be relative without `..` or drive: `{raw_item}`"
+                )
             _ensure_safe_file(root, rel)
             license_files.append(rel.as_posix())
     raw_authors = project.get("authors", [])
