@@ -73,7 +73,16 @@ def test_plugin_manifest_declares_the_kuara_plugin() -> None:
     manifest = cast(dict[str, object], json.loads(read(PLUGIN / "plugin.json")))
 
     assert manifest["name"] == "kuara"
-    assert set(manifest) == {"name", "displayName", "version", "description", "suggestedPrompts"}
+    assert set(manifest) == {
+        "name",
+        "displayName",
+        "version",
+        "description",
+        "license",
+        "repository",
+        "homepage",
+        "suggestedPrompts",
+    }
 
 
 def test_no_distribution_artifact_survived_the_consolidation() -> None:
