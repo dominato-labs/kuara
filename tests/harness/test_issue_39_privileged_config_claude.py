@@ -80,7 +80,7 @@ def test_native_claude_allows_operational_home_claude_and_worktrees(
     home_dir = tmp_path / "home_allow"
     home_dir.mkdir(parents=True, exist_ok=True)
     state_dir = tmp_path / "state_allow"
-    state_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(home_dir))
     monkeypatch.setenv("USERPROFILE", str(home_dir))
     wt_dir = config.REPO_ROOT / ".claude" / "worktrees" / "wt-alpha"
@@ -153,7 +153,7 @@ def test_native_claude_still_blocks_human_claude_configs(
     home_dir = tmp_path / "home_block"
     home_dir.mkdir(parents=True, exist_ok=True)
     state_dir = tmp_path / "state_block"
-    state_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(home_dir))
     monkeypatch.setenv("USERPROFILE", str(home_dir))
     wt_dir = config.REPO_ROOT / ".claude" / "worktrees" / "wt-gamma"

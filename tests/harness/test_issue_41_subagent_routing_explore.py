@@ -67,7 +67,7 @@ def test_native_claude_hook_explore_routing(
     home_dir = tmp_path / "home"
     home_dir.mkdir(parents=True, exist_ok=True)
     state_dir = tmp_path / "state"
-    state_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(home_dir))
     monkeypatch.setenv("USERPROFILE", str(home_dir))
 
