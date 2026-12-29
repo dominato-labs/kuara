@@ -12,7 +12,8 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.1.0"
+EXPECTED_VERSION = "0.2.0"
+BOOTSTRAP_VERSION = "0.1.0"
 
 
 def test_all_manifests_match_current_version() -> None:
@@ -111,7 +112,7 @@ def test_foundational_adrs_exist_and_document_invariants() -> None:
         "scripts/harness/cli.py",
         "harness/baseline.json",
         "check_tamper.py --update",
-        EXPECTED_VERSION,
+        BOOTSTRAP_VERSION,
     ):
         assert term in adr_0001_text, f"ADR-0001 misses {term}"
 
