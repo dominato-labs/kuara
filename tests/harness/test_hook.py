@@ -3,8 +3,10 @@
 import json
 import os
 import shlex
+import stat
 import subprocess
 import sys
+import tempfile
 import types
 from pathlib import Path
 from typing import cast
@@ -612,7 +614,7 @@ def test_fast_verify_lock_timeout_fails_closed(
     write_core(repo)
     (repo / "harness.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
     state_dir = tmp_path / "state"
-    state_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = hook._verify_lock_path(repo, state_dir)  # pyright: ignore[reportPrivateUsage]  # Req 5.4: pre-create active lock
     lock_path.write_text(json.dumps({"created": 1000.0, "pid": 55555}), encoding="utf-8")
 
@@ -869,7 +871,7 @@ def test_claude_stop_skips_verify_on_clean_git_tree_and_blocks_when_dirty(tmp_pa
     )
 
     state_dir = tmp_path / "state"
-    state_dir.mkdir()
+    state_dir.mkdir(mode=0o700)
     verify_calls: list[int] = []
 
     def fail_verify() -> tuple[bool, str]:
@@ -908,7 +910,7 @@ def test_claude_stop_skips_verify_on_clean_git_tree_and_blocks_when_dirty(tmp_pa
 
 def test_claude_stop_fully_idle_false_preserves_state(tmp_path: Path) -> None:
     state_dir = tmp_path / "stop_state"
-    state_dir.mkdir()
+    state_dir.mkdir(mode=0o700)
     counter = hook._counter_file(state_dir, "s-idle")  # pyright: ignore[reportPrivateUsage]  # Req 1.3: seed continuation counter
     counter.write_text("1", encoding="utf-8")
     mutated = hook._flag_file(state_dir, "mutated", "s-idle")  # pyright: ignore[reportPrivateUsage]  # Req 1.3: seed mutated session flag
@@ -1015,3 +1017,179 @@ def test_sec05_sec06_dual_dialect_fail_closed() -> None:
         '<img src="https://example.test/p' + '#frag">',
     ):
         _assert_dual_dialect_write_denied(content)
+
+
+def _fake_stat(mode: int, uid: int) -> os.stat_result:
+    return os.stat_result((mode, 0, 0, 1, uid, uid, 0, 0, 0, 0))
+
+
+def test_sec07_posix_state_dir_uid_and_mode_0700(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = tmp_path / "kuara-1000"
+    expected_str = str(expected)
+    mkdir_calls: list[tuple[str, int]] = []
+    real_mkdir = os.mkdir
+    real_lstat = os.lstat
+
+    def spy_mkdir(path: str | os.PathLike[str], mode: int = 0o777, *args: object) -> None:
+        mkdir_calls.append((os.fspath(path), mode))
+        real_mkdir(path, mode)
+
+    def fake_lstat(
+        path: str | os.PathLike[str], *_args: object, **_kwargs: object
+    ) -> os.stat_result:
+        st = real_lstat(path)
+        if os.fspath(path) == expected_str:
+            return _fake_stat(stat.S_IFDIR | 0o700, 1000)
+        return st
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "posix")
+        m.setattr(os, "getuid", lambda: 1000, raising=False)
+        m.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+        m.setattr(os, "mkdir", spy_mkdir)
+        m.setattr(os, "lstat", fake_lstat)
+
+        resolved = hook.default_state_dir()
+        ensured = hook.ensure_secure_state_dir(resolved)
+
+    assert resolved == expected
+    assert ensured == expected
+    assert expected.is_dir()
+    assert (str(expected), 0o700) in mkdir_calls
+
+
+def test_sec07_posix_state_dir_lstat_validates_owner_and_perms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_dir = tmp_path / "kuara-1000"
+    state_dir.mkdir(mode=0o700)
+    state_dir_str = str(state_dir)
+    lstat_targets: list[str] = []
+
+    def fake_lstat(
+        path: str | os.PathLike[str], *_args: object, **_kwargs: object
+    ) -> os.stat_result:
+        lstat_targets.append(os.fspath(path))
+        return _fake_stat(stat.S_IFDIR | 0o700, 1000)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "posix")
+        m.setattr(os, "getuid", lambda: 1000, raising=False)
+        m.setattr(os, "lstat", fake_lstat)
+
+        hook.validate_state_dir(state_dir)
+        mutated_flag = hook._flag_file(state_dir, "mutated", "s1")  # pyright: ignore[reportPrivateUsage]
+        hook._touch_flag(mutated_flag)  # pyright: ignore[reportPrivateUsage]
+        counter = hook._counter_file(state_dir, "s1")  # pyright: ignore[reportPrivateUsage]
+        hook._write_count(counter, 2)  # pyright: ignore[reportPrivateUsage]
+        count = hook._read_count(counter)  # pyright: ignore[reportPrivateUsage]
+        lock_path = state_dir / "verify-test.lock"
+        locked = hook._acquire_verify_lock(lock_path, now_fn=lambda: 100.0)  # pyright: ignore[reportPrivateUsage]
+        hook._clear_flag(mutated_flag)  # pyright: ignore[reportPrivateUsage]
+
+    assert count == 2
+    assert locked is True
+    assert state_dir_str in lstat_targets
+
+
+@pytest.mark.parametrize(
+    ("label", "st_mode", "st_uid"),
+    [
+        ("symlink", stat.S_IFLNK | 0o777, 1000),
+        ("wrong_uid", stat.S_IFDIR | 0o700, 9999),
+        ("mode_0755", stat.S_IFDIR | 0o755, 1000),
+        ("mode_0770", stat.S_IFDIR | 0o770, 1000),
+        ("regular_file", stat.S_IFREG | 0o600, 1000),
+    ],
+)
+def test_sec07_posix_state_dir_rejects_symlink_wrong_uid_and_group_bits(
+    label: str,
+    st_mode: int,
+    st_uid: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bad_dir = tmp_path / f"bad-{label}"
+    bad_dir.mkdir(mode=0o700)
+    bad_dir_str = str(bad_dir)
+    real_lstat = os.lstat
+
+    def fake_lstat(
+        path: str | os.PathLike[str], *_args: object, **_kwargs: object
+    ) -> os.stat_result:
+        if os.fspath(path) == bad_dir_str:
+            return _fake_stat(st_mode, st_uid)
+        return real_lstat(path)
+
+    pre_ag_raw = raw("antigravity", "write_to_file")
+    pre_cl_raw = json.dumps(
+        {"tool_name": "Write", "tool_input": {"file_path": "README.md", "content": "x"}}
+    )
+    stop_raw = json.dumps({"conversationId": "s-bad", "terminationReason": "model_stop"})
+    ss_raw = raw("antigravity", "session_start")
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "posix")
+        m.setattr(os, "getuid", lambda: 1000, raising=False)
+        m.setattr(os, "lstat", fake_lstat)
+
+        with pytest.raises(PermissionError):
+            hook.validate_state_dir(bad_dir)
+        with pytest.raises(PermissionError):
+            hook.ensure_secure_state_dir(bad_dir)
+        with pytest.raises(PermissionError):
+            hook._touch_flag(hook._flag_file(bad_dir, "mutated", "s-bad"))  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(PermissionError):
+            hook._write_count(hook._counter_file(bad_dir, "s-bad"), 1)  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(PermissionError):
+            hook._read_count(hook._counter_file(bad_dir, "s-bad"))  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(PermissionError):
+            hook._acquire_verify_lock(bad_dir / "verify-bad.lock", now_fn=lambda: 100.0)  # pyright: ignore[reportPrivateUsage]
+
+        ag_resp = hook.run("antigravity", "pre", pre_ag_raw, (), state_dir=bad_dir)
+        cl_resp = hook.run("claude", "pre", pre_cl_raw, (), state_dir=bad_dir)
+        stop_resp = hook.run(
+            "antigravity",
+            "stop",
+            stop_raw,
+            verify_fn=passing_verify,
+            state_dir=bad_dir,
+            tamper_fn=lambda: None,
+        )
+        ss_resp = hook.run(
+            "antigravity",
+            "session-start",
+            ss_raw,
+            state_dir=bad_dir,
+            notice_fn=no_notice,
+        )
+
+    ag_reason = denied_reason(ag_resp)
+    assert "STATE_DIR" in ag_reason
+    assert cl_resp.code == 2
+    assert cl_resp.stdout == ""
+    assert "STATE_DIR" in cl_resp.stderr
+    assert stop_resp.code == 1
+    assert "STATE_DIR" in stop_resp.stderr
+    assert ss_resp.code == 1
+    assert "STATE_DIR" in ss_resp.stderr
+    assert list(bad_dir.iterdir()) == []
+
+
+def test_sec07_windows_state_dir_without_getuid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = tmp_path / "kuara"
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "nt")
+        m.delattr(os, "getuid", raising=False)
+        m.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+
+        resolved = hook.default_state_dir()
+        ensured = hook.ensure_secure_state_dir(resolved)
+
+    assert resolved == expected
+    assert ensured == expected
+    assert expected.is_dir()

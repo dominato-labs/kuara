@@ -72,13 +72,13 @@ Regras do plano:
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
     - _Depende de: 4.1_
 
-- [ ] 5. Isolamento POSIX de `STATE_DIR` por UID em `scripts/harness/hook.py` (`SEC-07` parte agente)
-  - [ ] 5.1 Escrever testes determinísticos de `STATE_DIR` POSIX (`0o700` + `lstat`) e Windows em `tests/harness/test_hook.py` (devem falhar)
+- [x] 5. Isolamento POSIX de `STATE_DIR` por UID em `scripts/harness/hook.py` (`SEC-07` parte agente)
+  - [x] 5.1 Escrever testes determinísticos de `STATE_DIR` POSIX (`0o700` + `lstat`) e Windows em `tests/harness/test_hook.py` (devem falhar)
     - Adicionar `test_sec07_posix_state_dir_uid_and_mode_0700`, `test_sec07_posix_state_dir_lstat_validates_owner_and_perms`, `test_sec07_posix_state_dir_rejects_symlink_wrong_uid_and_group_bits` (incluindo *fail-closed* em `PreToolUse` nos dois dialetos) e `test_sec07_windows_state_dir_without_getuid` usando monkeypatch de `os.name`, `os.getuid` e `os.lstat`.
     - Demo: `uv run pytest tests/harness/test_hook.py -k "sec07" -q` (deve falhar antes da implementação)
     - _Requisitos: 3.1, 3.2, 3.3, 3.4_
     - _Depende de: 4.2_
-  - [ ] 5.2 Implementar `default_state_dir`, `validate_state_dir` e `ensure_secure_state_dir` em `scripts/harness/hook.py`
+  - [x] 5.2 Implementar `default_state_dir`, `validate_state_dir` e `ensure_secure_state_dir` em `scripts/harness/hook.py`
     - Resolver `STATE_DIR` para `Path(tempfile.gettempdir()) / f"kuara-{os.getuid()}"` em POSIX (`0o700` + validação `lstat()` rejeitando symlink, não-diretório, `st_uid != os.getuid()` e `(st_mode & 0o077) != 0`) e `Path(tempfile.gettempdir()) / "kuara"` no Windows, protegendo todas as leituras e escritas de lock, contador e flags em `hook.py` em modo *fail-closed*.
     - Validar `pytest tests/harness/test_hook.py tests/harness/test_hook_lifecycle.py`, `ruff` e `pyright`.
     - Demo: `uv run pytest tests/harness/test_hook.py tests/harness/test_hook_lifecycle.py -q`, `uv run ruff check .` e `uv run pyright`
