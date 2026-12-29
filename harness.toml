@@ -1,0 +1,106 @@
+# harness.toml - configuracao do repositorio canonico Kûara (kuara).
+
+[project]
+name = "kuara"
+
+[packs]
+enabled = []
+
+[secrets]
+extra_patterns = []
+exempt_paths = []
+safe_values = []
+
+[untrusted]
+include = []
+exempt_paths = []
+
+[code_risks]
+include = [
+    "src/**",
+    "scripts/**",
+    "harness/packs/**",
+    "tools/**",
+]
+exempt_paths = []
+
+[comments]
+include = [
+    "src/**",
+    "scripts/**",
+    "harness/packs/**",
+    "tests/**",
+]
+exempt_paths = [
+    "tests/fixtures/",
+]
+
+[[gates]]
+name = "ruff-format"
+command = ["uv", "run", "ruff", "format", "--check", "."]
+hint = "Execute `uv run ruff format .` para formatar os arquivos."
+group = "harness"
+fast = true
+timeout = 120
+
+[[gates]]
+name = "ruff-lint"
+command = ["uv", "run", "ruff", "check", "."]
+hint = "Execute `uv run ruff check --fix .` e corrija as ocorrencias restantes."
+group = "harness"
+fast = true
+timeout = 120
+
+[[gates]]
+name = "pyright"
+command = ["uv", "run", "pyright"]
+hint = "Corrija os erros de tipagem estrita em arquivo:linha sem usar `Any` sem justificativa."
+group = "harness"
+timeout = 300
+
+[[gates]]
+name = "pytest"
+command = ["uv", "run", "pytest"]
+hint = "Corrija o codigo ou o teste defeituoso sem afrouxar assercoes ou marcar skip."
+group = "harness"
+timeout = 1800
+[[gates]]
+name = "test-determinism"
+command = ["python", "harness/packs/python/scripts/check_test_determinism.py"]
+hint = "Troque relogio real, sleep ou processos reais por fixtures injetadas (tmp_path, fakes) sem afrouxar assercoes."
+group = "harness"
+fast = true
+timeout = 120
+
+[[gates]]
+name = "test-integrity"
+command = ["python", "harness/packs/python/scripts/check_test_integrity.py"]
+hint = "Adicione justificativa escrita (>= 10 chars) em skip, xfail, noqa e type: ignore nos testes sem criar isencoes ou afrouxar assercoes."
+group = "harness"
+fast = true
+timeout = 120
+
+[[gates]]
+name = "changelog-version-sync"
+command = ["python", "harness/packs/release-craft/scripts/check_changelog.py", "--check-version-sync"]
+hint = "Sincronize a versao no topo do `CHANGELOG.md` com `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `doctor.py` e `README.md`."
+group = "harness"
+fast = true
+timeout = 60
+
+[[gates]]
+name = "release-version-bump"
+command = ["python", "harness/packs/release-craft/scripts/check_changelog.py", "--check-version-sync", "--require-bump"]
+hint = "Esta branch alterou funcionalidades (`feat`/pack/skill) ou correcoes/patch notes sem incrementar a versao: atualize SemVer, `CHANGELOG.md` e manifestos."
+group = "harness"
+fast = false
+timeout = 60
+
+[[gates]]
+name = "spec-board-mcp"
+command = ["node", "packages/spec-board-mcp/scripts/verify.mjs"]
+hint = "Corrija erros de tipagem, build, seguranca ou smoke em `packages/spec-board-mcp/`."
+group = "harness"
+fast = false
+timeout = 120
+requires_glob = "packages/spec-board-mcp/package.json"

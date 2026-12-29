@@ -1,0 +1,18 @@
+{
+  "toolCall": {
+    "name": "multi_replace_file_content",
+    "args": {
+      "TargetFile": "/workspace/repo/src/app.py",
+      "Instruction": "Update values",
+      "Description": "Update values",
+      "ReplacementChunks": [
+        { "TargetContent": "VALUE = 1", "ReplacementContent": "VALUE = 2" },
+        { "TargetContent": "NAME = 'a'", "ReplacementContent": "NAME = 'b'" }
+      ]
+    }
+  },
+  "stepIdx": 4,
+  "conversationId": "ec33ebf9-0000-4100-8142-c61503f6c587",
+  "workspacePaths": ["/workspace/repo"],
+  "modelName": "model-x"
+}

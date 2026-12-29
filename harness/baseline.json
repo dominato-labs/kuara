@@ -1,0 +1,27 @@
+{
+  "files": {
+    ".agents/hooks.json": "7ca903f6ba4baaed9c3e52360daa20e23e7171c72c2fc8222648dc865c16fa71",
+    "harness/core.toml": "71d04560dad6f98a85f408fbcda24dd952aa7622183dbcad888c3a6dd81be89a",
+    "scripts/harness/catalog.py": "a78b24d0f2652914091ba19b9eefbaef3e16abc1603028c7cb3c7610f7ba47bb",
+    "scripts/harness/check_ai_query_guard.py": "af2c82bdc0b768370712a62cc0634ff8bf28648493d8539da972f4a457998232",
+    "scripts/harness/check_code_risks.py": "5c6435e6fdb384321f6d7e88db7c01ff3db796822dac6fee87c55e55de111035",
+    "scripts/harness/check_controls.py": "9b16b4dd4a4202927edd3fb3b69758c17e5d3f6b6f5db99d9fd641021b53ce01",
+    "scripts/harness/check_secrets.py": "51648099cad8c2c9948f469397d8d3b56e25e7ff9d21c2b96258876744770584",
+    "scripts/harness/check_structure.py": "c8daa7cccdb4acf6c5f521f3b4f17d76ffff14b9f935623f88d3d883106b41c8",
+    "scripts/harness/check_tamper.py": "8560ea38b0a265cdf21cbae396eebce231636ad13a89ed1236cca8fe3239ce97",
+    "scripts/harness/check_untrusted.py": "f3e4ee7ffd5253a2be5685f5dd2f8ab105fe5228d703f308741b851dc16a479a",
+    "scripts/harness/cli.py": "404bcc7685d4c1337ddf7673ed2d40de7bc12f485e91b7ca8084590f4c2d1c1e",
+    "scripts/harness/config.py": "2acfe915725b7ae324e3cd00f627287c55ce7808c97a4bbae595aabcefea1752",
+    "scripts/harness/dialect.py": "bb2e1c0898ee501c0d76f8f472f950ad8c384d497a5595b70a5111b3a80a48f1",
+    "scripts/harness/doctor.py": "b8cebda929f38e2fb54d02437ba2f77d83b92fb854c55458f28b2e5cf1dbceb3",
+    "scripts/harness/guards.py": "34df1a198324f1b1a48b312573818b0b3b87694be716dfcf19765a5eedbda81a",
+    "scripts/harness/health_metrics.py": "a4267b500a16400cb7194c75f47d97c765d250e5f9306ad82c89912ed3277e35",
+    "scripts/harness/hook.py": "2e9195e48a8367956c98e3a71cde808ddcab12d39fc67bc3609d2a60f1e18a3e",
+    "scripts/harness/init.py": "7ad18ece96b104d91546315fd9a5b52bcb1e515ae01906d7598d8834d740839a",
+    "scripts/harness/mcp_catalog.py": "139ce7c610fd2cd29256988999773898af74f1a80d330f5084b7bed8ccde411a",
+    "scripts/harness/payload.py": "b84f144626d389cbed61124ba86933942ca6a2b85ba2098d290307a9587425b2",
+    "scripts/harness/validate_spec.py": "036fe9a6fd55ab8ae389895ba291329d1002d6301e69f9c34531ef227f45b440",
+    "scripts/harness/verify.py": "2612947d64245c2b3391dd271c2d480a41f302f0e42c7ce1409874baa12516ea"
+  },
+  "version": 2
+}

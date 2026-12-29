@@ -1,0 +1,48 @@
+{
+  "harness-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ../scripts/harness/cli.py hook pre --agent antigravity",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "harness-post": {
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ../scripts/harness/cli.py hook post --agent antigravity",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  },
+  "harness-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python ../scripts/harness/cli.py hook session-start --agent antigravity",
+        "timeout": 30
+      }
+    ]
+  },
+  "harness-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ../scripts/harness/cli.py hook stop --agent antigravity",
+        "timeout": 300
+      }
+    ]
+  }
+}

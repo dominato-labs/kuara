@@ -1,0 +1,948 @@
+"""Tests for the hook dispatcher and its Antigravity responses (scripts/harness/hook.py)."""
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+import types
+from pathlib import Path
+from typing import cast
+
+import cli
+import conftest
+import guards
+import hook
+import payload
+import pytest
+import verify
+from config_fixtures import write_core
+from payload import Event
+from payload_fixtures import names, raw
+
+ROOT = hook.REPO_ROOT
+HOOKS_JSON = ROOT / ".agents" / "hooks.json"
+HOOKS_TEMPLATE = ROOT / "harness" / "templates" / "hooks.antigravity.json"
+TOOL_FIXTURES = ("multi_replace", "run_command", "view_code_item", "view_file", "write_to_file")
+EVENTS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop")
+
+
+def command(event: str) -> str:
+    return f"python ../scripts/harness/cli.py hook {event} --agent antigravity"
+
+
+def handler(event: str, timeout: int) -> dict[str, object]:
+    return {"type": "command", "command": command(event), "timeout": timeout}
+
+
+EXPECTED_HOOKS: dict[str, object] = {
+    "harness-guards": {"PreToolUse": [{"matcher": "", "hooks": [handler("pre", 30)]}]},
+    "harness-post": {"PostToolUse": [{"matcher": "", "hooks": [handler("post", 60)]}]},
+    "harness-session-start": {"SessionStart": [handler("session-start", 30)]},
+    "harness-stop": {"Stop": [handler("stop", 300)]},
+}
+
+
+def deny_writes(event: Event) -> str | None:
+    return "writes are frozen" if event.kind == "write" else None
+
+
+def explode(event: Event) -> str | None:
+    raise RuntimeError("guard bug")
+
+
+def passing_verify() -> tuple[bool, str]:
+    return True, "ALL GATES PASSED"
+
+
+def no_notice() -> str | None:
+    return None
+
+
+def denied_reason(response: hook.Response) -> str:
+    assert (response.code, response.stderr) == (0, "")
+    decision = json.loads(response.stdout)
+    assert set(decision) == {"decision", "reason"}
+    assert decision["decision"] == "deny"
+    return str(decision["reason"])
+
+
+@pytest.mark.parametrize("name", TOOL_FIXTURES)
+def test_allowed_pre_call_prints_nothing(name: str) -> None:
+    response = hook.run("antigravity", "pre", raw("antigravity", name), ())
+
+    assert response == hook.Response(0)
+    assert response.stdout == ""
+
+
+@pytest.mark.parametrize("name", ["multi_replace", "run_command", "view_file", "write_to_file"])
+def test_real_guards_allow_harmless_fixtures_silently(name: str) -> None:
+    assert hook.run("antigravity", "pre", raw("antigravity", name)) == hook.Response(0)
+
+
+def test_real_guards_deny_the_sensitive_view_code_item_fixture() -> None:
+    reason = denied_reason(hook.run("antigravity", "pre", raw("antigravity", "view_code_item")))
+
+    assert "sensitive_file" in reason
+    assert ".env" in reason
+
+
+@pytest.mark.parametrize("event_name", payload.EVENTS)
+@pytest.mark.parametrize("name", names("antigravity"))
+def test_no_fixture_and_event_ever_answers_allow(
+    name: str, event_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def clear(_session: str) -> None:
+        return None
+
+    monkeypatch.setattr(cli, "clear_integrity_snapshot", clear)
+
+    response = hook.run(
+        "antigravity",
+        event_name,
+        raw("antigravity", name),
+        verify_fn=passing_verify,
+        state_dir=tmp_path,
+        notice_fn=no_notice,
+    )
+
+    assert '"allow"' not in response.stdout
+    if response.stdout:
+        assert json.loads(response.stdout).get("decision") in (
+            None,
+            "deny",
+            "force_ask",
+            "stop",
+            "continue",
+        )
+
+
+def test_block_uses_the_json_deny_decision() -> None:
+    response = hook.run("antigravity", "pre", raw("antigravity", "write_to_file"), (deny_writes,))
+
+    reason = denied_reason(response)
+    assert "writes are frozen" in reason
+    assert "deny_writes" in reason
+
+
+@pytest.mark.parametrize("broken", ["{broken", "[1, 2]", "", '{"toolCall": {"args": {}}}'])
+def test_unreadable_pre_payload_is_denied_fail_closed(broken: str) -> None:
+    reason = denied_reason(hook.run("antigravity", "pre", broken, ()))
+
+    assert "could not read the hook payload" in reason
+
+
+def test_pre_payload_missing_its_target_is_denied() -> None:
+    incomplete = json.dumps({"toolCall": {"name": "write_to_file", "args": {"CodeContent": "x"}}})
+
+    assert "without a target path" in denied_reason(hook.run("antigravity", "pre", incomplete))
+
+
+def test_crashing_guard_is_denied_fail_closed() -> None:
+    reason = denied_reason(
+        hook.run("antigravity", "pre", raw("antigravity", "view_file"), (explode,))
+    )
+
+    assert "guard bug" in reason
+    assert "explode" in reason
+
+
+def test_confirm_guard_emits_force_ask_decision() -> None:
+    payload_raw = json.dumps(
+        {
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "gh pr create --title x", "Cwd": str(ROOT)},
+            }
+        }
+    )
+    response = hook.run("antigravity", "pre", payload_raw, (), confirm_guards_seq=guards.CONFIRM)
+
+    assert (response.code, response.stderr) == (0, "")
+    decision = json.loads(response.stdout)
+    assert decision["decision"] == "force_ask"
+    assert "pr_confirmation" in decision["reason"]
+
+
+def test_deny_takes_precedence_over_confirm_guard() -> None:
+    payload_raw = json.dumps(
+        {
+            "toolCall": {
+                "name": "run_command",
+                "args": {
+                    "CommandLine": "gh pr create --title x && rm -rf .agents",
+                    "Cwd": str(ROOT),
+                },
+            }
+        }
+    )
+    response = hook.run("antigravity", "pre", payload_raw)
+
+    reason = denied_reason(response)
+    assert reason
+
+
+def test_crashing_confirm_guard_is_denied_fail_closed() -> None:
+    reason = denied_reason(
+        hook.run(
+            "antigravity",
+            "pre",
+            raw("antigravity", "view_file"),
+            (),
+            confirm_guards_seq=(explode,),
+        )
+    )
+
+    assert "guard bug" in reason
+    assert "explode" in reason
+
+
+@pytest.mark.parametrize("agent", ["cursor", "", "Antigravity"])
+def test_unknown_agent_on_pre_is_denied(agent: str) -> None:
+    reason = denied_reason(hook.run(agent, "pre", raw("antigravity", "view_file"), ()))
+
+    assert "unknown agent" in reason
+
+
+def test_unreadable_non_pre_payload_is_a_non_blocking_warning() -> None:
+    response = hook.run("antigravity", "stop", "{broken", ())
+
+    assert response.code == 1
+    assert response.stdout == ""
+    assert "WARNING" in response.stderr
+
+
+def test_post_without_tool_call_answers_empty_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    sessions: list[str] = []
+    monkeypatch.setattr(cli, "clear_integrity_snapshot", sessions.append)
+
+    response = hook.run("antigravity", "post", raw("antigravity", "post_ide_no_toolcall"))
+
+    assert response == hook.Response(0, "{}")
+    assert sessions == ["ec33ebf9-0000-4100-8142-c61503f6c587"]
+
+
+def test_post_reports_a_journal_it_cannot_clear(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_session: str) -> None:
+        raise PermissionError("journal locked")
+
+    monkeypatch.setattr(cli, "clear_integrity_snapshot", fail)
+
+    response = hook.run("antigravity", "post", raw("antigravity", "write_to_file"))
+
+    assert response.code == 1
+    assert "journal locked" in response.stderr
+
+
+def test_integrity_journal_is_cleared_only_after_post(monkeypatch: pytest.MonkeyPatch) -> None:
+    sessions: list[str] = []
+    monkeypatch.setattr(cli, "clear_integrity_snapshot", sessions.append)
+
+    hook.run("antigravity", "pre", raw("antigravity", "view_file"), ())
+    hook.run("antigravity", "pre-invocation", "{}", ())
+    hook.run("antigravity", "post", raw("antigravity", "multi_replace"), ())
+
+    assert sessions == ["ec33ebf9-0000-4100-8142-c61503f6c587"]
+
+
+@pytest.mark.parametrize("event_name", ["pre-invocation", "post-invocation"])
+def test_invocation_events_answer_empty_object(event_name: str) -> None:
+    assert hook.run("antigravity", event_name, "{}") == hook.Response(0, "{}")
+
+
+def test_clean_session_start_answers_empty_object() -> None:
+    response = hook.run(
+        "antigravity", "session-start", raw("antigravity", "session_start"), notice_fn=no_notice
+    )
+
+    assert response == hook.Response(0, "{}")
+
+
+def test_session_start_warning_is_injected_as_a_system_message() -> None:
+    def warn() -> str | None:
+        return "Harness config invalid"
+
+    response = hook.run(
+        "antigravity", "session-start", raw("antigravity", "session_start"), notice_fn=warn
+    )
+
+    assert response.code == 0
+    assert json.loads(response.stdout) == {
+        "injectSteps": [{"systemMessage": {"systemMessage": "Harness config invalid"}}]
+    }
+
+
+def project(tmp_path: Path, body: str = '[project]\nname = "demo"\n') -> Path:
+    write_core(tmp_path)
+    target = tmp_path / "harness.toml"
+    target.write_text(body, encoding="utf-8")
+    return target
+
+
+def fake_controls(
+    monkeypatch: pytest.MonkeyPatch, problems: list[str], calls: list[list[str]]
+) -> None:
+    def check(_cfg: object, guard_names: list[str]) -> list[str]:
+        calls.append(list(guard_names))
+        return problems
+
+    monkeypatch.setitem(sys.modules, "check_controls", types.SimpleNamespace(check=check))
+
+
+def test_default_notice_is_silent_when_config_and_controls_are_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    fake_controls(monkeypatch, [], calls)
+
+    assert hook.default_config_notice(project(tmp_path)) is None
+    assert calls == [[guard.__name__ for guard in (*guards.ALL, *guards.CONFIRM)]]
+
+
+def test_default_notice_lists_controls_baseline_problems(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_controls(monkeypatch, ["required gate `secrets` is missing"], [])
+
+    notice = hook.default_config_notice(project(tmp_path))
+
+    assert notice is not None
+    assert "required gate `secrets` is missing" in notice
+    assert "docs/adr/" in notice
+
+
+def test_default_notice_warns_when_check_controls_cannot_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "check_controls", None)  # `import check_controls` raises
+
+    notice = hook.default_config_notice(project(tmp_path))
+
+    assert notice is not None
+    assert "could not be checked" in notice
+
+
+def test_default_notice_warns_when_the_controls_check_crashes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def check(_cfg: object, _guard_names: list[str]) -> list[str]:
+        raise KeyError("controls")
+
+    monkeypatch.setitem(sys.modules, "check_controls", types.SimpleNamespace(check=check))
+
+    notice = hook.default_config_notice(project(tmp_path))
+
+    assert notice is not None
+    assert "check failed" in notice
+
+
+def test_default_notice_reports_missing_and_invalid_config(tmp_path: Path) -> None:
+    missing = hook.default_config_notice(tmp_path / "harness.toml")
+    invalid = hook.default_config_notice(project(tmp_path, "[[gates]\n"))
+
+    assert missing is not None and "cli.py init" in missing
+    assert invalid is not None and "invalid" in invalid
+
+
+def test_parse_args_reads_event_and_agent() -> None:
+    assert hook.parse_args(["pre", "--agent", "antigravity"]) == ("pre", "antigravity")
+    assert hook.parse_args(["stop", "--agent"]) == ("stop", "")
+    assert hook.parse_args(["pre"]) == ("pre", "")
+    assert hook.parse_args([]) == ("", "")
+
+
+def test_hooks_json_matches_the_template_and_the_spec() -> None:
+    active = HOOKS_JSON.read_bytes().replace(b"\r\n", b"\n")
+    template = HOOKS_TEMPLATE.read_bytes().replace(b"\r\n", b"\n")
+    expected = json.dumps(EXPECTED_HOOKS, indent=2) + "\n"
+
+    assert active == template
+    assert active.decode("utf-8") == expected
+
+
+Handler = dict[str, object]
+
+
+def hook_commands(document: dict[str, dict[str, list[Handler]]]) -> list[str]:
+    """Every `command` of the grouped (PreToolUse/PostToolUse) and flat lifecycle handlers."""
+    commands: list[str] = []
+    for groups in document.values():
+        for entries in groups.values():
+            for entry in entries:
+                nested = cast(list[Handler], entry.get("hooks", [entry]))
+                commands.extend(str(item["command"]) for item in nested)
+    return commands
+
+
+@pytest.mark.parametrize("path", [HOOKS_JSON, HOOKS_TEMPLATE])
+def test_hook_commands_follow_the_antigravity_contract(path: Path) -> None:
+    document = cast(
+        dict[str, dict[str, list[Handler]]], json.loads(path.read_text(encoding="utf-8"))
+    )
+    events = {event for group in document.values() for event in group}
+    commands = hook_commands(document)
+
+    assert events == set(EVENTS)
+    assert document["harness-guards"]["PreToolUse"][0]["matcher"] == ""
+    assert document["harness-post"]["PostToolUse"][0]["matcher"] == ""
+    assert len(commands) == len(EVENTS)
+    for text in commands:
+        assert '"' not in text
+        argv = shlex.split(text)
+        assert argv[:3] == ["python", "../scripts/harness/cli.py", "hook"]
+        assert argv[4:] == ["--agent", "antigravity"]
+        assert argv[3] in payload.EVENTS
+
+
+def test_hook_post_and_stop_do_not_import_guards(tmp_path: Path) -> None:
+    scripts_dir = str(ROOT / "scripts" / "harness")
+    state_dir = str(tmp_path / "state")
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"sys.path.insert(0, {scripts_dir!r})\n"
+        "import hook\n"
+        'r_post = hook.run("antigravity", "post", "{}")\n'
+        'r_inv = hook.run("antigravity", "post-invocation", "{}")\n'
+        "r_stop = hook.run(\n"
+        '    "antigravity",\n'
+        '    "stop",\n'
+        '    \'{"terminationReason":"USER_CANCELED"}\',\n'
+        f"    state_dir=Path({state_dir!r}),\n"
+        "    tamper_fn=lambda: None,\n"
+        ")\n"
+        "assert r_post.code == 0 and r_inv.code == 0 and r_stop.code == 0\n"
+        'assert "guards" not in sys.modules, "guards was imported eagerly"\n'
+        'assert "check_secrets" not in sys.modules, "check_secrets was imported eagerly"\n'
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        env=conftest.isolated_env(tmp_path / "home"),
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+def test_hook_getattr_compat_exposes_guards() -> None:
+    assert "GUARDS" not in vars(hook)
+    assert "CONFIRM_GUARDS" not in vars(hook)
+    assert hook.GUARDS == guards.ALL
+    assert hook.CONFIRM_GUARDS == guards.CONFIRM
+    missing_attr = "NONEXISTENT_HOOK_ATTR"
+    with pytest.raises(AttributeError):
+        _ = getattr(hook, missing_attr)
+
+
+def test_resolve_stop_root_zero_git_fast_path_and_lazy_stop_skips_git_on_early_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_subprocess(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("git subprocess must not run on fast path or early Stop return")
+
+    monkeypatch.setattr(hook.subprocess, "run", fail_subprocess)
+    assert hook.resolve_stop_root(str(tmp_path), repo_root=tmp_path) == tmp_path
+
+    def fail_resolve(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("resolve_stop_root must not run on early Stop return")
+
+    monkeypatch.setattr(hook, "resolve_stop_root", fail_resolve)
+
+    worktree_cwd = str(tmp_path / "worktree")
+    terminal_resp = hook.run(
+        "antigravity",
+        "stop",
+        json.dumps({"terminationReason": "USER_CANCELED", "cwd": worktree_cwd}),
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+    )
+    assert json.loads(terminal_resp.stdout) == {"decision": "stop"}
+
+    not_idle_resp = hook.run(
+        "antigravity",
+        "stop",
+        json.dumps({"terminationReason": "model_stop", "fullyIdle": False, "cwd": worktree_cwd}),
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+    )
+    assert json.loads(not_idle_resp.stdout) == {"decision": "stop"}
+
+    hook._touch_flag(hook._flag_file(tmp_path, "active", "s-clean"))  # pyright: ignore[reportPrivateUsage]  # Req 4.4: seed clean session flag
+    clean_resp = hook.run(
+        "antigravity",
+        "stop",
+        json.dumps(
+            {
+                "conversationId": "s-clean",
+                "terminationReason": "model_stop",
+                "fullyIdle": True,
+                "cwd": worktree_cwd,
+            }
+        ),
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+    )
+    assert json.loads(clean_resp.stdout) == {"decision": "stop"}
+
+    # Preserve ADR-0040/ADR-0050 precedence: tamper precedes TERMINAL_REASONS and verify.
+    calls: list[str] = []
+    tamper_first = hook.run(
+        "antigravity",
+        "stop",
+        json.dumps({"terminationReason": "USER_CANCELED", "cwd": worktree_cwd}),
+        verify_fn=lambda: (calls.append("verify") or True, "ok"),
+        state_dir=tmp_path,
+        tamper_fn=lambda: "tamper violation",
+        has_changes_fn=lambda: bool(calls.append("changes")),
+    )
+    assert json.loads(tamper_first.stdout) == {"decision": "stop", "reason": "tamper violation"}
+    assert calls == []
+
+
+def test_fast_verify_lock_serializes_and_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    write_core(repo)
+    (repo / "harness.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+    state_dir = tmp_path / "state"
+
+    direct_lock = tmp_path / "direct.lock"
+    assert hook._acquire_verify_lock(direct_lock, now_fn=lambda: 1000.0) is True  # pyright: ignore[reportPrivateUsage]  # Req 5.4: test lock creation
+    assert json.loads(direct_lock.read_text(encoding="utf-8")) == {
+        "created": 1000.0,
+        "pid": os.getpid(),
+    }
+    direct_lock.unlink()
+
+    expected_lock = hook._verify_lock_path(repo, state_dir)  # pyright: ignore[reportPrivateUsage]  # Req 5.4: inspect expected lock path
+    seen_workers: list[int] = []
+    saw_lock_during_run: list[bool] = []
+
+    def failing_run_gates(*_args: object, **kwargs: object) -> tuple[bool, str]:
+        saw_lock_during_run.append(expected_lock.is_file())
+        seen_workers.append(cast(int, kwargs.get("max_workers")))
+        raise RuntimeError("boom inside run_gates")
+
+    monkeypatch.setattr(verify, "run_gates", failing_run_gates)
+    with pytest.raises(RuntimeError, match="boom inside run_gates"):
+        hook.fast_verify(repo, state_dir=state_dir)
+    assert saw_lock_during_run == [True]
+    assert seen_workers == [min(2, os.cpu_count() or 1)]
+    assert not expected_lock.exists()
+
+    def passing_run_gates(*_args: object, **kwargs: object) -> tuple[bool, str]:
+        saw_lock_during_run.append(expected_lock.is_file())
+        seen_workers.append(cast(int, kwargs.get("max_workers")))
+        return True, "ALL GATES PASSED"
+
+    monkeypatch.setattr(verify, "run_gates", passing_run_gates)
+    assert hook.fast_verify(repo, state_dir=state_dir) == (True, "ALL GATES PASSED")
+    assert saw_lock_during_run == [True, True]
+    assert seen_workers == [min(2, os.cpu_count() or 1), min(2, os.cpu_count() or 1)]
+    assert not expected_lock.exists()
+
+
+def test_fast_verify_lock_recovers_stale_ttl_and_dead_pid(tmp_path: Path) -> None:
+    # 1. Expired TTL (> 300s) is recovered even if pid_alive_fn reports True.
+    stale_ttl_lock = tmp_path / "stale-ttl.lock"
+    stale_ttl_lock.write_text(json.dumps({"created": 100.0, "pid": 99999}), encoding="utf-8")
+    assert (
+        hook._acquire_verify_lock(  # pyright: ignore[reportPrivateUsage]  # Req 5.4: test stale TTL recovery
+            stale_ttl_lock,
+            stale_ttl_s=300.0,
+            now_fn=lambda: 401.0,
+            sleep_fn=lambda _s: None,
+            pid_alive_fn=lambda _pid: True,
+        )
+        is True
+    )
+    assert json.loads(stale_ttl_lock.read_text(encoding="utf-8")) == {
+        "created": 401.0,
+        "pid": os.getpid(),
+    }
+
+    # 2. Dead PID within TTL is recovered immediately.
+    dead_pid_lock = tmp_path / "dead-pid.lock"
+    dead_pid_lock.write_text(json.dumps({"created": 1000.0, "pid": 88888}), encoding="utf-8")
+    assert (
+        hook._acquire_verify_lock(  # pyright: ignore[reportPrivateUsage]  # Req 5.4: test dead PID recovery
+            dead_pid_lock,
+            stale_ttl_s=300.0,
+            now_fn=lambda: 1050.0,
+            sleep_fn=lambda _s: None,
+            pid_alive_fn=lambda pid: pid != 88888,
+        )
+        is True
+    )
+    assert json.loads(dead_pid_lock.read_text(encoding="utf-8")) == {
+        "created": 1050.0,
+        "pid": os.getpid(),
+    }
+
+    # 3. Live PID within TTL is NOT removed.
+    live_lock = tmp_path / "live.lock"
+    live_lock.write_text(json.dumps({"created": 1000.0, "pid": 77777}), encoding="utf-8")
+    clock = [1000.0]
+
+    def advance_clock(dt: float) -> None:
+        clock[0] += dt
+
+    assert (
+        hook._acquire_verify_lock(  # pyright: ignore[reportPrivateUsage]  # Req 5.4: test live PID lock preservation
+            live_lock,
+            timeout_s=0.5,
+            stale_ttl_s=300.0,
+            now_fn=lambda: clock[0],
+            sleep_fn=advance_clock,
+            pid_alive_fn=lambda _pid: True,
+        )
+        is False
+    )
+    assert json.loads(live_lock.read_text(encoding="utf-8")) == {"created": 1000.0, "pid": 77777}
+
+
+def test_fast_verify_lock_timeout_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    write_core(repo)
+    (repo / "harness.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = hook._verify_lock_path(repo, state_dir)  # pyright: ignore[reportPrivateUsage]  # Req 5.4: pre-create active lock
+    lock_path.write_text(json.dumps({"created": 1000.0, "pid": 55555}), encoding="utf-8")
+
+    def fail_run_gates(*_args: object, **_kwargs: object) -> tuple[bool, str]:
+        raise AssertionError("verify.run_gates must not run on lock timeout")
+
+    monkeypatch.setattr(verify, "run_gates", fail_run_gates)
+    clock = [1000.0]
+
+    def advance_clock(dt: float) -> None:
+        clock[0] += dt
+
+    ok, msg = hook.fast_verify(
+        repo,
+        state_dir=state_dir,
+        timeout_s=60.0,
+        stale_ttl_s=300.0,
+        now_fn=lambda: clock[0],
+        sleep_fn=advance_clock,
+        pid_alive_fn=lambda _pid: True,
+    )
+    assert ok is False
+    assert msg.startswith("HARNESS VERIFY LOCK TIMEOUT:")
+    assert clock[0] >= 1060.0
+    assert json.loads(lock_path.read_text(encoding="utf-8")) == {"created": 1000.0, "pid": 55555}
+
+
+def test_claude_pre_deny_ask_and_allow_contracts() -> None:
+    blocked_raw = json.dumps({"tool_name": "Read", "tool_input": {"file_path": ".env"}})
+    denied = hook.run("claude", "pre", blocked_raw)
+    assert denied.code == 2
+    assert denied.stdout == ""
+    assert "sensitive_file" in denied.stderr
+    assert ".env" in denied.stderr
+    assert hook._is_denied(denied) is True  # pyright: ignore[reportPrivateUsage]  # Req 2.2: verify exit-code-2 denial detection
+
+    allowed_raw = json.dumps({"tool_name": "Read", "tool_input": {"file_path": "README.md"}})
+    assert hook.run("claude", "pre", allowed_raw, ()) == hook.Response(0)
+
+    pr_raw = json.dumps(
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "gh pr create --title demo"},
+            "cwd": str(ROOT),
+        }
+    )
+    asked = hook.run("claude", "pre", pr_raw, (), confirm_guards_seq=guards.CONFIRM)
+    assert (asked.code, asked.stderr) == (0, "")
+    body = json.loads(asked.stdout)
+    assert body["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
+    assert body["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert "pr_confirmation" in body["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_claude_post_and_session_start_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
+    sessions: list[str] = []
+    monkeypatch.setattr(cli, "clear_integrity_snapshot", sessions.append)
+
+    post_resp = hook.run(
+        "claude",
+        "post",
+        json.dumps({"session_id": "s-claude", "tool_name": "Read", "tool_input": {}}),
+    )
+    assert post_resp == hook.Response(0)
+    assert sessions == ["s-claude"]
+
+    clean_ss = hook.run("claude", "session-start", "{}", notice_fn=no_notice)
+    assert clean_ss == hook.Response(0)
+
+    warn_ss = hook.run(
+        "claude",
+        "session-start",
+        "{}",
+        notice_fn=lambda: "Harness config warning",
+    )
+    assert warn_ss == hook.Response(0, stdout="Harness config warning")
+
+
+def test_claude_stop_contract_and_counter_reset(tmp_path: Path) -> None:
+    def fail_verify() -> tuple[bool, str]:
+        return False, "GATE FAILED: ruff"
+
+    def ok_verify() -> tuple[bool, str]:
+        return True, "ALL GATES PASSED"
+
+    first = hook.run(
+        "claude",
+        "stop",
+        json.dumps({"session_id": "cs1", "stop_hook_active": True}),
+        verify_fn=fail_verify,
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+    )
+    assert first.code == 0
+    assert json.loads(first.stdout)["decision"] == "block"
+    assert "1/2" in json.loads(first.stdout)["reason"]
+
+    second = hook.run(
+        "claude",
+        "stop",
+        json.dumps({"session_id": "cs1", "stop_hook_active": True}),
+        verify_fn=fail_verify,
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+    )
+    assert json.loads(second.stdout)["decision"] == "block"
+    assert "2/2" in json.loads(second.stdout)["reason"]
+
+    third = hook.run(
+        "claude",
+        "stop",
+        json.dumps({"session_id": "cs1", "stop_hook_active": True}),
+        verify_fn=fail_verify,
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+    )
+    assert third.code == 0
+    assert third.stdout == ""
+    assert "gave up after 2 automatic attempts" in third.stderr
+
+    # stop_hook_active=False with fully_idle=True resets counter for a fresh Claude turn.
+    fresh = hook.run(
+        "claude",
+        "stop",
+        json.dumps({"session_id": "cs1", "stop_hook_active": False}),
+        verify_fn=fail_verify,
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+    )
+    assert fresh.code == 0
+    assert json.loads(fresh.stdout)["decision"] == "block"
+    assert "1/2" in json.loads(fresh.stdout)["reason"]
+
+    done = hook.run(
+        "claude",
+        "stop",
+        json.dumps({"session_id": "cs1", "stop_hook_active": False}),
+        verify_fn=ok_verify,
+        state_dir=tmp_path,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+    )
+    assert done == hook.Response(0)
+
+
+def test_pre_base_exception_fails_closed_for_both_providers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom_guards() -> object:
+        raise KeyboardInterrupt("simulated fatal interrupt")
+
+    monkeypatch.setattr(hook, "_guards", boom_guards)
+
+    ag_resp = hook.run("antigravity", "pre", raw("antigravity", "view_file"))
+    ag_reason = denied_reason(ag_resp)
+    assert "KeyboardInterrupt" in ag_reason
+    assert "Traceback" not in ag_reason
+
+    cl_resp = hook.run(
+        "claude",
+        "pre",
+        json.dumps({"tool_name": "Read", "tool_input": {"file_path": "README.md"}}),
+    )
+    assert cl_resp.code == 2
+    assert cl_resp.stdout == ""
+    assert "KeyboardInterrupt" in cl_resp.stderr
+    assert "Traceback" not in cl_resp.stderr
+
+
+def test_claude_pre_subagent_routing_via_hook_run() -> None:
+    blocked_cases: tuple[tuple[str, dict[str, object]], ...] = (
+        ("Agent", {"subagent_type": "general-purpose"}),
+        ("Agent", {"subagent_type": "general-purpose", "model": ""}),
+        ("Agent", {"subagent_type": "general-purpose", "model": "opus"}),
+        ("Agent", {"subagent_type": "general-purpose", "model": "claude-3-opus"}),
+        ("Agent", {"subagent_type": "general-purpose", "model": "inherit"}),
+        ("Agent", {"subagent_type": "general-purpose", "model": "pro"}),
+        ("Task", {"subagent_type": "Explore", "model": "opus"}),
+        ("Task", {"subagent_type": "Explore", "model": "inherit"}),
+        ("Task", {"subagent_type": "Plan", "model": "claude-3-opus-20240229"}),
+        ("Task", {"subagent_type": "general-purpose", "model": "pro"}),
+    )
+    for tool_name, tool_input in blocked_cases:
+        resp = hook.run(
+            "claude",
+            "pre",
+            json.dumps({"tool_name": tool_name, "tool_input": tool_input}),
+        )
+        assert resp.code == 2, f"expected exit 2 for {tool_name} {tool_input}: {resp.stderr}"
+        assert resp.stdout == ""
+        assert resp.stderr != ""
+        assert "explicit light model" in resp.stderr or "subagent" in resp.stderr
+
+    allowed_cases: tuple[tuple[str, dict[str, object]], ...] = (
+        ("Agent", {"subagent_type": "general-purpose", "model": "sonnet"}),
+        ("Agent", {"subagent_type": "general-purpose", "model": "claude-3-5-sonnet-20241022"}),
+        ("Agent", {"subagent_type": "general-purpose", "model": "haiku"}),
+        ("Task", {"subagent_type": "Explore"}),
+        ("Task", {"subagent_type": "Explore", "model": "haiku"}),
+        ("Task", {"subagent_type": "Explore", "model": "claude-3-haiku-20240307"}),
+        ("Task", {"subagent_type": "Plan", "model": "sonnet"}),
+    )
+    for tool_name, tool_input in allowed_cases:
+        resp = hook.run(
+            "claude",
+            "pre",
+            json.dumps({"tool_name": tool_name, "tool_input": tool_input}),
+        )
+        assert resp.code == 0, f"expected exit 0 for {tool_name} {tool_input}: {resp.stderr}"
+        assert resp.stdout == ""
+
+
+def test_claude_cli_pre_rejects_invalid_json(tmp_path: Path) -> None:
+    cli_script = ROOT / "scripts" / "harness" / "cli.py"
+    proc = subprocess.run(
+        [sys.executable, str(cli_script), "hook", "pre", "--agent", "claude"],
+        cwd=ROOT,
+        input="{invalid-json",
+        text=True,
+        capture_output=True,
+        env=conftest.isolated_env(tmp_path / "home"),
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert proc.stderr.strip() != ""
+
+
+def test_claude_stop_skips_verify_on_clean_git_tree_and_blocks_when_dirty(tmp_path: Path) -> None:
+    repo = tmp_path / "clean_stop_repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=15)
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, timeout=15)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "init",
+        ],
+        cwd=repo,
+        check=True,
+        timeout=15,
+    )
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    verify_calls: list[int] = []
+
+    def fail_verify() -> tuple[bool, str]:
+        verify_calls.append(1)
+        return False, "GATE FAILED: synthetic"
+
+    stop_raw = json.dumps({"session_id": "s-clean", "stop_hook_active": False, "cwd": str(repo)})
+    clean_resp = hook.run(
+        "claude",
+        "stop",
+        stop_raw,
+        verify_fn=fail_verify,
+        state_dir=state_dir,
+        tamper_fn=lambda: None,
+    )
+    assert clean_resp == hook.Response(0)
+    assert clean_resp.stdout == ""
+    assert clean_resp.stderr == ""
+    assert verify_calls == []
+
+    (repo / "dirty.txt").write_text("uncommitted change\n", encoding="utf-8")
+    dirty_resp = hook.run(
+        "claude",
+        "stop",
+        stop_raw,
+        verify_fn=fail_verify,
+        state_dir=state_dir,
+        tamper_fn=lambda: None,
+    )
+    assert dirty_resp.code == 0
+    decision = json.loads(dirty_resp.stdout)
+    assert decision["decision"] == "block"
+    assert "GATE FAILED" in decision["reason"]
+    assert verify_calls == [1]
+
+
+def test_claude_stop_fully_idle_false_preserves_state(tmp_path: Path) -> None:
+    state_dir = tmp_path / "stop_state"
+    state_dir.mkdir()
+    counter = hook._counter_file(state_dir, "s-idle")  # pyright: ignore[reportPrivateUsage]  # Req 1.3: seed continuation counter
+    counter.write_text("1", encoding="utf-8")
+    mutated = hook._flag_file(state_dir, "mutated", "s-idle")  # pyright: ignore[reportPrivateUsage]  # Req 1.3: seed mutated session flag
+    mutated.write_text("1", encoding="utf-8")
+
+    verify_calls: list[int] = []
+    has_changes_calls: list[int] = []
+
+    def fail_verify() -> tuple[bool, str]:
+        verify_calls.append(1)
+        return False, "GATE FAILED"
+
+    def report_changes() -> bool:
+        has_changes_calls.append(1)
+        return True
+
+    resp = hook.run(
+        "claude",
+        "stop",
+        json.dumps(
+            {
+                "session_id": "s-idle",
+                "stop_hook_active": False,
+                "fullyIdle": False,
+            }
+        ),
+        verify_fn=fail_verify,
+        state_dir=state_dir,
+        tamper_fn=lambda: None,
+        has_changes_fn=report_changes,
+    )
+    assert resp == hook.Response(0)
+    assert resp.stdout == ""
+    assert verify_calls == []
+    assert has_changes_calls == []
+    assert mutated.is_file()
+    assert counter.read_text(encoding="utf-8") == "1"

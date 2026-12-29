@@ -1,0 +1,69 @@
+# .harness/config.toml - configuracao do projeto para o harness Antigravity.
+#
+# Edite este arquivo (ou use a skill `harness-setup`) para configurar packs e gates do projeto.
+# Os controles e gates obrigatorios de base vivem em .harness/core.toml (nunca enfraqueca o baseline).
+
+[project]
+name = "projeto-sem-nome"
+
+[packs]
+# Valores opt-in suportados: "python", "node", "web-ui", "web-bff", "research-guard", "data-engineering", "databricks", "data-contracts", "api-contracts", "bi-pbip", "terraform", "azure-cloud", "ai-engineering", "github", "release-craft", "chatbot-agents"
+enabled = []
+
+[secrets]
+extra_patterns = []
+exempt_paths = []
+safe_values = []
+# Valores seguros por fullmatch: prefixo literal (4-64 chars) + uma classe positiva [...] com
+# quantificador, ex.: "databricks_[a-z0-9_]+". Vale no gate, no diff e na escrita em arquivo, so
+# para as regras de atribuicao generica, nunca para argumento de ferramenta ou subagente.
+safe_value_patterns = []
+
+[untrusted]
+include = []
+exempt_paths = []
+
+[code_risks]
+include = []
+exempt_paths = []
+
+[comments]
+include = ["src/**", "tests/**"]
+exempt_paths = ["tests/fixtures/"]
+
+[determinism]
+# Exemplo: include = ["src/", "tests/"], exempt_paths = ["tests/fixtures/"]
+include = []
+exempt_paths = []
+
+# Topologia multi-repositorio opcional (descomente quando houver contratos cross-repo):
+# [ecosystem]
+# name = "catalog-service"
+# role = "producer" # "producer" | "consumer" | "peer"
+# peers = ["public-storefront"]
+# contracts = ["contracts/item.v1.schema.json", "contracts/item.v1.schema.sha256"]
+
+# Waivers temporarios opcionais para o gate `py-audit` (fail-closed; maximo 90 dias):
+# [[audit.exceptions]]
+# id = "CVE-2026-137940"           # obrigatorio: CVE-..., GHSA-... ou PYSEC-...
+# reason = "Sem correcao upstream no PyPI; monitorando release." # obrigatorio (>= 10 chars)
+# expires_at = "2026-08-29"        # obrigatorio: "YYYY-MM-DD" (inclusivo, maximo 90 dias)
+# package = "pillow"               # opcional (normalizado PEP 503)
+# only_when_unfixed = true         # opcional (padrao true; bloqueia ao surgir fix_versions)
+# adr = "docs/adr/0001-waiver.md"  # opcional (caminho relativo sob docs/adr/)
+
+# Metricas de saude e Code Gardening opcionais (opt-in para .harness/runtime/health_metrics.py):
+# [gardening]
+# prod_include = []                            # opcional: globs POSIX relativos (vazio = tudo exceto exclusoes)
+# prod_exclude = []                            # opcional: globs POSIX relativos somados as exclusoes padrao
+# window_days = 30                             # int 7..90 (padrao 30)
+# zero_audit_days = 7                          # int 1..30 (padrao 7)
+# top_hotspots = 15                            # int 1..50 (padrao 15)
+# gardening_branch_prefixes = ["gardening/"]   # lista nao vazia de prefixos seguros
+# max_files_per_commit = 4                     # int >= 1 (padrao 4, Zona 2)
+# max_lines_per_commit = 100                   # int >= 1 (padrao 100, Zona 2)
+#
+# [gardening.baseline]
+# max_waivers = 0                              # opcional: int >= 0 (shrink-only)
+# max_suppressions = 0                         # opcional: int >= 0 (shrink-only)
+# max_boundary_exceptions = 0                  # opcional: int >= 0 (shrink-only)
