@@ -1,0 +1,74 @@
+[build-system]
+requires = []
+build-backend = "kuara._build_backend"
+backend-path = ["src"]
+
+[project]
+name = "kuara"
+version = "0.1.0"
+description = "Kûara: open-source multi-provider engineering harness, standalone local kit, and plugin bundle."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/MatheusR0drigues/kuara"
+Repository = "https://github.com/MatheusR0drigues/kuara"
+Issues = "https://github.com/MatheusR0drigues/kuara/issues"
+
+[project.scripts]
+kuara = "kuara.cli:main"
+
+[dependency-groups]
+# Used only to test, lint and type-check the harness itself. Runtime hooks and gates are stdlib-only.
+dev = [
+    "pyright==1.1.414",
+    "pytest==9.1.1",
+    "ruff==0.16.10",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["raw", ".venv", "__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# cli.py must parse on old Pythons to print a clear "Python 3.11+ required" message.
+"scripts/harness/cli.py" = ["UP"]
+"plugin/scripts/*" = ["UP"]
+
+[tool.pyright]
+include = ["src", "scripts", "harness/packs", "tests", "tools"]
+exclude = ["**/__pycache__", ".venv", "raw"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+extraPaths = [
+    "src",
+    "scripts/harness",
+    "harness/packs/python/scripts",
+    "harness/packs/research-guard/scripts",
+    "tests/harness",
+    "tools",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [
+    "src",
+    "scripts/harness",
+    "harness/packs/python/scripts",
+    "harness/packs/research-guard/scripts",
+    "tests/harness",
+    "tools",
+]
+addopts = "-q"
+tmp_path_retention_policy = "failed"
+markers = [
+    "integration: E2E tests with nested verify.py or pytest invocations",
+]

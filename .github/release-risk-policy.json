@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "role": "standalone",
+  "auto_merge_enabled": true,
+  "allow_contract_sync_auto_merge": false,
+  "contract_sync_branch_prefixes": [],
+  "contract_sync_allowed_authors": [],
+  "critical_paths": [
+    ".github/workflows/**",
+    ".github/actions/**",
+    ".github/release-risk-policy.json",
+    "scripts/harness/**",
+    "harness/**",
+    "harness.toml",
+    "hooks/**",
+    ".agents/hooks.json",
+    ".agents/rules/*security*",
+    "plugin/plugin.json",
+    "plugin/rules/**",
+    "plugin/scripts/**",
+    "packages/**",
+    "contracts/**",
+    "LICENSE*",
+    "SECURITY.md",
+    "**/Dockerfile*",
+    "**/docker-compose*.yml",
+    "**/docker-compose*.yaml"
+  ],
+  "paid_sdk_packages": [
+    "google-adk",
+    "google-genai",
+    "@google/genai",
+    "openai",
+    "anthropic"
+  ],
+  "required_checks": [
+    "verify"
+  ],
+  "shadow_report_checks": [],
+  "post_merge_cd_workflows": [],
+  "no_auto_merge_branch_prefixes": []
+}

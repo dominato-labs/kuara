@@ -1,0 +1,142 @@
+# Kûara (`kuara`)
+
+Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.1.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
+
+O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e verificável para agentes: regras universais em PT-BR, `52 skills` sob demanda, `5 subagentes` nativos, hooks de ciclo de vida, `10` guardas de segurança em tempo real e gates determinísticos — extraído do núcleo limpo do `ai-harness v0.27.0` ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)).
+
+> [!NOTE]
+> Em runtime, todos os scripts do harness (`scripts/harness/`, `plugin/scripts/` e `harness/packs/`) dependem apenas da biblioteca padrão do Python (`>= 3.11`, `[project] dependencies = []`). Ferramentas como `pytest`, `ruff` e `pyright` são usadas apenas no desenvolvimento do próprio Kûara via `uv`.
+
+---
+
+## O que entrega a v0.1.0
+
+- **Núcleo multi-provedor unificado ([ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)):** suporta **Google Antigravity** e **Claude Code** a partir de uma única fonte canônica (`scripts/harness/dialect.py`, `--agent antigravity|claude|all|auto`), compartilhando um único `<alvo>/.harness/` e `AGENTS.md` (importado por `CLAUDE.md` via `@AGENTS.md`).
+- **Pacote e CLI `kuara` (`src/kuara/`):** empacotamento PEP 517/660 `stdlib-only` (`kuara._build_backend`, `requires = []`) expondo `kuara init`, `kuara verify`, `kuara doctor`, `kuara catalog` e `kuara recommend`.
+- **Integridade mecânica e catálogo completo ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0003](docs/adr/0003-context-profiles-packs-and-mcp-governance.md)):** `10` guardas `PreToolUse` *fail-closed*, baseline SHA-256 (`harness/baseline.json`), `52 skills`, `5 subagentes`, `16` packs opt-in, catálogo MCP curado (`harness/mcp-catalog.toml`) e servidor companheiro `packages/spec-board-mcp/`.
+
+---
+
+## Como a arquitetura funciona
+
+| Superfície | Origem no repo | Onde atua | O que entrega |
+| :--- | :--- | :--- | :--- |
+| **Kit Local (standalone)** | `scripts/harness/` + `harness/` + `plugin/` | Cada repositório alvo, via `kuara init` / `cli.py init` | Core Bundle e packs em `<alvo>/.agents/` e/ou `<alvo>/.claude/`, hooks, baseline `<alvo>/.harness/core.toml`, `<alvo>/.harness/runtime/` (`check_tamper.py` + `<alvo>/.harness/baseline.json`, `verify.py`) e config `<alvo>/.harness/config.toml`. |
+| **Plugin Distribuível** | `plugin/` | Catálogo de plugin (`kuara`) | Catálogo completo: regras universais, `52 skills`, `5 subagentes` e scripts auxiliares (`check_secrets.py`, `validate_spec.py`, `pr_via_rest_api.py`). **Não** injeta `hooks.json` nem altera `mcp_config.json`. |
+
+### Core Bundle (projetado em todo repositório)
+
+| Tipo | Itens |
+| :--- | :--- |
+| Regras (`4`) | `security.md`, `ai-security.md`, `behavior.md`, `testing.md` |
+| Subagentes (`5`) | `researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor` |
+| Skills (`6`) | `spec-fast-track`, `spec-driven`, `review`, `fix-bug`, `write-tests`, `git-worktree-flow` |
+
+---
+
+## Estrutura do repositório
+
+| Caminho | Finalidade |
+| :--- | :--- |
+| `src/kuara/` | CLI `kuara` e backend PEP 517/660 `stdlib-only` (`_build_backend.py`, `cli.py`). |
+| `plugin/` | Catálogo distribuível: `plugin/plugin.json`, `plugin/rules/`, `plugin/skills/` (52), `plugin/agents/` (5) e `plugin/scripts/`. |
+| `scripts/harness/` | Runtime `stdlib-only`: CLI, dispatcher de hooks (`hook.py`), guardas (`guards.py`), scanners, `catalog.py`, `verify.py`, `doctor.py`, `check_tamper.py` e `init.py`. |
+| `harness/core.toml` | Baseline obrigatório com `required_gates` e `required_guards`, mesclado antes do `harness.toml` de cada projeto. |
+| `harness/catalog.toml` | Manifesto declarativo de perfis (`1..3`), packs e skills (`core`, `profile`, `constellation`, `standalone`, `meta`). |
+| `harness/mcp-catalog.toml` | Catálogo declarativo *First-Party First* de servidores MCP curados para recomendação opt-in e auditoria passiva. |
+| `harness/baseline.json` | Hashes SHA-256 (LF) dos arquivos protegidos do kit para detecção de adulteração ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md)). |
+| `harness/templates/` | Sementes `project-owned` usadas pelo `init.py` (`AGENTS.md`, `harness.toml`, `hooks.antigravity.json`, `product.md`, `tech.md`, `structure.md`, `anti-patterns.md`, `links.txt`). |
+| `harness/packs/` | `16` packs opt-in por stack. |
+| `harness.toml` | Configuração deste repositório: gates do grupo `harness` e escopo dos scanners locais. |
+| `.agents/hooks.json` | Hooks ativos protegendo o próprio Kûara (`CWD = .agents/`, comandos sem aspas duplas). |
+| `packages/spec-board-mcp/` | Servidor MCP `stdio` local somente leitura para o contrato `spec-state.v1`. |
+| `docs/` | ADRs (`docs/adr/`), [catálogo de perfis/packs/skills](docs/CATALOG.md), [guia de setup](docs/agent-setup.md), [princípios](docs/harness-principles.md) e [modelo de ameaças](docs/llm-threat-model.md). |
+| `tests/` | Suíte determinística (`tests/harness/`) e fixtures (`tests/fixtures/`), sem rede real, relógio real ou `sleep`. |
+| `tools/` | Instalador multi-provedor [install.py](tools/install.py) e utilitários de diagnóstico. |
+
+---
+
+## Guia rápido de uso
+
+### 1. Instalar o kit em um repositório (`kuara init` / `cli.py init`)
+
+Consulte o roteiro de 1 prompt em [INSTALL_WITH_AGENT.md](INSTALL_WITH_AGENT.md) e o catálogo completo em [docs/CATALOG.md](docs/CATALOG.md):
+
+```powershell
+# Inspecionar sinais do projeto e obter recomendação determinística
+kuara recommend --target <caminho-do-projeto> --json
+
+# Simular sem gravar arquivos (multi-provedor: antigravity, claude, all ou auto)
+kuara init --target <caminho-do-projeto> --agent all --profile 2 --packs python --dry-run
+
+# Instalar ou atualizar com --force
+kuara init --target <caminho-do-projeto> --agent antigravity --profile 2 --packs python,web-bff --skills verify-app
+```
+
+No destino (`<alvo>`), a infraestrutura fica consolidada em `<alvo>/.harness/` (`<alvo>/.harness/config.toml`, `<alvo>/.harness/core.toml`, `<alvo>/.harness/baseline.json`, `<alvo>/.harness/runtime/`). Após a instalação, execute `python .harness/runtime/doctor.py` e `python .harness/runtime/verify.py` (ou `kuara doctor` / `kuara verify`).
+
+### 2. Desenvolver e verificar dentro deste repositório
+
+Pré-requisito: `uv` + Python `>= 3.11`.
+
+```powershell
+uv sync
+uv run python scripts/harness/verify.py
+```
+
+| Objetivo | Comando |
+| :--- | :--- |
+| Gate rápido (entre tarefas) | `uv run python scripts/harness/verify.py --fast` |
+| Gate completo (conclusão) | `uv run python scripts/harness/verify.py` |
+| Diagnóstico do ambiente | `uv run python scripts/harness/doctor.py` |
+| Integridade SHA-256 dos controles | `uv run python scripts/harness/check_tamper.py` |
+| Suíte de testes | `uv run pytest` |
+| Lint, formatação e tipagem estrita | `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright` |
+
+---
+
+## Controles, guardas e packs
+
+### Guardas em tempo real (`scripts/harness/guards.py`)
+
+Obrigatórias via `required_guards` em `harness/core.toml`:
+
+1. `secret_in_write` — bloqueia segredos e credenciais em escritas, edições, prompts e argumentos MCP.
+2. `sensitive_file` — bloqueia leitura/busca em `.env*`, chaves privadas e credenciais locais.
+3. `privileged_config` — protege `.agents/hooks.json`, `harness/core.toml`, `harness/baseline.json`, configs MCP e `~/.gemini/config/`.
+4. `dangerous_shell` — bloqueia comandos destrutivos e mutações em caminhos protegidos.
+5. `data_egress` — bloqueia envio de arquivos/dados para fora via clientes de rede e sockets.
+6. `exfil_url` — bloqueia URLs remotas com payloads codificados em Markdown/HTML ou shell.
+7. `subagent_routing` — exige modelos leves em tarefas delegadas de pesquisa/execução fechada.
+8. `git_workflow` — bloqueia edições/commits diretos em `main`/`master`.
+9. `harness_integrity` — impede quebra sintática, shadowing e escrita direta em `scripts/harness/cli.py`.
+10. `pr_confirmation` — exige aprovação humana explícita para abertura de Pull Request.
+
+### Packs opt-in (`harness/packs/`)
+
+| Pack | Regras | Skills | Gates / hooks |
+| :--- | :--- | :--- | :--- |
+| `python` | `python.md` | — | `py-format`, `py-lint`, `py-types`, `py-tests`, `py-audit`, `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
+| `node` | `node.md` | — | `node-lint`, `node-types`, `node-tests`, `node-audit`. |
+| `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | WCAG 2.2 AA e Core Web Vitals. |
+| `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | Fronteira BFF, OAuth/OIDC com `__Host-` e CSRF. |
+| `research-guard` | `research-policy.md` | — | Hook `PreToolUse` (`research_guard.py`). |
+| `data-engineering` | `data-engineering.md` | `medallion-lakeflow`, `spark-delta-optimization` | `spark-antipatterns`. |
+| `databricks` | `databricks.md` | `dataops-ci-cd`, `medallion-lakeflow`, `spark-delta-optimization` | `dabs-sanity`. |
+| `data-contracts` | `data-contracts.md` | `data-contracts-odcs`, `schema-drift-gatekeeper` | `data-contracts-sanity`. |
+| `api-contracts` | `api-contracts.md` | `json-schema-cross-repo`, `openapi-contract-first`, `cross-repo-handoff` | `contract-hashes`. |
+| `bi-pbip` | `bi-pbip.md` | `powerbi-pbip-tmdl`, `dataviz-accessibility-darkmode` | `pbip-sanity`. |
+| `terraform` | `terraform.md` | `terraform-iac` | `terraform-sanity` e hook `PreToolUse` (`terraform_guard.py`). |
+| `azure-cloud` | `azure-cloud.md` | `entra-fabric-oidc`, `azure-terraform-waf` | Azure WAF/CAF, AVM, Entra ID e Microsoft Fabric OIDC. |
+| `ai-engineering` | `ai-engineering.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design` | Engenharia de integrações LLM, RAG com ACL e governança MCP. |
+| `github` | `github-ci.md` | `pipeline-ci-cd` | `github-workflows-lint` (OIDC, SHA pinning, FinOps e `AGENT-CI-*`). |
+| `release-craft` | `release-craft.md` | `conventional-commits-pr`, `changelog-patch-notes` | `changelog-sanity`, `version-bump`. |
+| `chatbot-agents` | `chatbot-agents.md` | `chatbot-agent-loop`, `chatbot-context-memory`, `chatbot-protocols-hitl`, `chatbot-evals-llmops`, `mcp-governance`, `secure-rag-design` | Orquestração, memória, protocolos e avaliação de chatbots. |
+
+---
+
+## Repositório e Licença
+
+- Repositório: `https://github.com/MatheusR0drigues/kuara`
+- Licença: [MIT](LICENSE)
+- Contribuição e segurança: [CONTRIBUTING.md](CONTRIBUTING.md) e [SECURITY.md](SECURITY.md)
