@@ -195,3 +195,33 @@ def test_adr_0004_documents_wave_p0_controls() -> None:
         "check_tamper.py --update",
     ):
         assert term in text, f"ADR-0004 misses {term}"
+
+
+def test_adr_0005_documents_wave_p1a_controls() -> None:
+    adr_0005 = (
+        REPO_ROOT / "docs" / "adr" / "0005-wave-p1a-marketplace-thin-repo-and-single-source.md"
+    )
+    assert adr_0005.is_file(), f"missing {adr_0005.relative_to(REPO_ROOT)}"
+    text = adr_0005.read_text(encoding="utf-8")
+    for term in (
+        "# ADR-0005",
+        "- Date: 2026-12-29",
+        "- Status: Accepted",
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+        "Thin-Repo",
+        "--vendored",
+        "kuara hook",
+        ".harness/project/",
+        "src/kuara/_build_backend.py",
+        "src/kuara/cli.py",
+        "scripts/harness/cli.py",
+        "harness/baseline.json",
+        "check_tamper.py --update",
+    ):
+        assert term in text, f"ADR-0005 misses {term}"
