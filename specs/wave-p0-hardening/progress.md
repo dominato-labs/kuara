@@ -1,0 +1,37 @@
+# Progresso: wave-p0-hardening
+
+- **Feature:** `wave-p0-hardening` em `specs/wave-p0-hardening/`
+- **Fase atual:** Implement
+- **Última atualização:** 2026-12-29
+
+Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
+
+## Core State (Estado Ativo)
+
+- **Correlation ID:** n/a
+- **Sync Mode:** none
+- **Wave:** P0
+- **Handoff Origem:** n/a
+- **Spec Par:** n/a
+- **Concluído:** Gates 1 (Specify), 2 (Design) e 3 (Tasks) aprovados pelo usuário (`SPEC VALID`)
+- **Em andamento:** Tarefa `1.1` / `1.2` (Fatia 1 — `LIC-01`..`LIC-03`)
+- **Bloqueios e anti-loop:** nenhum (pausa humana consolidada nos nós `8.1` e `8.2` com `- _Executor: humano_`)
+- **Próximo passo:** Commitar spec aprovada e executar Fatia 1 (`1.1` -> `1.2`) via `implementer`
+
+## Gates
+
+- [x] Gate 1 (Specify): sensor=`PASS` (`SPEC VALID`) | human=`APPROVED` (2026-12-29) — validador imprime `SPEC VALID` + aprovação explícita do usuário
+- [x] Gate 2 (Design): sensor=`PASS` (`SPEC VALID`) | human=`APPROVED` (2026-12-29) — validador imprime `SPEC VALID` com `## Segurança` presente + aprovação explícita do usuário
+- [x] Gate 3 (Tasks): sensor=`PASS` (`SPEC VALID`) | human=`APPROVED` (2026-12-29) — validador imprime `SPEC VALID` (dependências só para trás, sem ciclos) + aprovação explícita do usuário
+- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify` completo verde + `git diff --stat` relido + `VEREDITO: PASS` do revisor independente
+
+## Recall (Decisões Recentes)
+
+- 2026-12-29 - Branch `feat/wave-p0-hardening` criada na worktree `wave_p0_hardening` - Segue `AGENTS.md` e preserva `main` intacta.
+- 2026-12-29 - Gate 1 (`requirements.md`) aprovado pelo usuário com `SPEC VALID` - 7 requisitos / 34 critérios EARS fechados.
+- 2026-12-29 - Gate 2 (`design.md`) aprovado pelo usuário com `SPEC VALID` e `verify.py --fast` verde.
+- 2026-12-29 - `tasks.md` estruturado em 9 fatias verticais (18 tarefas, TDD estrito e pausa humana consolidada em `8.1` e `8.2` para `cli.py`, `harness/core.toml` e `harness/baseline.json`) e validado com `SPEC VALID`.
+
+## Archival (Referências Frias)
+
+- Decisões arquiteturais consolidadas e alternativas descartadas vivem em `design.md` e `docs/adr/`. Mova entregas antigas para resumo condensado se este arquivo ultrapassar 80 linhas.
