@@ -78,8 +78,8 @@ Regras do plano:
 
 ## Fatia 4: `resolve_repo_root`, `kuara hook` e `kuara verify`/`doctor` em Thin-Repo (`P1.2` — Etapa A)
 
-- [ ] 4. Implementar separação `repo_root` vs. `harness_root` e evoluir `src/kuara/cli.py` antes da blindagem (Etapa A)
-  - [ ] 4.1 Escrever testes para `resolve_repo_root`, `hook.py` *fail-closed* e `kuara hook`/`verify`/`doctor` em Thin-Repo (devem falhar)
+- [x] 4. Implementar separação `repo_root` vs. `harness_root` e evoluir `src/kuara/cli.py` antes da blindagem (Etapa A)
+  - [x] 4.1 Escrever testes para `resolve_repo_root`, `hook.py` *fail-closed* e `kuara hook`/`verify`/`doctor` em Thin-Repo (devem falhar)
     - Adicionar em `tests/harness/test_config.py` o teste `test_resolve_repo_root_precedence_and_agents_cwd` cobrindo precedência `--repo-root` > `$CLAUDE_PROJECT_DIR` > `.agents/` parent > `cwd`, rejeição de inexistente/arquivo/symlink e reconhecimento de `.harness/project/` e `.harness/baseline.json` em `detect_layout`.
     - Adicionar em `tests/harness/test_hook.py` o teste `test_pre_hook_invalid_repo_root_or_env_fails_closed` (caminho inexistente, arquivo regular e symlink em `--repo-root` e `CLAUDE_PROJECT_DIR` nos 2 dialetos) e verificar preservação de `--git-common-dir` no `stop`.
     - Adicionar em `tests/harness/test_packaging_cli.py` os testes `test_kuara_hook_subcommand_dual_dialect_fail_closed` e `test_kuara_verify_and_doctor_thin_repo_use_harness_root`.
@@ -88,7 +88,7 @@ Regras do plano:
     - _Arquivos:_ `tests/harness/test_config.py`, `tests/harness/test_hook.py`, `tests/harness/test_packaging_cli.py`
     - _Verificação:_ `uv run pytest tests/harness/test_config.py tests/harness/test_hook.py tests/harness/test_packaging_cli.py -k "resolve_repo_root or invalid_repo_root or kuara_hook_subcommand or kuara_verify_and_doctor_thin_repo" -q` (deve falhar antes da implementação)
     - Demo: `uv run pytest tests/harness/test_config.py tests/harness/test_hook.py tests/harness/test_packaging_cli.py -k "resolve_repo_root or invalid_repo_root or kuara_hook_subcommand or kuara_verify_and_doctor_thin_repo" -q`
-  - [ ] 4.2 Implementar `resolve_repo_root`, `harness_root` em `hook.py`/`verify.py`/`doctor.py` e `kuara hook` em `src/kuara/cli.py`
+  - [x] 4.2 Implementar `resolve_repo_root`, `harness_root` em `hook.py`/`verify.py`/`doctor.py` e `kuara hook` em `src/kuara/cli.py`
     - Implementar `_validate_explicit_repo_root` e `resolve_repo_root` em `scripts/harness/config.py` e atualizar `detect_layout` para `.harness/project/` e `.harness/baseline.json`.
     - Atualizar `scripts/harness/hook.py` (`parse_args`, `run`, `main`, `fast_verify`, `default_config_notice`) para suportar `--repo-root`, distinguir `repo_root` de `harness_root`, responder em dialeto *fail-closed* quando `repo_root`/`CLAUDE_PROJECT_DIR` for inválido em `PreToolUse` e preservar `resolve_stop_root` (`--git-common-dir`).
     - Atualizar `scripts/harness/verify.py` e `scripts/harness/doctor.py` para aceitar `harness_root: Path | None = None` retrocompatível.

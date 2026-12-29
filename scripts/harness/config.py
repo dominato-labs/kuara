@@ -7,8 +7,10 @@ harness.toml (project-owned) holds project settings, opt-in packs and custom gat
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -280,6 +282,41 @@ def _is_dotdir_runtime_dir(path: Path) -> bool:
         return False
 
 
+def _validate_explicit_repo_root(raw: str | Path, *, source_label: str) -> Path:
+    if isinstance(raw, str) and not raw.strip():
+        raise ValueError(f"{source_label} must not be empty")
+    candidate = Path(raw)
+    if candidate.is_symlink() or os.path.islink(candidate):
+        raise ValueError(f"{source_label} must not be a symlink: `{raw}`")
+    if not candidate.exists():
+        raise ValueError(f"{source_label} does not exist: `{raw}`")
+    if not candidate.is_dir():
+        raise ValueError(f"{source_label} is not a directory: `{raw}`")
+    return candidate.resolve()
+
+
+def resolve_repo_root(
+    explicit: Path | None = None,
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve target repository root (`--repo-root` > CLAUDE_PROJECT_DIR > .agents > cwd)."""
+    if explicit is not None:
+        return _validate_explicit_repo_root(explicit, source_label="--repo-root")
+    effective_env = os.environ if env is None else env
+    env_dir = effective_env.get("CLAUDE_PROJECT_DIR", "").strip()
+    if env_dir:
+        return _validate_explicit_repo_root(env_dir, source_label="CLAUDE_PROJECT_DIR")
+    effective_cwd = (Path.cwd() if cwd is None else cwd).resolve()
+    if (
+        effective_cwd.name == ".agents"
+        and (effective_cwd.parent / ".agents").resolve() == effective_cwd
+    ):
+        return effective_cwd.parent
+    return effective_cwd
+
+
 def detect_layout(root: Path = REPO_ROOT, *, script_dir: Path | None = None) -> Layout:
     """Detect whether `root` uses the canonical source layout or the `.harness/` consumer layout."""
     effective_script_dir = (
@@ -294,6 +331,8 @@ def detect_layout(root: Path = REPO_ROOT, *, script_dir: Path | None = None) -> 
         (dotdir / "core.toml").is_file()
         or (dotdir / "config.toml").is_file()
         or (dotdir / "runtime").is_dir()
+        or (dotdir / "project").is_dir()
+        or (dotdir / "baseline.json").is_file()
     ):
         return DOTDIR_LAYOUT
     return SOURCE_LAYOUT
@@ -1663,8 +1702,17 @@ def load_subagent_routing(
 ) -> SubagentRoutingConfig:
     """Load validated `[subagent_routing]` from `config_path` or the repository root."""
     if config_path is not None:
+        is_thin_dotdir = (
+            config_path.parent.name == ".harness"
+            and config_path.name == "config.toml"
+            and not (config_path.parent / "core.toml").is_file()
+            and (REPO_ROOT / CORE_RELATIVE).is_file()
+        )
         try:
-            return load(config_path).subagent_routing
+            return load(
+                config_path,
+                harness_root=REPO_ROOT if is_thin_dotdir else None,
+            ).subagent_routing
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
             raise ConfigError(f"{config_path.as_posix()}: failed to read config: {exc}") from exc
     target = resolve_config_path(root)

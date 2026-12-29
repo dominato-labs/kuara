@@ -637,3 +637,227 @@ def test_build_backend_rejects_traversal_and_drive_in_license_files(
         _build_backend.build_wheel(str(dist_dir))
     with pytest.raises(ValueError):
         _build_backend.build_sdist(str(dist_dir))
+
+
+def test_kuara_hook_subcommand_dual_dialect_fail_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import io
+    import os
+
+    from kuara import cli
+
+    assert "hook" in cli.USAGE
+
+    consumer = tmp_path / "thin_consumer"
+    (consumer / ".harness").mkdir(parents=True)
+    (consumer / ".harness" / "config.toml").write_text(
+        '[project]\nname = "thin-consumer"\nproviders = ["antigravity", "claude"]\n',
+        encoding="utf-8",
+    )
+    (consumer / "README.md").write_text("# Demo\n", encoding="utf-8")
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(mode=0o700)
+
+    source_root = cli.resolve_source_root()
+    scripts_dir = str((source_root / "scripts" / "harness").resolve())
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import hook
+
+    monkeypatch.setattr(hook, "STATE_DIR", state_dir)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+
+    class _StdinBytes:
+        def __init__(self, text: str) -> None:
+            self.buffer = io.BytesIO(text.encode("utf-8"))
+
+    safe_ag = json.dumps(
+        {"toolCall": {"name": "view_file", "args": {"AbsolutePath": str(consumer / "README.md")}}}
+    )
+    safe_cl = json.dumps(
+        {"tool_name": "Read", "tool_input": {"file_path": str(consumer / "README.md")}}
+    )
+    env_ag = json.dumps(
+        {
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {
+                    "TargetFile": str(consumer / ".env"),
+                    "CodeContent": "TOKEN=1\n",
+                    "Overwrite": True,
+                },
+            }
+        }
+    )
+    env_cl = json.dumps(
+        {
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(consumer / ".env"), "content": "TOKEN=1\n"},
+        }
+    )
+
+    # 1. Safe events are allowed silently in both dialects.
+    monkeypatch.setattr(sys, "stdin", _StdinBytes(safe_ag))
+    assert cli.main(["hook", "pre", "--agent", "antigravity", "--repo-root", str(consumer)]) == 0
+    ag_safe_io = capsys.readouterr()
+    assert (ag_safe_io.out, ag_safe_io.err) == ("", "")
+
+    monkeypatch.setattr(sys, "stdin", _StdinBytes(safe_cl))
+    assert cli.main(["hook", "pre", "--agent", "claude", "--repo-root", str(consumer)]) == 0
+    cl_safe_io = capsys.readouterr()
+    assert (cl_safe_io.out, cl_safe_io.err) == ("", "")
+
+    # 2. Writing .env is denied fail-closed in both dialects.
+    monkeypatch.setattr(sys, "stdin", _StdinBytes(env_ag))
+    assert cli.main(["hook", "pre", "--agent", "antigravity", "--repo-root", str(consumer)]) == 0
+    ag_deny_io = capsys.readouterr()
+    assert ag_deny_io.err == ""
+    ag_deny_body = json.loads(ag_deny_io.out)
+    assert ag_deny_body["decision"] == "deny"
+    assert ".env" in ag_deny_body["reason"]
+
+    monkeypatch.setattr(sys, "stdin", _StdinBytes(env_cl))
+    assert cli.main(["hook", "pre", "--agent", "claude", "--repo-root", str(consumer)]) == 2
+    cl_deny_io = capsys.readouterr()
+    assert cl_deny_io.out == ""
+    assert ".env" in cl_deny_io.err
+
+    # 3. Invalid --repo-root (missing / symlink) fails closed in both dialects.
+    missing = tmp_path / "missing_consumer"
+    sym_target = tmp_path / "sym_target"
+    sym_target.mkdir()
+    sym_dir = tmp_path / "sym_consumer"
+    try:
+        sym_dir.symlink_to(sym_target, target_is_directory=True)
+    except OSError:
+        sym_dir.mkdir()
+        orig_is_symlink = Path.is_symlink
+        orig_islink = os.path.islink
+
+        def _fake_is_symlink(self: Path) -> bool:
+            return self == sym_dir or orig_is_symlink(self)
+
+        def _fake_islink(path: str | os.PathLike[str]) -> bool:
+            return Path(path) == sym_dir or orig_islink(path)
+
+        monkeypatch.setattr(Path, "is_symlink", _fake_is_symlink)
+        monkeypatch.setattr(os.path, "islink", _fake_islink)
+
+    for bad_root in (missing, sym_dir):
+        monkeypatch.setattr(sys, "stdin", _StdinBytes(safe_ag))
+        assert (
+            cli.main(["hook", "pre", "--agent", "antigravity", "--repo-root", str(bad_root)]) == 0
+        )
+        bad_ag_io = capsys.readouterr()
+        assert bad_ag_io.err == ""
+        assert json.loads(bad_ag_io.out)["decision"] == "deny"
+
+        monkeypatch.setattr(sys, "stdin", _StdinBytes(safe_cl))
+        assert cli.main(["hook", "pre", "--agent", "claude", "--repo-root", str(bad_root)]) == 2
+        bad_cl_io = capsys.readouterr()
+        assert bad_cl_io.out == ""
+        assert bad_cl_io.err.strip() != ""
+
+    # 4. Unexpected exception in hook.main during `pre` still fails closed in both dialects.
+    def _boom(*_args: object, **_kwargs: object) -> int:
+        raise RuntimeError("unexpected hook boom")
+
+    monkeypatch.setattr(hook, "main", _boom)
+    assert cli.main(["hook", "pre", "--agent", "antigravity"]) == 0
+    boom_ag = capsys.readouterr()
+    assert boom_ag.err == ""
+    assert json.loads(boom_ag.out)["decision"] == "deny"
+
+    assert cli.main(["hook", "pre", "--agent", "claude"]) == 2
+    boom_cl = capsys.readouterr()
+    assert boom_cl.out == ""
+    assert "unexpected hook boom" in boom_cl.err
+
+
+def test_kuara_verify_and_doctor_thin_repo_use_harness_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from kuara import cli
+
+    source_root = cli.resolve_source_root()
+    scripts_dir = str((source_root / "scripts" / "harness").resolve())
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import doctor
+    import verify
+
+    consumer = tmp_path / "thin_repo"
+    (consumer / ".harness").mkdir(parents=True)
+    (consumer / ".harness" / "config.toml").write_text(
+        '[project]\nname = "thin-demo"\nprofile = 2\nproviders = ["antigravity"]\n',
+        encoding="utf-8",
+    )
+    (consumer / ".agents").mkdir(parents=True)
+    (consumer / ".agents" / "hooks.json").write_text("{}", encoding="utf-8")
+    for rule in ("security.md", "ai-security.md", "behavior.md", "testing.md"):
+        p = consumer / ".agents" / "rules" / rule
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"# {rule}\n", encoding="utf-8")
+    for agent_name in ("researcher", "planner", "implementer", "code-reviewer", "security-auditor"):
+        p = consumer / ".agents" / "agents" / f"{agent_name}.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"---\nname: {agent_name}\n---\n# {agent_name}\n", encoding="utf-8")
+    for skill_name in (
+        "spec-fast-track",
+        "spec-driven",
+        "review",
+        "fix-bug",
+        "write-tests",
+        "git-worktree-flow",
+        "repo-map",
+        "pr-impact-analysis",
+    ):
+        p = consumer / ".agents" / "skills" / skill_name / "SKILL.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"# {skill_name}\n", encoding="utf-8")
+
+    # Confirm Thin-Repo has neither .harness/runtime/*.py nor .harness/core.toml.
+    assert not (consumer / ".harness" / "runtime").exists()
+    assert not (consumer / ".harness" / "core.toml").exists()
+
+    seen_verify: dict[str, object] = {}
+
+    def fake_run_gates(
+        gates: object,
+        _runner: object,
+        **_kwargs: object,
+    ) -> tuple[bool, str]:
+        seen_verify["gate_names"] = [g.name for g in cast(list[config.Gate], gates)]
+        seen_verify["harness_root"] = _kwargs.get("harness_root")
+        seen_verify["root"] = _kwargs.get("root")
+        return True, f"{verify.SUCCESS_BANNER} (ok)"
+
+    monkeypatch.setattr(verify, "run_gates", fake_run_gates)
+
+    assert cli.main(["verify", "--group", "core"], cwd=consumer) == 0
+    verify_out = capsys.readouterr().out
+    assert verify.SUCCESS_BANNER in verify_out
+    assert seen_verify["harness_root"] == source_root
+    assert seen_verify["root"] == consumer
+    assert "secrets" in cast(list[str], seen_verify["gate_names"])
+
+    orig_doctor_main = doctor.main
+    seen_doctor: dict[str, object] = {}
+
+    def spy_doctor_main(*args: object, **kwargs: object) -> int:
+        seen_doctor["harness_root"] = kwargs.get("harness_root")
+        return orig_doctor_main(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(doctor, "main", spy_doctor_main)
+
+    assert cli.main(["doctor"], cwd=consumer) == 0
+    doctor_out = capsys.readouterr().out
+    assert "DOCTOR PASSED" in doctor_out
+    assert ".harness/core.toml + .harness/config.toml loaded" in doctor_out
+    assert seen_doctor["harness_root"] == source_root

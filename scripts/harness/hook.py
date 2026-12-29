@@ -433,6 +433,7 @@ def fast_verify(
     root: Path | None = None,
     *,
     state_dir: Path = STATE_DIR,
+    harness_root: Path | None = None,
     max_workers: int | None = None,
     timeout_s: float = LOCK_WAIT_TIMEOUT,
     stale_ttl_s: float = LOCK_STALE_TTL,
@@ -441,10 +442,11 @@ def fast_verify(
     pid_alive_fn: Callable[[int], bool] = _pid_is_alive,
 ) -> tuple[bool, str]:
     target = REPO_ROOT if root is None else root
-    same_root = target.resolve() == REPO_ROOT.resolve()
+    effective_harness = REPO_ROOT if harness_root is None else harness_root
+    same_root = target.resolve() == effective_harness.resolve()
     config_path = None if same_root else config.resolve_config_path(target)
     try:
-        cfg = config.load(config_path, harness_root=None if same_root else REPO_ROOT)
+        cfg = config.load(config_path, harness_root=None if same_root else effective_harness)
     except ConfigError as exc:
         return False, f"HARNESS CONFIG INVALID: {exc}"
     import verify
@@ -465,7 +467,7 @@ def fast_verify(
             "HARNESS VERIFY LOCK TIMEOUT: another verify --fast is still running for this worktree",
         )
     try:
-        if same_root:
+        if same_root and target.resolve() == verify.REPO_ROOT.resolve():
             return verify.run_gates(
                 selected, verify.subprocess_runner, max_workers=effective_workers
             )
@@ -484,7 +486,7 @@ def fast_verify(
             selected,
             _worktree_runner,
             root=target,
-            harness_root=REPO_ROOT,
+            harness_root=effective_harness,
             config_path=config_path,
             max_workers=effective_workers,
         )
@@ -988,7 +990,12 @@ def _config_root_for(target: Path) -> Path:
     return target.parent
 
 
-def default_config_notice(config_path: Path | None = None, root: Path | None = None) -> str | None:
+def default_config_notice(
+    config_path: Path | None = None,
+    root: Path | None = None,
+    *,
+    harness_root: Path | None = None,
+) -> str | None:
     if root is not None:
         resolved_root = root
         target = config.resolve_config_path(resolved_root, config_path)
@@ -1014,7 +1021,7 @@ def default_config_notice(config_path: Path | None = None, root: Path | None = N
         notices = [msg for msg in (missing, tamper_msg, stale_msg) if msg]
         return "\n\n".join(notices)
     try:
-        cfg = config.load(target)
+        cfg = config.load(target, harness_root=harness_root)
     except ConfigError as exc:
         invalid = f"Harness config invalid (`{cfg_label}`): {exc}"
         notices = [msg for msg in (invalid, tamper_msg, stale_msg) if msg]
@@ -1022,6 +1029,9 @@ def default_config_notice(config_path: Path | None = None, root: Path | None = N
     controls_msg = _controls_notice(cfg)
     notices = [msg for msg in (controls_msg, tamper_msg, stale_msg) if msg]
     return "\n\n".join(notices) or None
+
+
+_DEFAULT_CONFIG_NOTICE = default_config_notice
 
 
 def handle_session_start(event: Event, notice_fn: NoticeFn = default_config_notice) -> Response:
@@ -1049,7 +1059,28 @@ def run(
     tamper_fn: NoticeFn = default_tamper_notice,
     has_changes_fn: HasChangesFn = default_has_changes,
     config_path: Path | None = None,
+    repo_root: Path | str | None = None,
+    harness_root: Path | None = None,
+    cwd: Path | None = None,
 ) -> Response:
+    env_project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
+    if repo_root is not None or env_project_dir or harness_root is not None or cwd is not None:
+        try:
+            if isinstance(repo_root, str):
+                if not repo_root.strip():
+                    raise ValueError("--repo-root must not be empty")
+                explicit_root: Path | None = Path(repo_root)
+            else:
+                explicit_root = repo_root
+            effective_repo_root = config.resolve_repo_root(explicit_root, cwd=cwd)
+        except ValueError as exc:
+            if event_name == "pre":
+                return block(f"BLOCKED by harness: invalid repo_root ({exc}).", agent=agent)
+            return Response(1, stderr=f"ERROR: invalid repo_root ({exc}).")
+    else:
+        effective_repo_root = REPO_ROOT
+    effective_harness_root = REPO_ROOT if harness_root is None else harness_root
+
     try:
         event = payload.parse(agent, event_name, raw)
     except RecursionError:
@@ -1102,7 +1133,7 @@ def run(
             )
             effective_config_path = config_path
             if effective_config_path is None:
-                candidate = config.resolve_config_path(REPO_ROOT)
+                candidate = config.resolve_config_path(effective_repo_root)
                 if candidate.is_file():
                     effective_config_path = candidate
             resp = handle_pre(
@@ -1128,8 +1159,12 @@ def run(
         except PermissionError as exc:
             return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
         effective_has_changes = has_changes_fn
-        if has_changes_fn is default_has_changes and event.cwd and Path(event.cwd).is_dir():
-            changes_root = Path(event.cwd)
+        if has_changes_fn is default_has_changes and (
+            (event.cwd and Path(event.cwd).is_dir()) or effective_repo_root != REPO_ROOT
+        ):
+            changes_root = (
+                Path(event.cwd) if (event.cwd and Path(event.cwd).is_dir()) else effective_repo_root
+            )
 
             def effective_has_changes() -> bool:
                 return default_has_changes(changes_root)
@@ -1138,7 +1173,7 @@ def run(
 
         def _get_stop_root() -> Path:
             if not resolved_stop_root:
-                resolved_stop_root.append(resolve_stop_root(event.cwd, REPO_ROOT))
+                resolved_stop_root.append(resolve_stop_root(event.cwd, effective_repo_root))
             return resolved_stop_root[0]
 
         effective_verify = verify_fn
@@ -1147,7 +1182,11 @@ def run(
 
             def effective_verify() -> tuple[bool, str]:
                 if fast_verify is _DEFAULT_FAST_VERIFY:
-                    return fast_verify(_get_stop_root(), state_dir=state_dir)
+                    return fast_verify(
+                        _get_stop_root(),
+                        state_dir=state_dir,
+                        harness_root=effective_harness_root,
+                    )
                 return fast_verify(_get_stop_root())
 
         if tamper_fn is _DEFAULT_TAMPER_NOTICE:
@@ -1190,17 +1229,52 @@ def run(
                 _clear_flag(_flag_file(state_dir, "mutated", event.session_id))
         except PermissionError as exc:
             return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
-    return handle_session_start(event, notice_fn)
+    effective_notice_fn = notice_fn
+    if notice_fn is _DEFAULT_CONFIG_NOTICE and (
+        effective_repo_root != REPO_ROOT or harness_root is not None or config_path is not None
+    ):
+        effective_harness_for_notice = effective_harness_root if harness_root is not None else None
+
+        def effective_notice_fn() -> str | None:
+            if default_config_notice is _DEFAULT_CONFIG_NOTICE:
+                return default_config_notice(
+                    config_path=config_path,
+                    root=effective_repo_root,
+                    harness_root=effective_harness_for_notice,
+                )
+            return default_config_notice(config_path, effective_repo_root)
+
+    return handle_session_start(event, effective_notice_fn)
 
 
-def parse_args(argv: Sequence[str]) -> tuple[str, str]:
+def parse_cli_args(argv: Sequence[str]) -> tuple[str, str, str | None]:
     """Manual parsing on purpose: argparse exits with 2 on usage errors."""
     args = list(argv)
     event = args[0] if args else ""
     agent = ""
-    if "--agent" in args:
-        index = args.index("--agent")
-        agent = args[index + 1] if index + 1 < len(args) else ""
+    repo_root: str | None = None
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--agent":
+            agent = args[idx + 1] if idx + 1 < len(args) else ""
+            idx += 2
+            continue
+        if tok.startswith("--agent="):
+            agent = tok.split("=", 1)[1]
+        elif tok == "--repo-root":
+            repo_root = args[idx + 1] if idx + 1 < len(args) else ""
+            idx += 2
+            continue
+        elif tok.startswith("--repo-root="):
+            repo_root = tok.split("=", 1)[1]
+        idx += 1
+    return event, agent, repo_root
+
+
+def parse_args(argv: Sequence[str]) -> tuple[str, str]:
+    """Return `(event, agent)` preserving the two-tuple contract for existing callers."""
+    event, agent, _ = parse_cli_args(argv)
     return event, agent
 
 
@@ -1212,11 +1286,24 @@ def _escape_unencodable_output() -> None:
             reconfigure(errors="backslashreplace")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    harness_root: Path | None = None,
+    cwd: Path | None = None,
+) -> int:
     _escape_unencodable_output()
-    event, agent = parse_args(sys.argv[1:] if argv is None else argv)
-    raw = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-    response = run(agent, event, raw)
+    event, agent, repo_root_arg = parse_cli_args(sys.argv[1:] if argv is None else argv)
+    buf = getattr(sys.stdin, "buffer", None)
+    raw = buf.read().decode("utf-8-sig", errors="replace") if buf is not None else sys.stdin.read()
+    response = run(
+        agent,
+        event,
+        raw,
+        repo_root=repo_root_arg,
+        harness_root=harness_root,
+        cwd=cwd,
+    )
     if response.stdout:
         sys.stdout.write(response.stdout + "\n")
     if response.stderr:

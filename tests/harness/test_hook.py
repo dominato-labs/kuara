@@ -1193,3 +1193,157 @@ def test_sec07_windows_state_dir_without_getuid(
     assert resolved == expected
     assert ensured == expected
     assert expected.is_dir()
+
+
+def test_pre_hook_invalid_repo_root_or_env_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import io
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(mode=0o700)
+
+    missing = tmp_path / "missing_repo"
+    regular_file = tmp_path / "regular.txt"
+    regular_file.write_text("x\n", encoding="utf-8")
+    sym_target = tmp_path / "sym_target"
+    sym_target.mkdir()
+    sym_link = tmp_path / "sym_repo"
+    try:
+        sym_link.symlink_to(sym_target, target_is_directory=True)
+    except OSError:
+        sym_link.mkdir()
+        orig_is_symlink = Path.is_symlink
+        orig_islink = os.path.islink
+
+        def fake_is_symlink(self: Path) -> bool:
+            return self == sym_link or orig_is_symlink(self)
+
+        def fake_islink(path: str | os.PathLike[str]) -> bool:
+            return Path(path) == sym_link or orig_islink(path)
+
+        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+        monkeypatch.setattr(os.path, "islink", fake_islink)
+
+    ag_raw = raw("antigravity", "view_file")
+    cl_raw = json.dumps({"tool_name": "Read", "tool_input": {"file_path": "README.md"}})
+
+    class _StdinBytes:
+        def __init__(self, text: str) -> None:
+            self.buffer = io.BytesIO(text.encode("utf-8"))
+
+    # 1. Invalid --repo-root via hook.main and hook.run fails closed in both dialects.
+    for bad in (missing, regular_file, sym_link):
+        monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+
+        ag_resp = hook.run("antigravity", "pre", ag_raw, (), state_dir=state_dir, repo_root=bad)
+        ag_reason = denied_reason(ag_resp)
+        assert "invalid repo_root" in ag_reason
+
+        cl_resp = hook.run("claude", "pre", cl_raw, (), state_dir=state_dir, repo_root=bad)
+        assert cl_resp.code == 2
+        assert cl_resp.stdout == ""
+        assert "invalid repo_root" in cl_resp.stderr
+
+        # Verify CLI --repo-root path through hook.main as well.
+        monkeypatch.setattr(sys, "stdin", _StdinBytes(ag_raw))
+        ag_code = hook.main(["pre", "--agent", "antigravity", "--repo-root", str(bad)])
+        ag_out = capsys.readouterr()
+        assert ag_code == 0
+        assert ag_out.err == ""
+        assert json.loads(ag_out.out)["decision"] == "deny"
+
+        monkeypatch.setattr(sys, "stdin", _StdinBytes(cl_raw))
+        cl_code = hook.main(["pre", "--agent", "claude", f"--repo-root={bad}"])
+        cl_out = capsys.readouterr()
+        assert cl_code == 2
+        assert cl_out.out == ""
+        assert "invalid repo_root" in cl_out.err
+
+    # 2. Invalid CLAUDE_PROJECT_DIR fails closed in both dialects.
+    for bad in (missing, regular_file, sym_link):
+        monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(bad))
+
+        ag_env_resp = hook.run("antigravity", "pre", ag_raw, (), state_dir=state_dir)
+        assert "invalid repo_root" in denied_reason(ag_env_resp)
+
+        cl_env_resp = hook.run("claude", "pre", cl_raw, (), state_dir=state_dir)
+        assert cl_env_resp.code == 2
+        assert cl_env_resp.stdout == ""
+        assert "invalid repo_root" in cl_env_resp.stderr
+
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+
+    # 3. Stop hook preserves --git-common-dir validation when explicit repo_root is provided.
+    main_repo = tmp_path / "main_repo"
+    main_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=main_repo, check=True, timeout=15)
+    (main_repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=main_repo, check=True, timeout=15)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "init",
+        ],
+        cwd=main_repo,
+        check=True,
+        timeout=15,
+    )
+    linked_wt = tmp_path / "linked_wt"
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "-b", "feat/wt-test", str(linked_wt)],
+        cwd=main_repo,
+        check=True,
+        timeout=15,
+    )
+    unrelated_repo = tmp_path / "unrelated_repo"
+    unrelated_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=unrelated_repo, check=True, timeout=15)
+
+    seen_roots: list[Path] = []
+
+    def spy_fast_verify(root: Path | None = None, **_kwargs: object) -> tuple[bool, str]:
+        assert root is not None
+        seen_roots.append(root)
+        return True, "ALL GATES PASSED"
+
+    monkeypatch.setattr(hook, "fast_verify", spy_fast_verify)
+
+    wt_stop = hook.run(
+        "antigravity",
+        "stop",
+        json.dumps(
+            {"conversationId": "wt-stop", "terminationReason": "model_stop", "cwd": str(linked_wt)}
+        ),
+        state_dir=state_dir,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+        repo_root=main_repo,
+    )
+    assert wt_stop == hook.Response(0, json.dumps({"decision": "stop"}))
+
+    other_stop = hook.run(
+        "antigravity",
+        "stop",
+        json.dumps(
+            {
+                "conversationId": "other-stop",
+                "terminationReason": "model_stop",
+                "cwd": str(unrelated_repo),
+            }
+        ),
+        state_dir=state_dir,
+        tamper_fn=lambda: None,
+        has_changes_fn=lambda: True,
+        repo_root=main_repo,
+    )
+    assert other_stop == hook.Response(0, json.dumps({"decision": "stop"}))
+    assert seen_roots == [linked_wt.resolve(), main_repo.resolve()]

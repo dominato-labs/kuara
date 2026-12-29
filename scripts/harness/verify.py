@@ -536,6 +536,8 @@ def main(
     runner: Runner = subprocess_runner,
     config_path: Path | None = None,
     root: Path | None = None,
+    *,
+    harness_root: Path | None = None,
 ) -> int:
     _escape_unencodable_output()
     parser = argparse.ArgumentParser(description="Run the harness gates.")
@@ -560,15 +562,20 @@ def main(
     effective_root = (
         (REPO_ROOT if root is None else root) if args.repo_root is None else args.repo_root
     )
+    effective_harness = REPO_ROOT if harness_root is None else harness_root
     effective_config = config_path if args.config is None else args.config
-    if effective_config is None and (args.repo_root is not None or root is not None):
+    if effective_config is None and (
+        args.repo_root is not None or root is not None or harness_root is not None
+    ):
         effective_config = config.resolve_config_path(effective_root)
     active_layout = _layout_for_config(effective_root, effective_config)
-    external_mode = args.repo_root is not None or args.config is not None
+    external_mode = (
+        args.repo_root is not None or args.config is not None or harness_root is not None
+    )
     try:
         cfg = config.load(
             effective_config,
-            harness_root=REPO_ROOT if external_mode else None,
+            harness_root=effective_harness if external_mode else None,
         )
     except ConfigError as exc:
         print(f"HARNESS CONFIG INVALID: {exc}")
@@ -595,7 +602,11 @@ def main(
 
     active_runner = (
         _effective_runner
-        if runner is subprocess_runner and effective_root.resolve() != REPO_ROOT.resolve()
+        if runner is subprocess_runner
+        and (
+            effective_root.resolve() != effective_harness.resolve()
+            or effective_root.resolve() != REPO_ROOT.resolve()
+        )
         else runner
     )
     effective_workers = (
@@ -605,7 +616,7 @@ def main(
         selected,
         active_runner,
         root=effective_root,
-        harness_root=REPO_ROOT,
+        harness_root=effective_harness,
         config_path=effective_config,
         layout=active_layout,
         max_workers=effective_workers,
