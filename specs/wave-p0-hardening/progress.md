@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P0
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1-3 aprovados (`SPEC VALID`); Fatia 1 (`1.1` e `1.2` — `LIC-01`..`LIC-03`) e Fatia 2 (`2.1` e `2.2` — `MCP-01` e `MCP-04`) concluídas com `verify.py --fast` verde
-- **Em andamento:** nenhum (aguardando início da Fatia 3)
+- **Concluído:** Gates 1-3 aprovados (`SPEC VALID`); Fatia 1 (`1.1` e `1.2` — `LIC-01`..`LIC-03`), Fatia 2 (`2.1` e `2.2` — `MCP-01` e `MCP-04`) e Fatia 3 (`3.1` e `3.2` — `ADR-0004`) concluídas com `verify.py --fast` verde
+- **Em andamento:** nenhum (aguardando início da Fatia 4)
 - **Bloqueios e anti-loop:** nenhum (pausa humana consolidada nos nós `8.1` e `8.2` com `- _Executor: humano_`)
-- **Próximo passo:** Fatia 3 (`3.1` -> `3.2` — registro arquitetural `ADR-0004`)
+- **Próximo passo:** Fatia 4 (`4.1` -> `4.2` — hardening `SEC-01`..`SEC-06` em `scripts/harness/guards.py`)
 
 ## Gates
 
@@ -33,6 +33,7 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - 2026-12-29 - `tasks.md` estruturado em 9 fatias verticais (18 tarefas, TDD estrito e pausa humana consolidada em `8.1` e `8.2` para `cli.py`, `harness/core.toml` e `harness/baseline.json`) e validado com `SPEC VALID`.
 - 2026-12-29 - Fatia 1 (`1.1` e `1.2` — `LIC-01`..`LIC-03`) concluída: PEP 639 (`Metadata-Version: 2.4`, `License-Expression: MIT`, `License-File: LICENSE`, `<dist-info>/licenses/LICENSE`, `LICENSE` no sdist), `plugin/plugin.json` com `license`/`repository`/`homepage` e `license: MIT` nas 52 `SKILL.md` (versão mantida em `0.1.0`).
 - 2026-12-29 - Fatia 2 (`2.1` e `2.2` — `MCP-01` e `MCP-04`) concluída: `spec-board-mcp` atualizado para `kuara` e trio RO adicionado (`dbhub`, `sentry-mcp`, `linear-readonly` -> 14 servidores: 13 first-party + `context7`), sem editar `scripts/harness/mcp_catalog.py` nem gravar configs MCP do usuário.
+- 2026-12-29 - Fatia 3 (`3.1` e `3.2` — `ADR-0004`) concluída: `docs/adr/0004-wave-p0-security-hardening-and-declarative-routing.md` criado em PT-BR (`Status: Accepted`) documentando `SEC-01`..`SEC-08`, `LIC-01`..`LIC-03`, `MCP-01`/`MCP-04`, bump `0.2.0` e selagem humana via `check_tamper.py --update`, com teste `test_adr_0004_documents_wave_p0_controls` e `verify.py --fast` verde.
 
 ## Archival (Referências Frias)
 

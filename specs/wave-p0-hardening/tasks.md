@@ -46,13 +46,13 @@ Regras do plano:
     - _Requisitos: 6.1, 6.2, 6.3, 6.4_
     - _Depende de: 2.1_
 
-- [ ] 3. Registro Arquitetural dos Controles da Onda P0 (`ADR-0004`)
-  - [ ] 3.1 Escrever teste em `tests/harness/test_version_sync.py` validando a presença e o conteúdo do `ADR-0004` (deve falhar)
+- [x] 3. Registro Arquitetural dos Controles da Onda P0 (`ADR-0004`)
+  - [x] 3.1 Escrever teste em `tests/harness/test_version_sync.py` validando a presença e o conteúdo do `ADR-0004` (deve falhar)
     - Adicionar `test_adr_0004_documents_wave_p0_controls` exigindo `docs/adr/0004-wave-p0-security-hardening-and-declarative-routing.md` com `Status: Accepted` e referências explícitas a `guards.py`, `hook.py`, `cli.py`, `config.py`, `harness/core.toml` e `doctor.py`.
     - Demo: `uv run pytest tests/harness/test_version_sync.py::test_adr_0004_documents_wave_p0_controls -q` (deve falhar antes da criação do ADR)
     - _Requisitos: 7.2_
     - _Depende de: 2.2_
-  - [ ] 3.2 Redigir `docs/adr/0004-wave-p0-security-hardening-and-declarative-routing.md`
+  - [x] 3.2 Redigir `docs/adr/0004-wave-p0-security-hardening-and-declarative-routing.md`
     - Documentar contexto, decisões (`D1`..`D6`), impactos nos arquivos monitorados por `harness/baseline.json` e consequências de segurança e governança.
     - Demo: `uv run pytest tests/harness/test_version_sync.py -q` e `uv run python scripts/harness/verify.py --fast`
     - _Requisitos: 7.2_
