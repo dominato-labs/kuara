@@ -85,14 +85,14 @@ Regras do plano:
     - _Requisitos: 3.1, 3.2, 3.3, 3.4_
     - _Depende de: 5.1_
 
-- [ ] 6. Roteamento Declarativo `[subagent_routing]` em `config.py`, `guards.py` e `hook.py` (`SEC-08` parte agente)
-  - [ ] 6.1 Escrever testes de schema, mesclagem aditiva segura, `config_path` e *fail-closed* para `[subagent_routing]` (devem falhar)
+- [x] 6. Roteamento Declarativo `[subagent_routing]` em `config.py`, `guards.py` e `hook.py` (`SEC-08` parte agente)
+  - [x] 6.1 Escrever testes de schema, mesclagem aditiva segura, `config_path` e *fail-closed* para `[subagent_routing]` (devem falhar)
     - Adicionar em `tests/harness/test_config.py` o teste `test_sec08_subagent_routing_additive_merge_and_conflict_rejection` cobrindo extensão aditiva em `harness.toml`, rejeição de chaves/tipos inválidos e `ConfigError` quando token leve colidir com baseline pesada/bloqueada.
     - Criar `tests/harness/test_subagent_routing.py` com `test_sec08_core_toml_matches_baseline_behavior`, `test_sec08_guard_and_hook_respect_config_path` e `test_sec08_invalid_config_fails_closed` (ambos os dialetos).
     - Demo: `uv run pytest tests/harness/test_config.py tests/harness/test_subagent_routing.py -k "sec08" -q` (deve falhar antes da implementação)
     - _Requisitos: 4.1, 4.2, 4.3, 4.4_
     - _Depende de: 5.2_
-  - [ ] 6.2 Implementar `SubagentRoutingConfig`, mesclagem aditiva em `scripts/harness/config.py` e integração em `guards.py` e `hook.py`
+  - [x] 6.2 Implementar `SubagentRoutingConfig`, mesclagem aditiva em `scripts/harness/config.py` e integração em `guards.py` e `hook.py`
     - Adicionar `SubagentRoutingConfig`, `"subagent_routing"` em `CORE_KEYS` e `TOP_LEVEL_KEYS`, validação de tokens, mesclagem aditiva com detecção de conflitos em `merge()` e `load_subagent_routing(config_path, root=REPO_ROOT)` em `scripts/harness/config.py` (usando defaults canônicos quando `core.toml` de fixtures mínimas omitir a tabela, e sempre falhando com `ConfigError` em sintaxe/esquema/conflito inválido).
     - Conectar `subagent_routing(event, config_path=None)` em `scripts/harness/guards.py` e a resolução de `config_path` em `scripts/harness/hook.py` mantendo falha fechada em `ConfigError`.
     - Validar `pytest tests/harness/test_config.py tests/harness/test_subagent_routing.py tests/harness/test_guards.py tests/harness/test_hook.py`, `ruff` e `pyright`.

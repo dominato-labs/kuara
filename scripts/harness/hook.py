@@ -192,14 +192,21 @@ def handle_pre(
     event: Event,
     active_guards: Sequence[Guard],
     confirm_guards: Sequence[Guard] | None = None,
+    *,
+    config_path: Path | None = None,
 ) -> Response:
+    guards_mod = _guards()
     effective_confirm = (
-        cast(Sequence[Guard], _guards().CONFIRM) if confirm_guards is None else confirm_guards
+        cast(Sequence[Guard], guards_mod.CONFIRM) if confirm_guards is None else confirm_guards
     )
+    subagent_guard = getattr(guards_mod, "subagent_routing", None)
     for guard in active_guards:
         name = getattr(guard, "__name__", "guard")
         try:
-            reason = guard(event)
+            if subagent_guard is not None and guard is subagent_guard:
+                reason = cast(Callable[..., str | None], guard)(event, config_path=config_path)
+            else:
+                reason = guard(event)
         except Exception as exc:  # fail closed: a broken guard must not let the call through
             return block(f"BLOCKED by harness: guard `{name}` failed ({exc}).", agent=event.agent)
         if reason:
@@ -1041,6 +1048,7 @@ def run(
     notice_fn: NoticeFn = default_config_notice,
     tamper_fn: NoticeFn = default_tamper_notice,
     has_changes_fn: HasChangesFn = default_has_changes,
+    config_path: Path | None = None,
 ) -> Response:
     try:
         event = payload.parse(agent, event_name, raw)
@@ -1092,7 +1100,14 @@ def run(
                 if confirm_guards_seq is None
                 else confirm_guards_seq
             )
-            resp = handle_pre(event, active_guards, effective_confirm)
+            effective_config_path = config_path
+            if effective_config_path is None:
+                candidate = config.resolve_config_path(REPO_ROOT)
+                if candidate.is_file():
+                    effective_config_path = candidate
+            resp = handle_pre(
+                event, active_guards, effective_confirm, config_path=effective_config_path
+            )
             if event.session_id and not _is_denied(resp) and _event_can_mutate(event):
                 _touch_flag(_flag_file(state_dir, "mutated", event.session_id))
             return resp

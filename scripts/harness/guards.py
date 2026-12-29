@@ -3380,12 +3380,6 @@ def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None
 _CLAUDE_SUBAGENT_TOOLS = frozenset({"agent", "task"})
 _CLAUDE_NATIVE_TYPES = frozenset({"general-purpose", "explore", "plan", "claude"})
 _ANTIGRAVITY_NATIVE_TYPES = frozenset({"self", "research"})
-_HEAVY_MODEL_TOKENS = frozenset({"fable", "opus", "pro"})
-_HEAVY_SWARM_TOKENS = frozenset(
-    {"opus", "pro", "fable", "carbon", "orchestrator", "argon", "xhigh", "extra"}
-)
-_LIGHT_CLAUDE_TOKENS = frozenset({"haiku", "sonnet"})
-_LIGHT_ANTIGRAVITY_MODELS = frozenset({"flash", "flash_lite", "flash-lite"})
 _SWARM_READONLY_ACTIONS = frozenset({"status", "models", "title", "kill"})
 
 
@@ -3393,43 +3387,51 @@ def _subagent_model_tokens(raw_model: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", raw_model.lower()))
 
 
-def _is_heavy_model(raw_model: str, tokens: set[str]) -> bool:
+def _is_heavy_model(
+    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
+) -> bool:
     if raw_model.strip().lower() == "inherit":
         return True
-    return bool(tokens & _HEAVY_MODEL_TOKENS)
+    return bool(tokens & frozenset(routing.heavy_model_tokens))
 
 
-def _is_light_claude(raw_model: str, tokens: set[str]) -> bool:
-    if not raw_model or _is_heavy_model(raw_model, tokens):
+def _is_light_claude(
+    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
+) -> bool:
+    if not raw_model or _is_heavy_model(raw_model, tokens, routing):
         return False
-    return bool(tokens & _LIGHT_CLAUDE_TOKENS)
+    return bool(tokens & frozenset(routing.light_claude_tokens))
 
 
-def _is_light_antigravity(raw_model: str, tokens: set[str]) -> bool:
+def _is_light_antigravity(
+    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
+) -> bool:
     cleaned = raw_model.strip().lower()
-    if not cleaned or _is_heavy_model(raw_model, tokens) or (tokens & _HEAVY_SWARM_TOKENS):
+    if (
+        not cleaned
+        or _is_heavy_model(raw_model, tokens, routing)
+        or (tokens & frozenset(routing.heavy_swarm_tokens))
+    ):
         return False
-    return cleaned in _LIGHT_ANTIGRAVITY_MODELS or "flash" in tokens or "helium" in tokens
+    return cleaned in frozenset(routing.light_antigravity_models) or bool(
+        tokens & frozenset(routing.light_antigravity_tokens)
+    )
 
 
-def _is_light_swarm_model(raw_model: str, tokens: set[str]) -> bool:
+def _is_light_swarm_model(
+    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
+) -> bool:
     cleaned = raw_model.strip().lower()
     if not cleaned or cleaned == "inherit":
         return False
-    if tokens & _HEAVY_SWARM_TOKENS:
+    if tokens & frozenset(routing.heavy_swarm_tokens):
         return False
-    if "helium" in tokens:
+    if cleaned in frozenset(routing.light_antigravity_models):
         return True
-    if cleaned in _LIGHT_ANTIGRAVITY_MODELS or "flash" in tokens:
+    if tokens & frozenset(routing.light_swarm_unconditional_tokens):
         return True
-    if "hydrogen" in tokens:
-        return True
-    if "neon" in tokens:
-        return "low" in tokens or "medium" in tokens
-    if "haiku" in tokens:
-        return True
-    if "sonnet" in tokens:
-        return "low" in tokens or "medium" in tokens
+    if tokens & frozenset(routing.light_swarm_tiered_tokens):
+        return bool(tokens & frozenset(routing.light_swarm_allowed_tiers))
     return False
 
 
@@ -3440,6 +3442,11 @@ def subagent_routing(event: Event, config_path: Path | None = None) -> str | Non
     if event.event != "pre":
         return None
 
+    try:
+        routing = config.load_subagent_routing(config_path)
+    except (config.ConfigError, OSError) as exc:
+        return f"invalid subagent_routing configuration: {exc}"
+
     tool = (event.tool or "").strip().lower()
     stype = (event.subagent_type or "").strip().lower()
     raw_model = (event.model or "").strip()
@@ -3449,7 +3456,7 @@ def subagent_routing(event: Event, config_path: Path | None = None) -> str | Non
         action = (event.action or "").strip().lower()
         if action in _SWARM_READONLY_ACTIONS:
             return None
-        if not _is_light_swarm_model(raw_model, tokens):
+        if not _is_light_swarm_model(raw_model, tokens, routing):
             act = event.action or "unspecified"
             return (
                 f"swarm action `{act}` requires an explicit light model "
@@ -3465,7 +3472,7 @@ def subagent_routing(event: Event, config_path: Path | None = None) -> str | Non
     if tool in _CLAUDE_SUBAGENT_TOOLS:
         if stype == "explore" and not raw_model:
             return None
-        if stype in _CLAUDE_NATIVE_TYPES and not _is_light_claude(raw_model, tokens):
+        if stype in _CLAUDE_NATIVE_TYPES and not _is_light_claude(raw_model, tokens, routing):
             return (
                 f"native subagent `{event.subagent_type}` needs an explicit light model "
                 "(sonnet or haiku); or use the implementer / researcher subagents."
@@ -3474,7 +3481,7 @@ def subagent_routing(event: Event, config_path: Path | None = None) -> str | Non
 
     if tool == "invoke_subagent":
         if stype in _ANTIGRAVITY_NATIVE_TYPES:
-            if not _is_light_antigravity(raw_model, tokens):
+            if not _is_light_antigravity(raw_model, tokens, routing):
                 return (
                     f"native subagent `{event.subagent_type}` needs an explicit light model "
                     "(flash, flash_lite, or gemini-helium-low/medium/high); "
@@ -3482,14 +3489,16 @@ def subagent_routing(event: Event, config_path: Path | None = None) -> str | Non
                 )
             return None
         if stype == "researcher":
-            if not _is_light_antigravity(raw_model, tokens):
+            if not _is_light_antigravity(raw_model, tokens, routing):
                 return (
                     "subagent `researcher` requires an explicit light model "
                     "(flash, flash_lite, or gemini-helium-low/medium/high)."
                 )
             return None
         if stype == "implementer":
-            if not (_is_light_antigravity(raw_model, tokens) or raw_model.lower() == "inherit"):
+            if not (
+                _is_light_antigravity(raw_model, tokens, routing) or raw_model.lower() == "inherit"
+            ):
                 return (
                     "subagent `implementer` requires an explicit model "
                     "(flash, flash_lite, gemini-helium-low/medium/high, "
