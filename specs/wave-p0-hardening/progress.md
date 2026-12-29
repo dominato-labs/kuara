@@ -1,7 +1,7 @@
 # Progresso: wave-p0-hardening
 
 - **Feature:** `wave-p0-hardening` em `specs/wave-p0-hardening/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-29
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P0
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1-3 aprovados; Fatias 1 a 7 (agente), Fatia 8 (`8.1` e `8.2` — humano: `cli.py`, `harness/core.toml` e `harness/baseline.json` `22/22` selados) e Tarefa `9.1` (testes de convergência `cli.STATE_DIR == hook.STATE_DIR` e `[subagent_routing]` explícito em `harness/core.toml`) concluídas com `verify.py --fast` verde
-- **Em andamento:** nenhum (aguardando início de `9.2`)
+- **Concluído:** Todas as 9 fatias (`1.1`..`9.2`) concluídas; `verify.py` completo (`15/15` gates `ALL GATES PASSED`), `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`) aprovados no commit `13362b8`
+- **Em andamento:** nenhum (aguardando permissão explícita do humano para push / abertura de Pull Request)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Commitar `9.1` e executar `9.2` (`verify.py` completo + `git diff --stat` + auditoria independente `code-reviewer` e `security-auditor`)
+- **Próximo passo:** Aguardar confirmação explícita do usuário antes de abrir Pull Request de `feat/wave-p0-hardening` para `main`
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`PASS` (`SPEC VALID`) | human=`APPROVED` (2026-12-29) — validador imprime `SPEC VALID` + aprovação explícita do usuário
 - [x] Gate 2 (Design): sensor=`PASS` (`SPEC VALID`) | human=`APPROVED` (2026-12-29) — validador imprime `SPEC VALID` com `## Segurança` presente + aprovação explícita do usuário
 - [x] Gate 3 (Tasks): sensor=`PASS` (`SPEC VALID`) | human=`APPROVED` (2026-12-29) — validador imprime `SPEC VALID` (dependências só para trás, sem ciclos) + aprovação explícita do usuário
-- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify` completo verde + `git diff --stat` relido + `VEREDITO: PASS` do revisor independente
+- [ ] Gate 4 (Implement): sensor=`PASS` (`verify.py` 15/15 + `code-reviewer` PASS + `security-auditor` PASS) | human=`pending` — `verify` completo verde + `git diff --stat` relido + `VEREDITO: PASS` do revisor independente
 
 ## Recall (Decisões Recentes)
 
@@ -39,7 +39,8 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - 2026-12-29 - Fatia 6 (`6.1` e `6.2` — `SEC-08` parte agente) concluída: `SubagentRoutingConfig`, `CORE_KEYS`/`TOP_LEVEL_KEYS` com `"subagent_routing"`, validação de tokens/esquema, mesclagem aditiva segura com rejeição de conflito pesado vs leve (`"inherit"`, `heavy_model_tokens`, `heavy_swarm_tokens`) e `load_subagent_routing(config_path, root=REPO_ROOT)` adicionados em `scripts/harness/config.py`; `subagent_routing(event, config_path=None)` em `scripts/harness/guards.py` parametrizado com falha fechada em `ConfigError`/`OSError` após retorno rápido para não-`subagent`; `handle_pre` e `run` em `scripts/harness/hook.py` passando `config_path` apenas a `guards.subagent_routing`. `harness/core.toml` preservado intacto (edição humana em `8.1`). Testes `test_config.py::test_sec08_subagent_routing_additive_merge_and_conflict_rejection` e `test_subagent_routing.py` criados e verdes; `check_tamper.py` acusa exclusivamente `scripts/harness/config.py`, `scripts/harness/guards.py` e `scripts/harness/hook.py` (selagem humana em `8.2`).
 - 2026-12-29 - Fatia 7 (`7.1` e `7.2` — bump SemVer `0.1.0 -> 0.2.0`) concluída: manifestos, `CHANGELOG.md`, `doctor.py`, `README.md`, `uv.lock` e testes sincronizados para `0.2.0` (`spec-board-mcp` mantido em `0.1.0`).
 - 2026-12-29 - Fatia 8 (`8.1` e `8.2` — humano) concluída: `SEC-07` aplicado em `scripts/harness/cli.py`, `[subagent_routing]` declarado em `harness/core.toml` e `harness/baseline.json` selado (`22/22` arquivos verificados, `verify.py --fast` `ALL GATES PASSED`).
-- 2026-12-29 - Tarefa `9.1` concluída: adicionados `test_sec07_cli_and_hook_state_dir_converge` em `tests/harness/test_integrity.py` (convergência `cli.STATE_DIR == hook.STATE_DIR`, POSIX `kuara-1000`, Windows `kuara`, rejeição de symlink/`st_uid != 1000`/`0o755` em `prepare`/`clear`/`recover_integrity_snapshot` sem escrita e *fail-closed* em `cli.main(["hook", "pre", ...])` Antigravity/Claude) e `test_sec08_real_core_toml_declares_explicit_subagent_routing_section` em `tests/harness/test_subagent_routing.py` (8 listas canônicas em `harness/core.toml` idênticas a `config.SubagentRoutingConfig()`), com `pytest`, `pyright` e `verify.py --fast` verdes (`ALL GATES PASSED`).
+- 2026-12-29 - Tarefa `9.1` concluída: testes de convergência `cli.STATE_DIR == hook.STATE_DIR` (`test_integrity.py`) e `[subagent_routing]` explícito em `harness/core.toml` (`test_subagent_routing.py`) aprovados.
+- 2026-12-29 - Tarefa `9.2` (Gate 4) concluída: remediação red-team aplicada e resselada em `13362b8`, `verify.py` completo verde (`15/15` gates `ALL GATES PASSED`) e `VEREDITO: PASS` independente emitido por `code-reviewer` (`0 blocker`, `0 major`, `0 minor`) e `security-auditor` (`0 blocker`, `0 major`).
 
 ## Archival (Referências Frias)
 
