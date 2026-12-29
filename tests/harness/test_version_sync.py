@@ -169,3 +169,28 @@ def test_all_52_skills_declare_mit_license() -> None:
         if not any(line.strip() == "license: MIT" for line in frontmatter):
             missing.append(skill_path.parent.name)
     assert missing == [], f"Skills missing `license: MIT` frontmatter: {missing}"
+
+
+def test_adr_0004_documents_wave_p0_controls() -> None:
+    adr_0004 = (
+        REPO_ROOT / "docs" / "adr" / "0004-wave-p0-security-hardening-and-declarative-routing.md"
+    )
+    assert adr_0004.is_file(), f"missing {adr_0004.relative_to(REPO_ROOT)}"
+    text = adr_0004.read_text(encoding="utf-8")
+    for term in (
+        "# ADR-0004",
+        "- Date: 2026-12-29",
+        "- Status: Accepted",
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        "scripts/harness/guards.py",
+        "scripts/harness/hook.py",
+        "scripts/harness/cli.py",
+        "scripts/harness/config.py",
+        "harness/core.toml",
+        "scripts/harness/doctor.py",
+        "harness/baseline.json",
+        "check_tamper.py --update",
+    ):
+        assert term in text, f"ADR-0004 misses {term}"
