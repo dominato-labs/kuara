@@ -1807,11 +1807,19 @@ def merge_packs(
     return replace(cfg, gates=core + tuple(pack_gates) + project)
 
 
-def load(path: Path | None = None, *, harness_root: Path | None = None) -> HarnessConfig:
+def load(
+    path: Path | None = None,
+    *,
+    harness_root: Path | None = None,
+    allow_thin_fallback: bool = True,
+) -> HarnessConfig:
     """Load config merged over core.toml and the enabled packs next to it.
 
-    When `harness_root` is provided (external mode), `core.toml` and `packs/`
-    fall back to `harness_root` if they are not present next to `target`.
+    When `harness_root` is provided (external mode), or when loading a Thin-Repo
+    `.harness/config.toml` without a local `.harness/runtime/` directory, `core.toml`
+    and `packs/` fall back to the harness package root if not present next to `target`.
+    Vendored `.harness/runtime/` consumers still fail closed if `.harness/core.toml`
+    is missing.
     """
     target = resolve_config_path(REPO_ROOT) if path is None else path
     if not target.is_file():
@@ -1820,9 +1828,28 @@ def load(path: Path | None = None, *, harness_root: Path | None = None) -> Harne
     config_root = target.parent.parent if is_dotdir_cfg else target.parent
     local_layout = DOTDIR_LAYOUT if is_dotdir_cfg else detect_layout(config_root)
     core_path = config_root / local_layout.core_rel
-    harness_layout = detect_layout(harness_root) if harness_root is not None else None
-    if not core_path.is_file() and harness_root is not None and harness_layout is not None:
-        fallback_core = harness_root / harness_layout.core_rel
+    is_vendored_dotdir = is_dotdir_cfg and (config_root / local_layout.runtime_rel).is_dir()
+    effective_harness_root = harness_root
+    if (
+        effective_harness_root is None
+        and allow_thin_fallback
+        and is_dotdir_cfg
+        and not is_vendored_dotdir
+        and not core_path.is_file()
+        and config_root.resolve() != REPO_ROOT.resolve()
+        and (REPO_ROOT / CORE_RELATIVE).is_file()
+    ):
+        effective_harness_root = REPO_ROOT
+    harness_layout = (
+        detect_layout(effective_harness_root) if effective_harness_root is not None else None
+    )
+    if (
+        not core_path.is_file()
+        and not is_vendored_dotdir
+        and effective_harness_root is not None
+        and harness_layout is not None
+    ):
+        fallback_core = effective_harness_root / harness_layout.core_rel
         if fallback_core.is_file():
             core_path = fallback_core
     if not core_path.is_file():
@@ -1848,20 +1875,22 @@ def load(path: Path | None = None, *, harness_root: Path | None = None) -> Harne
             name in CONTRIB_PACKS
             and (config_root / local_layout.packs_contrib_rel / name / PACK_FILE).is_file()
         )
-        if has_local or harness_root is None or harness_layout is None:
+        if has_local or effective_harness_root is None or harness_layout is None:
             packs_list.append(load_pack(config_root, name, layout=local_layout))
         else:
-            packs_list.append(load_pack(harness_root, name, layout=harness_layout))
+            packs_list.append(load_pack(effective_harness_root, name, layout=harness_layout))
     for policy_name in ("research", "release"):
         if not getattr(merged.policies, policy_name):
             continue
         has_local_policy = (
             config_root / local_layout.policies_rel / policy_name / POLICY_FILE
         ).is_file()
-        if has_local_policy or harness_root is None or harness_layout is None:
+        if has_local_policy or effective_harness_root is None or harness_layout is None:
             packs_list.append(load_policy(config_root, policy_name, layout=local_layout))
         else:
-            packs_list.append(load_policy(harness_root, policy_name, layout=harness_layout))
+            packs_list.append(
+                load_policy(effective_harness_root, policy_name, layout=harness_layout)
+            )
     return merge_packs(merged, tuple(packs_list), layout=local_layout)
 
 
