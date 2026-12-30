@@ -185,7 +185,7 @@ Regras do plano:
 ## Fatia 9: Convergência Pós-Selagem Humana, Verificação Completa e Auditoria Independente (Gate 4)
 
 - [ ] 9. Validar convergência pós-selagem humana, executar `verify.py` completo e concluir auditoria independente
-  - [ ] 9.1 Adicionar testes de convergência pós-selagem humana e validar `verify.py --fast` verde
+  - [x] 9.1 Adicionar testes de convergência pós-selagem humana e validar `verify.py --fast` verde
     - Adicionar em `tests/harness/test_integrity.py` e `tests/harness/test_check_tamper.py` testes determinísticos validando que `cli.PROTECTED_MODULES` inclui `src/kuara/cli.py`, `cli.resolve_repo_root` converge com `config.resolve_repo_root` (incluindo rejeição de symlink/caminho inválido), `harness/baseline.json` contém `src/kuara/cli.py` e `check_tamper.py` retorna `0`.
     - Executar `uv run python scripts/harness/verify.py --fast` confirmando código de saída `0` (`ALL GATES PASSED`, agora incluindo `controls` / `check_tamper.py`).
     - _Requisitos: 2.2, 3.4, 6.3_

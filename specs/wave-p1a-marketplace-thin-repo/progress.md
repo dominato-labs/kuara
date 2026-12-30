@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-A
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1..3 aprovados; Fatias 1..7 commitadas (`e8c42bb`..`8b74613`); Fatia 8 humana concluída (`scripts/harness/cli.py` + `harness/baseline.json`, `TAMPER CHECK PASSED (23 file(s) verified)`)
-- **Em andamento:** Tarefa `9.1` (correção `test_packaging_cli.py:858` + testes de convergência pós-selagem humana + `verify.py --fast`)
+- **Concluído:** Gates 1..3 aprovados; Fatias 1..7 commitadas (`e8c42bb`..`8b74613`); Fatia 8 humana concluída (`scripts/harness/cli.py` + `harness/baseline.json`, `TAMPER CHECK PASSED (23 file(s) verified)`); Tarefa `9.1` concluída (correção `test_packaging_cli.py`, testes de convergência em `test_integrity.py` e `test_check_tamper.py`, `verify.py --fast` verde)
+- **Em andamento:** nenhuma (pronto para Tarefa `9.2`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir `9.1`, executar `verify.py` completo (`15/15`) e acionar `code-reviewer` + `security-auditor` em contexto independente (`9.2`)
+- **Próximo passo:** Executar `verify.py` completo (`15/15`), revisar `git diff --stat` e acionar `code-reviewer` + `security-auditor` em contexto independente (`9.2`)
 
 ## Gates
 

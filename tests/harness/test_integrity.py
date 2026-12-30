@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 import cli
+import config
 import guards
 import hook
 import pytest
@@ -552,3 +553,98 @@ def test_sec07_cli_and_hook_state_dir_converge(
             assert "PermissionError" in cl_out.err
             assert expected_fragment in cl_out.err
             assert not list(bad_dir.iterdir())
+
+
+def test_cli_protected_modules_include_src_kuara_cli(tmp_path: Path) -> None:
+    assert cli.RUNTIME_REL == "scripts/harness"
+    assert "src/kuara/cli.py" in cli.PROTECTED_MODULES
+    assert "src/kuara/cli.py" in cli.PROTECTED_SET
+    assert "src/kuara/cli.py" in cli.NORMALIZED_PROTECTED
+
+    kuara_cli = tmp_path / "src" / "kuara" / "cli.py"
+    kuara_cli.parent.mkdir(parents=True)
+    kuara_cli.write_text("def main() -> int:\n    return 0\n", encoding="utf-8")
+    assert cli.protected_paths(["src/kuara/cli.py"], str(tmp_path), root=tmp_path) == (
+        kuara_cli.resolve(),
+    )
+
+
+def test_cli_resolve_repo_root_converges_with_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    explicit_dir = tmp_path / "explicit"
+    env_dir = tmp_path / "env_proj"
+    repo_with_agents = tmp_path / "agents_repo"
+    agents_subdir = repo_with_agents / ".agents"
+    plain_cwd = tmp_path / "plain"
+    for directory in (explicit_dir, env_dir, agents_subdir, plain_cwd):
+        directory.mkdir(parents=True)
+
+    # 1. Explicit --repo-root > $CLAUDE_PROJECT_DIR > .agents/ parent > cwd
+    cli_explicit = cli.resolve_repo_root(
+        explicit_dir, cwd=agents_subdir, env={"CLAUDE_PROJECT_DIR": str(env_dir)}
+    )
+    cfg_explicit = config.resolve_repo_root(
+        explicit_dir, cwd=agents_subdir, env={"CLAUDE_PROJECT_DIR": str(env_dir)}
+    )
+    assert cli_explicit == cfg_explicit == explicit_dir.resolve()
+
+    cli_env = cli.resolve_repo_root(
+        None, cwd=agents_subdir, env={"CLAUDE_PROJECT_DIR": str(env_dir)}
+    )
+    cfg_env = config.resolve_repo_root(
+        None, cwd=agents_subdir, env={"CLAUDE_PROJECT_DIR": str(env_dir)}
+    )
+    assert cli_env == cfg_env == env_dir.resolve()
+
+    cli_agents = cli.resolve_repo_root(None, cwd=agents_subdir, env={})
+    cfg_agents = config.resolve_repo_root(None, cwd=agents_subdir, env={})
+    assert cli_agents == cfg_agents == repo_with_agents.resolve()
+
+    cli_cwd = cli.resolve_repo_root(None, cwd=plain_cwd, env={})
+    cfg_cwd = config.resolve_repo_root(None, cwd=plain_cwd, env={})
+    assert cli_cwd == cfg_cwd == plain_cwd.resolve()
+
+    # 2. Missing path or regular file raises ValueError in both resolvers.
+    missing = tmp_path / "does-not-exist"
+    regular_file = tmp_path / "regular.txt"
+    regular_file.write_text("x", encoding="utf-8")
+
+    for bad in (missing, regular_file):
+        with pytest.raises(ValueError, match="--repo-root"):
+            cli.resolve_repo_root(bad, cwd=plain_cwd, env={})
+        with pytest.raises(ValueError, match="--repo-root"):
+            config.resolve_repo_root(bad, cwd=plain_cwd, env={})
+        with pytest.raises(ValueError, match="CLAUDE_PROJECT_DIR"):
+            cli.resolve_repo_root(None, cwd=plain_cwd, env={"CLAUDE_PROJECT_DIR": str(bad)})
+        with pytest.raises(ValueError, match="CLAUDE_PROJECT_DIR"):
+            config.resolve_repo_root(None, cwd=plain_cwd, env={"CLAUDE_PROJECT_DIR": str(bad)})
+
+    # 3. Symlink raises ValueError in both resolvers.
+    sym_target = tmp_path / "sym_target"
+    sym_target.mkdir()
+    sym_dir = tmp_path / "sym_link"
+    try:
+        sym_dir.symlink_to(sym_target, target_is_directory=True)
+    except OSError:
+        sym_dir.mkdir()
+        orig_is_symlink = Path.is_symlink
+        orig_islink = os.path.islink
+
+        def fake_is_symlink(self: Path) -> bool:
+            return self == sym_dir or orig_is_symlink(self)
+
+        def fake_islink(path: str | os.PathLike[str]) -> bool:
+            return Path(path) == sym_dir or orig_islink(path)
+
+        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+        monkeypatch.setattr(os.path, "islink", fake_islink)
+
+    with pytest.raises(ValueError, match="symlink"):
+        cli.resolve_repo_root(sym_dir, cwd=plain_cwd, env={})
+    with pytest.raises(ValueError, match="symlink"):
+        config.resolve_repo_root(sym_dir, cwd=plain_cwd, env={})
+    with pytest.raises(ValueError, match="symlink"):
+        cli.resolve_repo_root(None, cwd=plain_cwd, env={"CLAUDE_PROJECT_DIR": str(sym_dir)})
+    with pytest.raises(ValueError, match="symlink"):
+        config.resolve_repo_root(None, cwd=plain_cwd, env={"CLAUDE_PROJECT_DIR": str(sym_dir)})

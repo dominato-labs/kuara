@@ -812,3 +812,19 @@ def test_source_layout_monitors_src_kuara_cli(tmp_path: Path) -> None:
     (dotdir / "src" / "kuara" / "cli.py").write_text("x = 1\n", encoding="utf-8")
     blobs_dotdir = check_tamper.collect_blobs(dotdir, layout=config.DOTDIR_LAYOUT)
     assert "src/kuara/cli.py" not in blobs_dotdir
+
+
+def test_canonical_baseline_monitors_kuara_cli_and_verifies_clean(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    baseline_path = REPO_ROOT / "harness" / "baseline.json"
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    assert baseline["version"] == 2
+    files = baseline["files"]
+    assert "src/kuara/cli.py" in files
+    assert files["src/kuara/cli.py"] == check_tamper.digest_bytes(
+        (REPO_ROOT / "src" / "kuara" / "cli.py").read_bytes()
+    )
+    assert check_tamper.verify(REPO_ROOT) == []
+    assert check_tamper.main([], root=REPO_ROOT) == 0
+    assert "TAMPER CHECK PASSED" in capsys.readouterr().out

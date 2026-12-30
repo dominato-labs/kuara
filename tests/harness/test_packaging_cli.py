@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tomllib
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -853,9 +854,22 @@ def test_kuara_verify_and_doctor_thin_repo_use_harness_root(
     orig_doctor_main = doctor.main
     seen_doctor: dict[str, object] = {}
 
-    def spy_doctor_main(*args: object, **kwargs: object) -> int:
-        seen_doctor["harness_root"] = kwargs.get("harness_root")
-        return orig_doctor_main(*args, **kwargs)  # type: ignore[arg-type]
+    def spy_doctor_main(
+        argv: Sequence[str] | None = None,
+        *,
+        root: Path = doctor.REPO_ROOT,
+        config_path: Path | None = None,
+        home_dir: Path | None = None,
+        harness_root: Path | None = None,
+    ) -> int:
+        seen_doctor["harness_root"] = harness_root
+        return orig_doctor_main(
+            argv,
+            root=root,
+            config_path=config_path,
+            home_dir=home_dir,
+            harness_root=harness_root,
+        )
 
     monkeypatch.setattr(doctor, "main", spy_doctor_main)
 
