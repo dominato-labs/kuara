@@ -21,6 +21,7 @@ Exit code: 0 when valid, 1 otherwise.
 
 from __future__ import annotations
 
+import argparse
 import functools
 import hashlib
 import json
@@ -2354,9 +2355,17 @@ def check_all(root: Path) -> list[str]:
     return errors
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Validate harness repository structure.")
+    parser.add_argument("--repo-root", type=Path, default=None, help="target repository root")
+    return parser
+
+
 def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
-    _ = sys.argv[1:] if argv is None else argv
-    errors = check_all(root)
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    parsed = _build_parser().parse_args(raw_args)
+    effective_root = root if parsed.repo_root is None else parsed.repo_root
+    errors = check_all(effective_root)
     if not errors:
         print("STRUCTURE VALID")
         return 0
@@ -2364,7 +2373,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
     for error in errors:
         print(f"  {error}")
     print("--- fix hint ---")
-    print(_hint(config.detect_layout(root)))
+    print(_hint(config.detect_layout(effective_root)))
     return 1
 
 

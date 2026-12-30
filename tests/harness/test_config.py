@@ -2469,3 +2469,39 @@ def test_legacy_ai_pack_aliases_deduplicate_to_ai_agents(tmp_path: Path) -> None
     )
     cfg2 = config.load(cfg_path)
     assert cfg2.packs == ("ai-agents",)
+
+
+def test_load_thin_repo_dotdir_falls_back_to_package_core_without_harness_root(
+    tmp_path: Path,
+) -> None:
+    consumer = tmp_path / "thin_consumer"
+    (consumer / ".harness").mkdir(parents=True)
+    cfg_path = consumer / ".harness" / "config.toml"
+    cfg_path.write_text(
+        '[project]\nname = "thin-demo"\nprofile = 2\n\n[packs]\nenabled = ["github"]\n',
+        encoding="utf-8",
+    )
+
+    assert not (consumer / ".harness" / "core.toml").exists()
+    assert not (consumer / ".harness" / "runtime").exists()
+
+    cfg = config.load(cfg_path)
+
+    assert cfg.project_name == "thin-demo"
+    assert cfg.packs == ("github",)
+    gate_names = [g.name for g in cfg.gates]
+    assert "secrets" in gate_names
+    assert "github-workflows-lint" in gate_names
+
+
+def test_load_vendored_dotdir_without_core_fails_closed(tmp_path: Path) -> None:
+    consumer = tmp_path / "vendored_consumer"
+    (consumer / ".harness" / "runtime").mkdir(parents=True)
+    cfg_path = consumer / ".harness" / "config.toml"
+    cfg_path.write_text('[project]\nname = "vendored-demo"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="core\\.toml does not exist"):
+        config.load(cfg_path)
+
+    with pytest.raises(ConfigError, match="core\\.toml does not exist"):
+        config.load(cfg_path, harness_root=config.REPO_ROOT)

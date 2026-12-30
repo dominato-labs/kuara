@@ -39,7 +39,7 @@ from config import ConfigError, HarnessConfig
 from verify import RunResult
 
 REPO_ROOT = config.REPO_ROOT
-KIT_VERSION = "0.7.0"
+KIT_VERSION = "0.7.1"
 MIN_PYTHON = (3, 11)
 PROBE_TIMEOUT = 10
 HARNESS_TOOLS = frozenset({"ruff", "pyright", "pytest"})
@@ -223,7 +223,11 @@ def load_config(
     cfg_rel = layout.config_rel.as_posix()
     runtime_rel = layout.runtime_rel.as_posix()
     try:
-        cfg = config.load(target, harness_root=harness_root)
+        cfg = config.load(
+            target,
+            harness_root=harness_root,
+            allow_thin_fallback=harness_root is not None,
+        )
     except ConfigError as exc:
         return None, Check(
             "config",

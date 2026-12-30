@@ -16,6 +16,8 @@ Exit code: 0 when the baseline holds, 1 otherwise.
 
 from __future__ import annotations
 
+import argparse
+
 # Bandit B404: fixed-argv `git grep` only, never a shell.
 import subprocess  # nosec B404
 import sys
@@ -158,17 +160,27 @@ def count_markers(root: Path, exempt: Sequence[str] = ()) -> dict[str, int]:
     return counts
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Verify harness controls baseline is intact.")
+    parser.add_argument("--repo-root", type=Path, default=None, help="target repository root")
+    parser.add_argument("--config", type=Path, default=None, help="harness config path")
+    return parser
+
+
 def main(
     argv: Sequence[str] | None = None,
     root: Path = REPO_ROOT,
     config_path: Path | None = None,
 ) -> int:
-    _ = list(sys.argv[1:] if argv is None else argv)
-    target = config.resolve_config_path(root, config_path)
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    parsed = _build_parser().parse_args(raw_args)
+    effective_root = root if parsed.repo_root is None else parsed.repo_root
+    effective_config = config_path if parsed.config is None else parsed.config
+    target = config.resolve_config_path(effective_root, effective_config)
     active_layout = (
         config.DOTDIR_LAYOUT
         if (target.parent.name == ".harness" and target.name == "config.toml")
-        else config.detect_layout(root)
+        else config.detect_layout(effective_root)
     )
     try:
         cfg = config.load(target)
@@ -184,8 +196,8 @@ def main(
     problems = check(
         cfg, [guard.__name__ for guard in (*guards.ALL, *guards.CONFIRM)], layout=active_layout
     )
-    if check_tamper.should_enforce_in_repo(root):
-        problems.extend(check_tamper.verify(root))
+    if check_tamper.should_enforce_in_repo(effective_root):
+        problems.extend(check_tamper.verify(effective_root))
     if problems:
         print(f"CONTROLS WEAKENED: {len(problems)} problem(s)")
         for problem in problems:
@@ -193,7 +205,7 @@ def main(
         print("--- fix hint ---")
         print(_hint(active_layout))
         return 1
-    markers = count_markers(root, cfg.untrusted.exempt_paths)
+    markers = count_markers(effective_root, cfg.untrusted.exempt_paths)
     gate_count = len(cfg.controls.required_gates)
     guard_count = len(cfg.controls.required_guards)
     print(f"CONTROLS INTACT ({gate_count} gate(s), {guard_count} guard(s))")

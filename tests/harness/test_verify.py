@@ -1043,3 +1043,59 @@ def test_run_gates_parallel_handles_cancelled_pending_futures(tmp_path: Path) ->
     assert not ok
     assert report.startswith("Passed: (none)\nGATE FAILED: g0")
     assert "g0-failed-early" in report
+
+
+@pytest.mark.parametrize(
+    ("script_name", "expects_config"),
+    [
+        ("check_secrets.py", True),
+        ("check_untrusted.py", True),
+        ("check_controls.py", True),
+        ("check_code_risks.py", True),
+        ("check_structure.py", False),
+    ],
+)
+def test_resolve_command_passes_repo_root_to_all_core_scanners_in_external_mode(
+    tmp_path: Path, script_name: str, expects_config: bool
+) -> None:
+    target = tmp_path / "thin_target"
+    target.mkdir()
+    ext_cfg = target / ".harness" / "config.toml"
+    ext_cfg.parent.mkdir(parents=True)
+    ext_cfg.write_text("", encoding="utf-8")
+
+    cmd = verify.resolve_command(
+        ("python", f"scripts/harness/{script_name}"),
+        repo_root=target,
+        harness_root=verify.REPO_ROOT,
+        config_path=ext_cfg,
+    )
+
+    assert Path(cmd[1]) == verify.REPO_ROOT / "scripts/harness" / script_name
+    assert "--repo-root" in cmd
+    assert str(target) in cmd
+    if expects_config:
+        assert "--config" in cmd
+        assert str(ext_cfg) in cmd
+    else:
+        assert "--config" not in cmd
+
+
+def test_format_failure_thin_repo_suggests_kuara_verify(tmp_path: Path) -> None:
+    target = tmp_path / "thin_target"
+    (target / ".harness").mkdir(parents=True)
+    (target / ".harness" / "config.toml").write_text("", encoding="utf-8")
+
+    def failing_runner(_cmd: Sequence[str], _timeout: int) -> RunResult:
+        return RunResult(1, "boom")
+
+    ok, report = verify.run_gates(
+        (gate("secrets"),),
+        failing_runner,
+        root=target,
+        harness_root=verify.REPO_ROOT,
+        config_path=target / ".harness" / "config.toml",
+    )
+
+    assert not ok
+    assert "Re-run `kuara verify` (add `--fast` between tasks)." in report

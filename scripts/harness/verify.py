@@ -41,6 +41,18 @@ MAX_LINES = 40
 _MAX_DEFAULT_JOBS = 4
 JOBS_ENV = "HARNESS_VERIFY_JOBS"
 _INVENTORY_SCANNERS = frozenset({"check_secrets.py", "check_untrusted.py", "check_code_risks.py"})
+_REPO_ROOT_SCANNERS = frozenset(
+    {
+        "check_secrets.py",
+        "check_untrusted.py",
+        "check_controls.py",
+        "check_code_risks.py",
+        "check_structure.py",
+    }
+)
+_CONFIG_SCANNERS = frozenset(
+    {"check_secrets.py", "check_untrusted.py", "check_controls.py", "check_code_risks.py"}
+)
 SUCCESS_BANNER = "ALL GATES PASSED"
 NO_STACK_WARNING = (
     "WARNING: no stack gates configured (see harness.toml and the harness-setup skill)"
@@ -103,7 +115,18 @@ def _no_stack_warning(layout: config.Layout) -> str:
     )
 
 
-def _rerun_hint(layout: config.Layout) -> str:
+def _is_thin_repo(root: Path, harness_root: Path, layout: config.Layout) -> bool:
+    return (
+        layout == config.DOTDIR_LAYOUT
+        and root.resolve() != harness_root.resolve()
+        and not (root / layout.core_rel).is_file()
+        and not (root / layout.runtime_rel).is_dir()
+    )
+
+
+def _rerun_hint(layout: config.Layout, *, thin_repo: bool = False) -> str:
+    if thin_repo:
+        return "Re-run `kuara verify` (add `--fast` between tasks)."
     if layout == config.SOURCE_LAYOUT:
         return RERUN
     return (
@@ -111,7 +134,11 @@ def _rerun_hint(layout: config.Layout) -> str:
     )
 
 
-def _stale_shim_hint(layout: config.Layout) -> str:
+def _stale_shim_hint(layout: config.Layout, *, thin_repo: bool = False) -> str:
+    if thin_repo:
+        return (
+            "The virtual-environment shim is stale. Run `kuara doctor`, then `uv sync --reinstall`."
+        )
     if layout == config.SOURCE_LAYOUT:
         return STALE_SHIM_HINT
     return (
@@ -198,11 +225,17 @@ def resolve_command(
             rewritten = _resolve_external_token(norm, repo_root, harness_root, harness_layout)
             if rewritten is not None:
                 resolved[idx] = rewritten
-        if any(Path(token).name == "check_secrets.py" for token in resolved):
-            if "--repo-root" not in resolved:
-                resolved.extend(["--repo-root", str(repo_root)])
-            if config_path is not None and "--config" not in resolved:
-                resolved.extend(["--config", str(config_path)])
+        if (
+            any(Path(token).name in _REPO_ROOT_SCANNERS for token in resolved)
+            and "--repo-root" not in resolved
+        ):
+            resolved.extend(["--repo-root", str(repo_root)])
+        if (
+            config_path is not None
+            and any(Path(token).name in _CONFIG_SCANNERS for token in resolved)
+            and "--config" not in resolved
+        ):
+            resolved.extend(["--config", str(config_path)])
     return resolved
 
 
@@ -371,6 +404,7 @@ def format_failure(
     max_lines: int = MAX_LINES,
     *,
     layout: config.Layout | None = None,
+    thin_repo: bool = False,
 ) -> str:
     active_layout = config.detect_layout(REPO_ROOT) if layout is None else layout
     lines = [line for line in result.output.splitlines() if line.strip()]
@@ -385,7 +419,7 @@ def format_failure(
     lowered = result.output.lower()
     diagnoses: list[str] = []
     if STALE_SHIM in lowered:
-        diagnoses.append(_stale_shim_hint(active_layout))
+        diagnoses.append(_stale_shim_hint(active_layout, thin_repo=thin_repo))
     if (
         "module not installed" in lowered
         or "missing or corrupted provider plugins" in lowered
@@ -396,7 +430,7 @@ def format_failure(
         diagnoses.append(NODE_MODULES_HINT)
     if diagnoses:
         report += ["--- environment diagnosis ---", *diagnoses]
-    report += ["--- fix hint ---", gate.hint, _rerun_hint(active_layout)]
+    report += ["--- fix hint ---", gate.hint, _rerun_hint(active_layout, thin_repo=thin_repo)]
     return "\n".join(report)
 
 
@@ -443,6 +477,8 @@ def _format_gate_failure(
     skipped_entries: Sequence[tuple[int, str]],
     max_lines: int,
     layout: config.Layout,
+    *,
+    thin_repo: bool = False,
 ) -> str:
     passed = [g.name for idx, g, _ in eligible if idx < fail_idx]
     skipped = [msg for idx, msg in skipped_entries if idx < fail_idx]
@@ -450,7 +486,7 @@ def _format_gate_failure(
     report = [
         header,
         *skipped,
-        format_failure(fail_gate, fail_result, max_lines, layout=layout),
+        format_failure(fail_gate, fail_result, max_lines, layout=layout, thin_repo=thin_repo),
     ]
     return "\n".join(report)
 
@@ -468,6 +504,7 @@ def run_gates(
 ) -> tuple[bool, str]:
     """Run gates in order; conditional gates without matching files are skipped, not failed."""
     active_layout = _layout_for_config(root, config_path) if layout is None else layout
+    thin_repo = _is_thin_repo(root, harness_root, active_layout)
     cache: dict[str, bool] = {}
     skipped_entries: list[tuple[int, str]] = []
     eligible: list[tuple[int, Gate, list[str]]] = []
@@ -501,7 +538,14 @@ def run_gates(
                 result = _invoke(idx, gate, cmd)
                 if result.returncode != 0:
                     return False, _format_gate_failure(
-                        idx, gate, result, eligible, skipped_entries, max_lines, active_layout
+                        idx,
+                        gate,
+                        result,
+                        eligible,
+                        skipped_entries,
+                        max_lines,
+                        active_layout,
+                        thin_repo=thin_repo,
                     )
         else:
             workers = min(max_workers, len(eligible))
@@ -541,6 +585,7 @@ def run_gates(
                     skipped_entries,
                     max_lines,
                     active_layout,
+                    thin_repo=thin_repo,
                 )
     finally:
         if inv_path is not None:

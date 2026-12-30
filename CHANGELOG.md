@@ -4,6 +4,13 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.7.1] - 2026-12-30
+
+### Corrigido
+
+- **Fallback de `core.toml` e scanners core em consumidores *Thin-Repo* (`kuara verify`):** corrige `scripts/harness/config.py` para fazer fallback automático para o `harness/core.toml` e packs/policies do pacote instalado ao carregar `.harness/config.toml` em modo *Thin-Repo* (mantendo *fail-closed* quando `.harness/runtime/` existe em modo `--vendored` e `.harness/core.toml` está ausente); propaga `--repo-root` e `--config` em `scripts/harness/verify.py` para todos os scanners core (`check_secrets.py`, `check_untrusted.py`, `check_controls.py`, `check_code_risks.py`, `check_structure.py`) e ajusta o hint de reexecução em modo *Thin-Repo* para `kuara verify`.
+- **UX de recomendação em `scripts/harness/catalog.py`:** atualiza `Suggested command:` emitido por `kuara recommend` para `kuara init ...` em vez de `python scripts/harness/cli.py init ...`.
+
 ## [0.7.0] - 2026-12-30
 
 ### Adicionado

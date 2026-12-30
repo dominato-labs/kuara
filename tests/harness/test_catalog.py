@@ -305,7 +305,7 @@ def test_recommend_simple_python_repo_returns_profile_one(
     assert rec.profile == 1
     assert "python" in rec.packs
     assert "--packs python" in rec.suggested_command
-    assert "cli.py init" in rec.suggested_command
+    assert "kuara init" in rec.suggested_command
     assert "pr-via-rest-api" not in rec.skills
     assert rec.reasons["python"]
     assert snapshot_files(target) == before
