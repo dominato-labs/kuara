@@ -1,7 +1,7 @@
 # Progresso: Onda P2-A — Reorganização dos 16 Packs em 3 Camadas, Desacoplamento MCP-03 e Pinning TOFU MCP-02
 
 - **Feature:** `wave-p2a-packs-3layers-mcp02` em `specs/wave-p2a-packs-3layers-mcp02/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,17 +13,23 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P2-A (`0.4.0 -> 0.5.0`, `ADR-0007`)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Pesquisa de contratos, `requirements.md` (Gate 1 aprovado), `design.md` (Gate 2 aprovado), `tasks.md` (Gate 3 aprovado), Fatia 1 (`1.1` + `1.2`: `python` PT-BR, `node` multi-lockfile, `web-bff` `bff-security`, `terraform` `*.tofu`, desacoplamento `MCP-03`), Fatia 2 (`2.1` + `2.2`: Camada 1 `ai-agents`, Camada 2 `harness/policies/{research,release}` + `[policies]`, Camada 3 `harness/packs-contrib/{azure-cloud,databricks,bi-pbip}`, `_guards_integrity.py`, `check_changelog.py`, `harness.toml`), Fatia 3 (`3.1` + `3.2`: `detect_node_package_manager` e heurísticas `PACK-01`..`PACK-16` em `scripts/harness/catalog.py`), Fatia 4 (`4.1` + `4.2`: `MCP-02` TOFU em `mcp_catalog.py` e `doctor.py`), Fatia 5 (`5.1` + `5.2`: `ADR-0007`, `README.md`, `docs/CATALOG.md`, `CHANGELOG.md` `0.5.0` e bump sincronizado `0.4.0 -> 0.5.0`)
-- **Em andamento:** Aguardando execução humana do nó `6.1` (`check_tamper.py --update`)
-- **Bloqueios e anti-loop:** nenhum (`baseline.json` intacto por regra até fatia humana `6.1`)
-- **Próximo passo:** Pausa `WAITING_HUMAN` no nó `6.1` (`uv run python scripts/harness/check_tamper.py --update`) antes do checkpoint final `7.1`
+- **Concluído:** Pesquisa de contratos, `requirements.md` (Gate 1 aprovado), `design.md` (Gate 2 aprovado), `tasks.md` (Gate 3 aprovado), Fatias `1.1..5.2` (`d43b72c`, `64a7339`, `087df82`, `f9f9f08`, `9aba834`), Fatia humana `6.1` (`baa4a12`, `harness/baseline.json` selado `31/31`) e Checkpoint final `7.1` (`verify.py` `15/15` `ALL GATES PASSED`, `code-reviewer` e `security-auditor` aprovados)
+- **Em andamento:** Gate 4 (`Implement` / `Review`) concluído; pronto para revisão da sessão coordenadora `72129a32-89e8-46d2-9bdb-2104c5edeb3d` e permissão de PR pelo usuário
+- **Bloqueios e anti-loop:** nenhum
+- **Próximo passo:** Notificar a sessão coordenadora sobre a conclusão do Gate 4 (PR mantido fechado até permissão explícita do usuário)
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` (`SPEC VALID`) | human=`approved` (2026-12-30, sessão coordenadora `72129a32-89e8-46d2-9bdb-2104c5edeb3d`)
 - [x] Gate 2 (Design): sensor=`pass` (`SPEC VALID` com `## Segurança`) | human=`approved` (2026-12-30, sessão coordenadora `72129a32-89e8-46d2-9bdb-2104c5edeb3d`)
 - [x] Gate 3 (Tasks): sensor=`pass` (`SPEC VALID`) | human=`approved` (2026-12-30, sessão coordenadora `72129a32-89e8-46d2-9bdb-2104c5edeb3d`)
-- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify` completo verde + `git diff --stat` relido + `VEREDITO: PASS` do revisor independente
+- [x] Gate 4 (Implement): sensor=`pass` (`15/15 ALL GATES PASSED`) | review=`pass` (`code-reviewer` + `security-auditor`) | human=`approved` (`6.1` selado em `baa4a12`)
+
+## Revisão Independente
+
+- **code-reviewer:** VEREDITO: PASS (`0` blockers, `0` majors, 2 minors informativos)
+- **security-auditor:** VEREDITO: PASS (`0` blockers, `0` majors, 2 minors informativos)
+- **verify.py completo:** `ALL GATES PASSED (secrets, untrusted, controls, code-risks, specs, structure, ruff-format, ruff-lint, pyright, pytest, test-determinism, test-integrity, changelog-version-sync, release-version-bump, spec-board-mcp)` (15/15, exit `0`)
 
 ## Recall (Decisões Recentes)
 

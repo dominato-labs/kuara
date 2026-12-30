@@ -105,8 +105,8 @@ Regras do plano:
     - _Requisitos: 9.2, 9.4_
     - _Depende de: 5.2_
 
-- [ ] 7. Checkpoint final: `verify.py` completo (`15/15`) e auditoria independente (`code-reviewer` + `security-auditor`)
-  - [ ] 7.1 Executar `verify.py` completo, revisar `git diff --stat`, obter auditoria independente e registrar evidência final em `progress.md`
+- [x] 7. Checkpoint final: `verify.py` completo (`15/15`) e auditoria independente (`code-reviewer` + `security-auditor`)
+  - [x] 7.1 Executar `verify.py` completo, revisar `git diff --stat`, obter auditoria independente e registrar evidência final em `progress.md`
     - Executar `uv run python scripts/harness/verify.py` após a última edição e confirmar `15/15` gates com `ALL GATES PASSED` e código `0`.
     - Releitura completa de `git diff --stat` confirmando zero arquivos fora do escopo, `0` linhas alteradas nos arquivos de governança humana pelos agentes e zero segredos ou enfraquecimento de sensores.
     - Obter `VEREDITO: PASS` independente do `code-reviewer` e do `security-auditor` em contexto novo e registrar a evidência final em `specs/wave-p2a-packs-3layers-mcp02/progress.md`.
