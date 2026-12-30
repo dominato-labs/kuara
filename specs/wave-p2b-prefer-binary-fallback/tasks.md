@@ -107,8 +107,8 @@ Regras do plano:
     - _Requisitos: 10.4_
     - _Depende de: 5.2_
 
-- [ ] 7. Bloco 7 — Checkpoint Final e Revisão Independente
-  - [ ] 7.1 Executar `verify.py` completo (`15/15`), revisar `git diff --stat`, conduzir auditoria independente (`code-reviewer` + `security-auditor`) e registrar evidência final
+- [x] 7. Bloco 7 — Checkpoint Final e Revisão Independente
+  - [x] 7.1 Executar `verify.py` completo (`15/15`), revisar `git diff --stat`, conduzir auditoria independente (`code-reviewer` + `security-auditor`) e registrar evidência final
     - Executar `uv run python scripts/harness/verify.py` após a última edição e confirmar `15/15` gates verdes (`ALL GATES PASSED`, código `0`).
     - Releitura completa de `git diff --stat` confirmando zero arquivos fora do escopo, `0` linhas alteradas por agentes nos arquivos sob governança humana e zero segredos ou enfraquecimento de sensores.
     - Conduzir revisão independente em contexto novo com `code-reviewer` e `security-auditor` até obter `VEREDITO: PASS` em ambos e registrar a evidência final em `specs/wave-p2b-prefer-binary-fallback/progress.md`.
