@@ -745,7 +745,7 @@ def test_mcp01_spec_board_uses_kuara_refs() -> None:
     spec_board = _server_map(catalog)["spec-board-mcp"]
     assert spec_board.maintainer == "kuara"
     assert spec_board.verified_at == "2026-12-29"
-    assert spec_board.official_docs_url == "https://github.com/MatheusR0drigues/kuara"
+    assert spec_board.official_docs_url == "https://github.com/dominato-labs/kuara"
 
     expected_entry_path = "/path/to/kuara/packages/spec-board-mcp/dist/server.mjs"
     for client in ("antigravity", "claude_code", "claude_desktop"):

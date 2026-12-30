@@ -146,7 +146,7 @@ NATIVE_MANIFEST_FILES = (
     ".antigravity-plugin/plugin.json",
     "gemini-extension.json",
 )
-CANONICAL_REPO_URL = "https://github.com/MatheusR0drigues/kuara"
+CANONICAL_REPO_URL = "https://github.com/dominato-labs/kuara"
 CANONICAL_OWNER_URL = "https://github.com/MatheusR0drigues"
 NATIVE_LICENSE = "MIT"
 _SEMVER_RE = re.compile(
