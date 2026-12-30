@@ -89,6 +89,13 @@ HOOK_CALL = re.compile(r"\bhook\s+([\w-]+)\s+--agent\s+([\w-]+)")
 HARNESS_COMMAND = re.compile(
     r"^python3?\s+\.\./scripts/harness/cli\.py\s+hook\s+[\w-]+\s+--agent\s+antigravity$"
 )
+_THIN_HOOK_CALL_RE = re.compile(r"(?:^|\s)kuara\s+hook\b")
+_AG_THIN_COMMAND_RE = re.compile(r"^kuara\s+hook\s+[\w-]+\s+--agent\s+antigravity$")
+_CLAUDE_THIN_COMMAND_RE = re.compile(r"^kuara\s+hook\s+[\w-]+\s+--agent\s+claude$", re.ASCII)
+_CLAUDE_PLUGIN_ROOT_COMMAND_RE = re.compile(
+    r'^python3?\s+"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/harness/cli\.py"\s+hook\s+[\w-]+\s+--agent\s+claude$',
+    re.ASCII,
+)
 CLAUDE_HOOKS_FILE = dialect.CLAUDE_HOOKS_REL
 CLAUDE_AGENT = "claude"
 CLAUDE_PROJECT_DIR = dialect.CLAUDE_PROJECT_DIR
@@ -115,6 +122,21 @@ PLUGIN_NAME = "kuara"
 PLUGIN_FIELDS = ("displayName", "version", "description")
 PLUGIN_ROOT_FORBIDDEN = ("hooks.json",)
 PLUGIN_ANYWHERE_FORBIDDEN = ("mcp_config.json",)
+NATIVE_MANIFEST_FILES = (
+    ".claude-plugin/marketplace.json",
+    ".claude-plugin/plugin.json",
+    ".antigravity-plugin/plugin.json",
+    "gemini-extension.json",
+)
+CANONICAL_REPO_URL = "https://github.com/MatheusR0drigues/kuara"
+CANONICAL_OWNER_URL = "https://github.com/MatheusR0drigues"
+NATIVE_LICENSE = "MIT"
+_SEMVER_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
+_MCP_FORBIDDEN_REFS = ("mcp_config.json", ".mcp.json")
 OTHER_IDE_DIRS = frozenset({".claude", ".kiro", ".codex"})
 PLUGIN_FORBIDDEN_DIRS = OTHER_IDE_DIRS
 RESERVED_AGENT_NAMES = frozenset({"self", "browser", "research", "deepagent", "review-agent"})
@@ -514,6 +536,37 @@ def check_claude_rules(root: Path) -> list[str]:
     ]
 
 
+def _sha256_lf(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def check_project_rules_parity(root: Path) -> list[str]:
+    """Verify LF-normalized SHA-256 body parity between `.agents/rules/` and `.harness/project/`."""
+    project_dir = root / ".harness" / "project"
+    if not project_dir.is_dir():
+        return []
+    rules_dir = root / ".agents" / "rules"
+    errors: list[str] = []
+    for stem in config.INIT_TEMPLATE_NAMES:
+        canonical = project_dir / f"{stem}.md"
+        mirror = rules_dir / f"{stem}.md"
+        if (
+            canonical.is_file()
+            and not canonical.is_symlink()
+            and mirror.is_file()
+            and not mirror.is_symlink()
+        ):
+            canon_digest = _sha256_lf(read(canonical).strip())
+            mirror_digest = _sha256_lf(body_of(read(mirror)).strip())
+            if canon_digest != mirror_digest:
+                errors.append(
+                    f".agents/rules/{stem}.md: body differs from canonical "
+                    f".harness/project/{stem}.md (sync both files)"
+                )
+    return errors
+
+
 def check_rules(root: Path) -> list[str]:
     if "antigravity" not in _active_providers(root):
         return []
@@ -716,6 +769,11 @@ def _is_standalone_kit_guidance(path: Path, root: Path) -> bool:
 def check_references(root: Path) -> list[str]:
     errors: list[str] = []
     is_standalone = not (root / PLUGIN / "plugin.json").is_file()
+    is_thin_repo = (
+        is_standalone
+        and config.detect_layout(root) == config.DOTDIR_LAYOUT
+        and not (root / ".harness" / "runtime").exists()
+    )
     for path in guidance_files(root):
         text = read(path)
         rel_path = rel(path, root)
@@ -726,6 +784,13 @@ def check_references(root: Path) -> list[str]:
             for r in refs
             if not (root / r).exists()
             and not (is_standalone and r == "docs/adr/")
+            and not (
+                is_thin_repo
+                and (
+                    r in {".harness/runtime/", ".harness/core.toml"}
+                    or (relax_kit and r.startswith(".harness/runtime/"))
+                )
+            )
             and not (relax_kit and r == ".agents/mcp_config.json")
             and not (relax_kit and r.startswith(STANDALONE_OPTIONAL_PREFIXES))
         }
@@ -890,8 +955,11 @@ def _check_entry(
     calls = 0
     for command in entry.commands:
         normalized_cmd = command.replace("\\", "/")
-        calls_cli = cli_rel in normalized_cmd or any(
-            candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS
+        is_thin_call = _THIN_HOOK_CALL_RE.search(normalized_cmd) is not None
+        calls_cli = (
+            is_thin_call
+            or cli_rel in normalized_cmd
+            or any(candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS)
         )
         command_errors: list[str] = []
         if calls_cli or entry.owner == "kit" or dialect.QUOTES_RULE_APPLIES_TO_THIRD_PARTY:
@@ -901,12 +969,18 @@ def _check_entry(
                 command, event, entry.matcher, entry_label, cli_rel=cli_rel
             )
             command_errors += call_errors
-            if event in HOOK_EVENTS and (
-                cli_rel not in normalized_cmd
-                or (not command_errors and not expected_command.match(command.strip()))
+            stripped_cmd = command.strip()
+            matches_exact = (
+                cli_rel in normalized_cmd and expected_command.match(stripped_cmd) is not None
+            ) or _AG_THIN_COMMAND_RE.fullmatch(stripped_cmd) is not None
+            if (
+                event in HOOK_EVENTS
+                and not matches_exact
+                and (not command_errors or (cli_rel not in normalized_cmd and not is_thin_call))
             ):
                 command_errors.append(
                     f"{entry_label}: harness call must be exactly "
+                    f"`kuara hook {HOOK_EVENTS[event]} --agent {AGENT}` or "
                     f"`python ../{cli_rel} hook {HOOK_EVENTS[event]} --agent {AGENT}`"
                 )
             if harness_event is not None and not command_errors:
@@ -940,8 +1014,13 @@ def _check_claude_command(
             "whitespace (the shell does not split on them)"
         )
     stripped = command.strip(" ")
-    allowed_quoted = expected.fullmatch(stripped) or (
-        cli_rel == ".harness/runtime/cli.py" and CLAUDE_PACK_HOOK_COMMAND_RE.fullmatch(stripped)
+    allowed_quoted = (
+        expected.fullmatch(stripped) is not None
+        or _CLAUDE_PLUGIN_ROOT_COMMAND_RE.fullmatch(stripped) is not None
+        or (
+            cli_rel == ".harness/runtime/cli.py"
+            and CLAUDE_PACK_HOOK_COMMAND_RE.fullmatch(stripped) is not None
+        )
     )
     if '"' in command and not allowed_quoted:
         errors.append(
@@ -999,8 +1078,13 @@ def _check_claude_entry(
     calls = 0
     for command in entry.commands:
         normalized_cmd = command.replace("\\", "/")
-        calls_cli = cli_rel in normalized_cmd or any(
-            candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS
+        is_thin_call = _THIN_HOOK_CALL_RE.search(normalized_cmd) is not None
+        is_plugin_root_call = "${CLAUDE_PLUGIN_ROOT}/scripts/harness/cli.py" in normalized_cmd
+        calls_cli = (
+            is_thin_call
+            or is_plugin_root_call
+            or cli_rel in normalized_cmd
+            or any(candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS)
         )
         command_errors: list[str] = []
         if calls_cli or entry.owner == "kit" or adapter.quotes_rule_applies_to_third_party:
@@ -1016,17 +1100,32 @@ def _check_claude_entry(
                 command, entry.event, entry.matcher, entry.label, cli_rel=cli_rel
             )
             command_errors += call_errors
-            if entry.event in CLAUDE_HOOK_EVENTS and (
-                cli_rel not in normalized_cmd
-                or (not command_errors and not harness_command.fullmatch(command.strip(" ")))
+            stripped_cmd = command.strip(" ")
+            matches_exact = (
+                (cli_rel in normalized_cmd and harness_command.fullmatch(stripped_cmd) is not None)
+                or _CLAUDE_THIN_COMMAND_RE.fullmatch(stripped_cmd) is not None
+                or _CLAUDE_PLUGIN_ROOT_COMMAND_RE.fullmatch(stripped_cmd) is not None
+            )
+            if (
+                entry.event in CLAUDE_HOOK_EVENTS
+                and not matches_exact
+                and (
+                    not command_errors
+                    or (
+                        cli_rel not in normalized_cmd
+                        and not is_thin_call
+                        and not is_plugin_root_call
+                    )
+                )
             ):
                 migrate_hint = (
                     f"; run `python {cli_rel} init --force` to migrate"
-                    if command.strip(" ") in dialect.LEGACY_KIT_COMMANDS
+                    if stripped_cmd in dialect.LEGACY_KIT_COMMANDS
                     else ""
                 )
                 command_errors.append(
                     f"{entry.label}: harness call must be exactly "
+                    f"`kuara hook {CLAUDE_HOOK_EVENTS[entry.event]} --agent {CLAUDE_AGENT}` or "
                     f'`python "{CLAUDE_PROJECT_DIR}/{cli_rel}" hook '
                     f"{CLAUDE_HOOK_EVENTS[entry.event]} --agent {CLAUDE_AGENT}`{migrate_hint}"
                 )
@@ -1451,6 +1550,7 @@ def _check_plugin_skills(
     skills = plugin / "skills"
     errors: list[str] = []
     resolved_plugin = plugin.resolve()
+    resolved_plugin_scripts = (plugin / "scripts").resolve()
     skill_folders = (
         sorted(d for d in plugin_tree.dirs if d.parent == skills)
         if plugin_tree is not None
@@ -1468,6 +1568,10 @@ def _check_plugin_skills(
                     f"{rel(skill, root)}: `{ref}` escapes plugin/ and breaks once the plugin is "
                     "installed globally"
                 )
+            elif target.parent == resolved_plugin_scripts and target.name in SHARED_SCRIPTS:
+                canonical = root / "scripts" / "harness" / target.name
+                if not canonical.is_file():
+                    errors.append(f"{rel(skill, root)}: `{ref}` does not exist")
             elif not target.exists():
                 errors.append(f"{rel(skill, root)}: `{ref}` does not exist")
     if skills.is_dir():
@@ -1571,21 +1675,17 @@ def _check_plugin_agents(plugin: Path, root: Path) -> list[str]:
 
 def _check_plugin_scripts(plugin: Path, root: Path) -> list[str]:
     scripts = plugin / "scripts"
-    if not scripts.is_dir():
-        return []
     errors: list[str] = []
     for name in SHARED_SCRIPTS:
         copy = scripts / name
         canonical = root / "scripts" / "harness" / name
-        if not copy.is_file():
-            errors.append(f"{rel(copy, root)}: file is missing")
-        elif not canonical.is_file():
-            errors.append(f"scripts/harness/{name}: canonical copy is missing")
-        elif copy.read_bytes() != canonical.read_bytes():
+        if copy.exists() or copy.is_symlink():
             errors.append(
-                f"{rel(copy, root)}: differs from scripts/harness/{name}; copy the canonical file "
-                "byte for byte"
+                f"{rel(copy, root)}: duplicate shared script forbidden in source checkout; "
+                f"canonical source lives in scripts/harness/{name} and is materialized on build"
             )
+        if not canonical.is_file():
+            errors.append(f"scripts/harness/{name}: canonical copy is missing")
     return errors
 
 
@@ -1603,6 +1703,167 @@ def check_plugin(root: Path, *, _plugin_tree: _TreeSnapshot | None = None) -> li
     ]
 
 
+def _find_mcp_servers_paths(obj: object, prefix: str = "") -> list[str]:
+    paths: list[str] = []
+    if isinstance(obj, dict):
+        for key, value in cast(dict[str, object], obj).items():
+            loc = f"{prefix}.{key}" if prefix else key
+            if key.lower() == "mcpservers":
+                paths.append(loc)
+            paths.extend(_find_mcp_servers_paths(value, loc))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(cast(list[object], obj)):
+            paths.extend(_find_mcp_servers_paths(item, f"{prefix}[{idx}]"))
+    return paths
+
+
+def _require_str(table: dict[str, object], field: str, where: str, errors: list[str]) -> str | None:
+    value = table.get(field)
+    if not isinstance(value, str) or not value.strip():
+        errors.append(f'{where}: "{field}" must be a non-empty string')
+        return None
+    return value.strip()
+
+
+def _check_semver_field(
+    table: dict[str, object],
+    field: str,
+    where: str,
+    errors: list[str],
+    expected_version: str | None = None,
+) -> str | None:
+    value = _require_str(table, field, where, errors)
+    if value is None:
+        return None
+    if _SEMVER_RE.fullmatch(value) is None:
+        errors.append(f'{where}: "{field}" (`{value}`) must be valid SemVer')
+        return None
+    if expected_version is not None and value != expected_version:
+        errors.append(f'{where}: "{field}" (`{value}`) must match `{expected_version}`')
+    return value
+
+
+def _check_exact_str(
+    table: dict[str, object], field: str, expected: str, where: str, errors: list[str]
+) -> None:
+    value = table.get(field)
+    if value != expected:
+        errors.append(f'{where}: "{field}" must be "{expected}"')
+
+
+def _check_marketplace_manifest(
+    table: dict[str, object], where: str, expected_version: str | None, errors: list[str]
+) -> None:
+    _check_exact_str(table, "name", PLUGIN_NAME, where, errors)
+    owner = table.get("owner")
+    if not isinstance(owner, dict):
+        errors.append(f'{where}: "owner" must be a JSON object')
+    else:
+        owner_table = cast(dict[str, object], owner)
+        _require_str(owner_table, "name", f"{where} (owner)", errors)
+        _check_exact_str(owner_table, "url", CANONICAL_OWNER_URL, f"{where} (owner)", errors)
+
+    metadata_version: str | None = None
+    metadata = table.get("metadata")
+    if not isinstance(metadata, dict):
+        errors.append(f'{where}: "metadata" must be a JSON object')
+    else:
+        meta_table = cast(dict[str, object], metadata)
+        metadata_version = _check_semver_field(
+            meta_table, "version", f"{where} (metadata)", errors, expected_version
+        )
+        _require_str(meta_table, "description", f"{where} (metadata)", errors)
+
+    plugins = table.get("plugins")
+    if not isinstance(plugins, list) or not plugins:
+        errors.append(f'{where}: "plugins" must be a non-empty list')
+        return
+    for idx, raw_entry in enumerate(cast(list[object], plugins)):
+        entry_where = f"{where} (plugins[{idx}])"
+        if not isinstance(raw_entry, dict):
+            errors.append(f"{entry_where}: must be a JSON object")
+            continue
+        entry = cast(dict[str, object], raw_entry)
+        if idx == 0:
+            _check_exact_str(entry, "name", PLUGIN_NAME, entry_where, errors)
+        else:
+            _require_str(entry, "name", entry_where, errors)
+        _require_str(entry, "source", entry_where, errors)
+        _check_semver_field(
+            entry,
+            "version",
+            entry_where,
+            errors,
+            metadata_version if metadata_version is not None else expected_version,
+        )
+        _require_str(entry, "description", entry_where, errors)
+        _check_exact_str(entry, "license", NATIVE_LICENSE, entry_where, errors)
+        _check_exact_str(entry, "repository", CANONICAL_REPO_URL, entry_where, errors)
+
+
+def check_native_manifests(root: Path) -> list[str]:
+    """Validate the 4 root marketplace/IDE manifests when running on the source repo."""
+    plugin_manifest = root / PLUGIN / "plugin.json"
+    if not plugin_manifest.is_file():
+        return []
+
+    expected_version: str | None = None
+    try:
+        plugin_data = json.loads(read(plugin_manifest))
+    except json.JSONDecodeError:
+        plugin_data = None
+    if isinstance(plugin_data, dict):
+        raw_ver = cast(dict[str, object], plugin_data).get("version")
+        if isinstance(raw_ver, str) and _SEMVER_RE.fullmatch(raw_ver.strip()) is not None:
+            expected_version = raw_ver.strip()
+
+    errors: list[str] = []
+    for manifest_rel in NATIVE_MANIFEST_FILES:
+        path = root / manifest_rel
+        if not path.is_file():
+            errors.append(f"{manifest_rel}: file is missing")
+            continue
+        raw_text = read(path)
+        if "{{" in raw_text or "}}" in raw_text:
+            errors.append(f"{manifest_rel}: contains unresolved placeholder")
+        lowered = raw_text.lower()
+        for forbidden_ref in _MCP_FORBIDDEN_REFS:
+            if forbidden_ref in lowered:
+                errors.append(
+                    f"{manifest_rel}: MCP config references (`{forbidden_ref}`) are forbidden"
+                )
+        data = _load_json(path, root, errors)
+        if data is None:
+            continue
+        if not isinstance(data, dict):
+            errors.append(f"{manifest_rel}: must be a JSON object")
+            continue
+        table = cast(dict[str, object], data)
+        for mcp_path in _find_mcp_servers_paths(table):
+            errors.append(f'{manifest_rel}: forbidden key "mcpServers" at `{mcp_path}`')
+        if manifest_rel == ".claude-plugin/marketplace.json":
+            _check_marketplace_manifest(table, manifest_rel, expected_version, errors)
+            continue
+
+        _check_exact_str(table, "name", PLUGIN_NAME, manifest_rel, errors)
+        _check_semver_field(table, "version", manifest_rel, errors, expected_version)
+        _require_str(table, "description", manifest_rel, errors)
+        _check_exact_str(table, "license", NATIVE_LICENSE, manifest_rel, errors)
+        _check_exact_str(table, "repository", CANONICAL_REPO_URL, manifest_rel, errors)
+        _check_exact_str(table, "homepage", CANONICAL_REPO_URL, manifest_rel, errors)
+        if manifest_rel == ".claude-plugin/plugin.json":
+            _require_str(table, "skills", manifest_rel, errors)
+            _require_str(table, "agents", manifest_rel, errors)
+        elif manifest_rel == ".antigravity-plugin/plugin.json":
+            _require_str(table, "displayName", manifest_rel, errors)
+            _require_str(table, "rules", manifest_rel, errors)
+            _require_str(table, "skills", manifest_rel, errors)
+            _require_str(table, "agents", manifest_rel, errors)
+        elif manifest_rel == "gemini-extension.json":
+            _require_str(table, "contextFileName", manifest_rel, errors)
+    return errors
+
+
 def leak_files(
     root: Path,
     *,
@@ -1617,6 +1878,10 @@ def leak_files(
         found += sorted(
             p for p in plugin.rglob("*") if p.suffix in (".md", ".json") and p.is_file()
         )
+    for manifest_rel in NATIVE_MANIFEST_FILES:
+        manifest_path = root / manifest_rel
+        if manifest_path.is_file():
+            found.append(manifest_path)
     templates = root / "harness" / "templates"
     if templates.is_dir():
         found += sorted(p for p in templates.iterdir() if p.is_file())
@@ -1762,6 +2027,7 @@ CHECKS: tuple[Callable[[Path], list[str]], ...] = (
     check_agents_template,
     check_claude_md,
     check_rules,
+    check_project_rules_parity,
     check_claude_rules,
     check_skills,
     check_claude_skills,
@@ -1772,6 +2038,7 @@ CHECKS: tuple[Callable[[Path], list[str]], ...] = (
     check_catalog,
     check_mcp_catalog,
     check_plugin,
+    check_native_manifests,
     check_leaks,
     check_local_agents,
 )

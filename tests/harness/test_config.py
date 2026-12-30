@@ -2360,3 +2360,89 @@ heavy_swarm_tokens = ["ultra"]
                     f"[subagent_routing]\n{conflict_body}",
                 )
             )
+
+
+def test_resolve_repo_root_precedence_and_agents_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    explicit_dir = tmp_path / "explicit"
+    env_dir = tmp_path / "env_proj"
+    repo_with_agents = tmp_path / "agents_repo"
+    agents_subdir = repo_with_agents / ".agents"
+    plain_cwd = tmp_path / "plain"
+    for d in (explicit_dir, env_dir, agents_subdir, plain_cwd):
+        d.mkdir(parents=True)
+
+    # 1. Explicit --repo-root beats CLAUDE_PROJECT_DIR and .agents CWD.
+    assert (
+        config.resolve_repo_root(
+            explicit_dir,
+            cwd=agents_subdir,
+            env={"CLAUDE_PROJECT_DIR": str(env_dir)},
+        )
+        == explicit_dir.resolve()
+    )
+
+    # 2. CLAUDE_PROJECT_DIR beats .agents CWD and plain CWD.
+    assert (
+        config.resolve_repo_root(
+            None,
+            cwd=agents_subdir,
+            env={"CLAUDE_PROJECT_DIR": str(env_dir)},
+        )
+        == env_dir.resolve()
+    )
+
+    # 3. CWD == .agents/ resolves to its parent repository root.
+    assert config.resolve_repo_root(None, cwd=agents_subdir, env={}) == repo_with_agents.resolve()
+
+    # 4. Plain CWD falls back to resolved CWD.
+    assert config.resolve_repo_root(None, cwd=plain_cwd, env={}) == plain_cwd.resolve()
+
+    # 5. Missing path or regular file raises ValueError for both explicit and CLAUDE_PROJECT_DIR.
+    missing = tmp_path / "does-not-exist"
+    regular_file = tmp_path / "regular.txt"
+    regular_file.write_text("x", encoding="utf-8")
+
+    for bad in (missing, regular_file):
+        with pytest.raises(ValueError, match="--repo-root"):
+            config.resolve_repo_root(bad, cwd=plain_cwd, env={})
+        with pytest.raises(ValueError, match="CLAUDE_PROJECT_DIR"):
+            config.resolve_repo_root(None, cwd=plain_cwd, env={"CLAUDE_PROJECT_DIR": str(bad)})
+
+    # 6. Symlink is rejected for both explicit and CLAUDE_PROJECT_DIR.
+    sym_target = tmp_path / "sym_target"
+    sym_target.mkdir()
+    sym_dir = tmp_path / "sym_link"
+    try:
+        sym_dir.symlink_to(sym_target, target_is_directory=True)
+    except OSError:
+        sym_dir.mkdir()
+        orig_is_symlink = Path.is_symlink
+        orig_islink = os.path.islink
+
+        def fake_is_symlink(self: Path) -> bool:
+            return self == sym_dir or orig_is_symlink(self)
+
+        def fake_islink(path: str | os.PathLike[str]) -> bool:
+            return Path(path) == sym_dir or orig_islink(path)
+
+        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+        monkeypatch.setattr(os.path, "islink", fake_islink)
+
+    with pytest.raises(ValueError, match="symlink"):
+        config.resolve_repo_root(sym_dir, cwd=plain_cwd, env={})
+    with pytest.raises(ValueError, match="symlink"):
+        config.resolve_repo_root(None, cwd=plain_cwd, env={"CLAUDE_PROJECT_DIR": str(sym_dir)})
+
+    # 7. detect_layout recognizes .harness/project/ and .harness/baseline.json as DOTDIR_LAYOUT.
+    project_only = tmp_path / "thin_project"
+    (project_only / ".harness" / "project").mkdir(parents=True)
+    assert config.detect_layout(project_only) == config.DOTDIR_LAYOUT
+
+    baseline_only = tmp_path / "thin_baseline"
+    (baseline_only / ".harness").mkdir(parents=True)
+    (baseline_only / ".harness" / "baseline.json").write_text("{}", encoding="utf-8")
+    assert config.detect_layout(baseline_only) == config.DOTDIR_LAYOUT

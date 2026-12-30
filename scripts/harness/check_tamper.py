@@ -29,6 +29,7 @@ _HOOKS_BY_REL: dict[str, str] = {
     dialect.get_dialect(provider).hooks_rel: provider for provider in dialect.SUPPORTED_PROVIDERS
 }
 CORE_REL = "harness/core.toml"
+SOURCE_CLI_REL = "src/kuara/cli.py"
 SCRIPTS_DIR_REL = "scripts/harness"
 BASELINE_VERSION = 2
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -108,6 +109,8 @@ def is_monitored_path(rel: str, *, layout: config.Layout | None = None) -> bool:
     for candidate in layouts:
         if rel == candidate.core_rel.as_posix():
             return True
+        if candidate == config.SOURCE_LAYOUT and rel == SOURCE_CLI_REL:
+            return True
         prefix = f"{candidate.runtime_rel.as_posix()}/"
         if rel.startswith(prefix) and rel.endswith(".py"):
             parts = rel[len(prefix) :].split("/")
@@ -120,11 +123,14 @@ def collect_blobs(
     root: Path = REPO_ROOT, *, layout: config.Layout | None = None
 ) -> dict[str, bytes]:
     """Read every monitored file present on disk under `root`."""
-    _, core_rel, runtime_rel = layout_paths(root, layout=layout)
+    active = config.detect_layout(root) if layout is None else layout
+    _, core_rel, runtime_rel = layout_paths(root, layout=active)
     blobs: dict[str, bytes] = {}
     root_resolved = root.resolve()
     candidates: list[tuple[str, Path]] = [(rel, root / rel) for rel in _HOOKS_BY_REL]
     candidates.append((core_rel, root / core_rel))
+    if active == config.SOURCE_LAYOUT:
+        candidates.append((SOURCE_CLI_REL, root / SOURCE_CLI_REL))
     scripts_dir = root / runtime_rel
     if scripts_dir.is_dir():
         for py_file in sorted(scripts_dir.rglob("*.py"), key=lambda p: p.as_posix()):
@@ -192,14 +198,19 @@ def write_baseline(
     active = config.detect_layout(root) if layout is None else layout
     baseline_rel, core_rel, runtime_rel = layout_paths(root, layout=active)
     blobs = collect_blobs(root, layout=active)
+    has_hooks = any(rel in blobs for rel in _HOOKS_BY_REL)
+    has_runtime_py = any(rel.startswith(f"{runtime_rel}/") for rel in blobs)
+    is_thin_dotdir = (
+        active.name == "dotdir" and not has_runtime_py and not (root / runtime_rel).is_dir()
+    )
     missing: list[str] = []
-    if not any(rel in blobs for rel in _HOOKS_BY_REL):
+    if not has_hooks:
         missing.append(" or ".join(_HOOKS_BY_REL))
-    if core_rel not in blobs:
+    if not is_thin_dotdir and core_rel not in blobs:
         missing.append(core_rel)
     if missing:
         raise ValueError(f"cannot generate baseline without {', '.join(missing)}")
-    if not any(rel.startswith(f"{runtime_rel}/") for rel in blobs):
+    if not is_thin_dotdir and not has_runtime_py:
         raise ValueError(f"cannot generate baseline without {runtime_rel}/*.py")
     target = (root / baseline_rel) if baseline_path is None else baseline_path
     payload = build_baseline(blobs, layout=active)

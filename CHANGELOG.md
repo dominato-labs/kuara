@@ -4,6 +4,20 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.3.0] - 2026-12-29
+
+### Adicionado
+
+- **Manifestos nativos raiz de marketplace e extensão (`P1.1`):** adiciona `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json` e `gemini-extension.json` com licença `MIT`, URLs canônicas, zero placeholders e zero `mcpServers`/`.mcp.json`/`mcp_config.json`, preservando `plugin/plugin.json` intacto; estende `harness/packs/release-craft/scripts/check_changelog.py` e `scripts/harness/check_structure.py` (`check_native_manifests`, `leak_files`) para validar sincronia SemVer de todos os manifestos e `src/kuara/__init__.py`.
+- **Modo Thin-Repo padrão e subcomando `kuara hook` (`P1.2`):** torna o modo Thin-Repo padrão em `kuara init` (omitindo `.harness/runtime/*.py` e `.harness/core.toml`, mantendo `--vendored` como opção secundária), adiciona `kuara hook <pre|post|session-start|stop> --agent <antigravity|claude> [--repo-root <dir>]` em `src/kuara/cli.py`, separa `repo_root` e `harness_root` em `scripts/harness/hook.py`, `scripts/harness/verify.py` e `scripts/harness/doctor.py`, e centraliza `resolve_repo_root` com rejeição *fail-closed* de symlinks e caminhos inválidos.
+- **Fonte canônica única das regras de projeto em `.harness/project/` (`ARCH-01`):** projeta `.harness/project/{product,tech,structure,anti-patterns}.md` como fonte editável única com ponteiros `@../../../.harness/project/<nome>.md` em `.claude/rules/project/` e checagem de paridade SHA-256 contra `.agents/rules/` em `scripts/harness/check_structure.py` (`check_project_rules_parity`).
+- **ADR de controles da Onda P1-A (`docs/adr/0005`):** documenta `P1.1`, `P1.2`, `ARCH-01`, `ARCH-04`, o bump SemVer `0.3.0`, a blindagem de `src/kuara/cli.py` e o sequenciamento Etapa A -> Etapa B -> Etapa C para selagem humana.
+
+### Alterado
+
+- **Materialização determinística de scripts compartilhados no build (`ARCH-04`):** remove as cópias versionadas duplicadas `plugin/scripts/validate_spec.py` e `plugin/scripts/check_secrets.py`, materializando-as a partir de `scripts/harness/` em `src/kuara/_build_backend.py` durante a geração determinística de wheel e sdist e atualizando `scripts/harness/check_structure.py` para rejeitar duplicatas no checkout fonte.
+- **Blindagem de `src/kuara/cli.py` (`P1.2` Etapa B):** inclui `src/kuara/cli.py` no perímetro protegido de `harness_integrity` em `scripts/harness/guards.py` e no monitoramento de `scripts/harness/check_tamper.py` no `SOURCE_LAYOUT`.
+
 ## [0.2.0] - 2026-12-29
 
 ### Adicionado

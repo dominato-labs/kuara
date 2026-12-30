@@ -24,6 +24,7 @@ EXCLUDED_SUFFIXES = frozenset({".pyc", ".pyo"})
 EXCLUDED_NAMES = frozenset({".DS_Store"})
 SINGLE_FILE_ALLOWLIST = ("docs/adr/0000-template.md",)
 TREE_ALLOWLIST = ("harness", "plugin")
+MATERIALIZED_PLUGIN_SCRIPTS: tuple[str, ...] = ("check_secrets.py", "validate_spec.py")
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,6 +303,10 @@ def _collect_wheel_files(root: Path, meta: ProjectMeta) -> dict[str, bytes]:
     for tree in TREE_ALLOWLIST:
         for rel in _walk_safe_files(root, Path(tree)):
             files[f"kuara/_kit/{rel.as_posix()}"] = _ensure_safe_file(root, rel).read_bytes()
+    for name in MATERIALIZED_PLUGIN_SCRIPTS:
+        files[f"kuara/_kit/plugin/scripts/{name}"] = _ensure_safe_file(
+            root, Path("scripts/harness") / name
+        ).read_bytes()
     for single in SINGLE_FILE_ALLOWLIST:
         rel = Path(single)
         files[f"kuara/_kit/{rel.as_posix()}"] = _ensure_safe_file(root, rel).read_bytes()
@@ -326,6 +331,10 @@ def _collect_sdist_files(root: Path, meta: ProjectMeta) -> dict[str, bytes]:
     for tree in TREE_ALLOWLIST:
         for rel in _walk_safe_files(root, Path(tree)):
             files[rel.as_posix()] = _ensure_safe_file(root, rel).read_bytes()
+    for name in MATERIALIZED_PLUGIN_SCRIPTS:
+        files[f"plugin/scripts/{name}"] = _ensure_safe_file(
+            root, Path("scripts/harness") / name
+        ).read_bytes()
     for single in SINGLE_FILE_ALLOWLIST:
         rel = Path(single)
         files[rel.as_posix()] = _ensure_safe_file(root, rel).read_bytes()

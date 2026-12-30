@@ -58,6 +58,7 @@ _DATE_SUFFIX_RE = re.compile(
 _BULLET_RE = re.compile(r"^\s*[-*]\s+\S")
 
 _KIT_VERSION_RE = re.compile(r'^KIT_VERSION\s*=\s*"([^"]+)"', re.MULTILINE)
+_PKG_VERSION_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _README_VER_RE = re.compile(
     r"(?:vers[aã]o|version)\s+\*\*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\*\*",
     re.IGNORECASE,
@@ -169,11 +170,13 @@ def _collect_manifest_versions(root_resolved: Path) -> tuple[dict[str, str], lis
         except tomllib.TOMLDecodeError as exc:
             errors.append(f"cannot parse `pyproject.toml`: {exc}")
 
-    json_candidates = ["package.json", "plugin/plugin.json"]
+    json_candidates = ["package.json", "plugin/plugin.json", "gemini-extension.json"]
     for plugin_dir_manifest in sorted(root_resolved.glob("*-plugin/plugin.json")):
         if plugin_dir_manifest.parent.is_symlink() or os.path.islink(plugin_dir_manifest.parent):
             continue
-        json_candidates.append(plugin_dir_manifest.relative_to(root_resolved).as_posix())
+        rel_manifest = plugin_dir_manifest.relative_to(root_resolved).as_posix()
+        if rel_manifest not in json_candidates:
+            json_candidates.append(rel_manifest)
 
     for json_rel in json_candidates:
         raw, err = _safe_read_text(root_resolved, json_rel)
@@ -191,6 +194,42 @@ def _collect_manifest_versions(root_resolved: Path) -> tuple[dict[str, str], lis
             ver = cast(dict[str, object], parsed).get("version")
             if isinstance(ver, str) and ver.strip():
                 versions[json_rel] = ver.strip()
+
+    marketplace_rel = ".claude-plugin/marketplace.json"
+    mp_raw, err = _safe_read_text(root_resolved, marketplace_rel)
+    if err:
+        errors.append(err)
+    elif mp_raw is not None:
+        try:
+            mp_parsed = json.loads(mp_raw)
+        except json.JSONDecodeError as exc:
+            errors.append(f"cannot parse `{marketplace_rel}`: {exc}")
+        else:
+            if isinstance(mp_parsed, dict):
+                mp_table = cast(dict[str, object], mp_parsed)
+                metadata = mp_table.get("metadata")
+                if isinstance(metadata, dict):
+                    meta_ver = cast(dict[str, object], metadata).get("version")
+                    if isinstance(meta_ver, str) and meta_ver.strip():
+                        versions[f"{marketplace_rel}:metadata.version"] = meta_ver.strip()
+                plugins = mp_table.get("plugins")
+                if isinstance(plugins, list):
+                    for idx, raw_entry in enumerate(cast(list[object], plugins)):
+                        if isinstance(raw_entry, dict):
+                            entry_ver = cast(dict[str, object], raw_entry).get("version")
+                            if isinstance(entry_ver, str) and entry_ver.strip():
+                                versions[f"{marketplace_rel}:plugins[{idx}].version"] = (
+                                    entry_ver.strip()
+                                )
+
+    pkg_init_rel = "src/kuara/__init__.py"
+    pkg_text, err = _safe_read_text(root_resolved, pkg_init_rel)
+    if err:
+        errors.append(err)
+    elif pkg_text is not None:
+        match = _PKG_VERSION_RE.search(pkg_text)
+        if match:
+            versions[pkg_init_rel] = match.group(1).strip()
 
     doctor_text, err = _safe_read_text(root_resolved, "scripts/harness/doctor.py")
     if err:
@@ -282,7 +321,13 @@ def _extract_version_from_blob(rel_path: str, blob_text: str) -> str | None:
             ver = cast(dict[str, object], proj).get("version")
             return ver.strip() if isinstance(ver, str) and ver.strip() else None
         return None
-    if rel_path in ("package.json", "plugin/plugin.json"):
+    if rel_path in (
+        "package.json",
+        "plugin/plugin.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+    ):
         try:
             parsed = json.loads(blob_text)
         except json.JSONDecodeError:
@@ -291,6 +336,29 @@ def _extract_version_from_blob(rel_path: str, blob_text: str) -> str | None:
             ver = cast(dict[str, object], parsed).get("version")
             return ver.strip() if isinstance(ver, str) and ver.strip() else None
         return None
+    if rel_path == ".claude-plugin/marketplace.json":
+        try:
+            parsed = json.loads(blob_text)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(parsed, dict):
+            mp_table = cast(dict[str, object], parsed)
+            metadata = mp_table.get("metadata")
+            if isinstance(metadata, dict):
+                meta_ver = cast(dict[str, object], metadata).get("version")
+                if isinstance(meta_ver, str) and meta_ver.strip():
+                    return meta_ver.strip()
+            plugins = mp_table.get("plugins")
+            if isinstance(plugins, list):
+                for raw_entry in cast(list[object], plugins):
+                    if isinstance(raw_entry, dict):
+                        entry_ver = cast(dict[str, object], raw_entry).get("version")
+                        if isinstance(entry_ver, str) and entry_ver.strip():
+                            return entry_ver.strip()
+        return None
+    if rel_path == "src/kuara/__init__.py":
+        match = _PKG_VERSION_RE.search(blob_text)
+        return match.group(1).strip() if match else None
     if rel_path == "scripts/harness/doctor.py":
         match = _KIT_VERSION_RE.search(blob_text)
         return match.group(1).strip() if match else None
@@ -301,8 +369,13 @@ def _read_base_version(merge_base: str, root_resolved: Path, git_runner: GitRunn
     for rel_path in (
         "CHANGELOG.md",
         "pyproject.toml",
+        "src/kuara/__init__.py",
         "package.json",
         "plugin/plugin.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+        ".claude-plugin/marketplace.json",
         "scripts/harness/doctor.py",
     ):
         proc = git_runner(["show", f"{merge_base}:{rel_path}"], root_resolved)
@@ -321,8 +394,13 @@ def _read_current_version(root_resolved: Path, changelog_text: str) -> str | Non
     versions, _ = _collect_manifest_versions(root_resolved)
     for key in (
         "pyproject.toml",
+        "src/kuara/__init__.py",
         "package.json",
         "plugin/plugin.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+        ".claude-plugin/marketplace.json:metadata.version",
         "scripts/harness/doctor.py",
     ):
         ver = versions.get(key)

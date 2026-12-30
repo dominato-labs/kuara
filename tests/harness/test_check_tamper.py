@@ -10,6 +10,7 @@ from typing import cast
 
 import check_controls
 import check_tamper
+import config
 import hook
 import pytest
 from config_fixtures import write_core
@@ -683,3 +684,147 @@ def test_init_generated_consumer_passes_check_tamper(tmp_path: Path, agent: str)
     assert init.main(["--target", str(target), "--agent", agent, "--profile", "1"]) == 0
     assert check_tamper.verify(target) == []
     assert check_tamper.main([], root=target) == 0
+
+
+def test_tamper_thin_repo_verifies_hooks_without_runtime_scripts(tmp_path: Path) -> None:
+    thin = tmp_path / "thin_repo"
+    (thin / ".harness").mkdir(parents=True)
+    (thin / ".harness" / "config.toml").write_text(
+        '[project]\nname = "thin"\nproviders = ["antigravity", "claude"]\n',
+        encoding="utf-8",
+    )
+    ag_doc: Doc = {
+        "harness-guards": {
+            "PreToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "kuara hook pre --agent antigravity",
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    (thin / ".agents").mkdir(parents=True)
+    (thin / ".agents" / "hooks.json").write_bytes(_dump(ag_doc))
+    cl_doc: Doc = {
+        "hooks": {
+            "PreToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "kuara hook pre --agent claude",
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    (thin / ".claude").mkdir(parents=True)
+    (thin / ".claude" / "settings.json").write_bytes(_dump(cl_doc))
+
+    target_baseline, count = check_tamper.write_baseline(thin)
+    assert target_baseline == thin / ".harness" / "baseline.json"
+    assert count == 2
+    baseline_data = json.loads(target_baseline.read_text(encoding="utf-8"))
+    assert set(baseline_data["files"]) == {".agents/hooks.json", ".claude/settings.json"}
+    assert check_tamper.verify(thin) == []
+    assert check_tamper.main([], root=thin) == 0
+
+    # Tampering kit hook in either provider is detected
+    ag_tampered = json.loads(json.dumps(ag_doc))
+    ag_tampered["harness-guards"]["PreToolUse"][0]["hooks"][0]["timeout"] = 1
+    (thin / ".agents" / "hooks.json").write_bytes(_dump(ag_tampered))
+    assert check_tamper.verify(thin) == ["modified protected harness file: .agents/hooks.json"]
+    (thin / ".agents" / "hooks.json").write_bytes(_dump(ag_doc))
+
+    cl_tampered = json.loads(json.dumps(cl_doc))
+    cl_tampered["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 1
+    (thin / ".claude" / "settings.json").write_bytes(_dump(cl_tampered))
+    assert check_tamper.verify(thin) == ["modified protected harness file: .claude/settings.json"]
+    (thin / ".claude" / "settings.json").write_bytes(_dump(cl_doc))
+
+    # Optional .harness/core.toml when present on disk is included in Thin-Repo baseline
+    (thin / ".harness" / "core.toml").write_text(
+        "[controls]\nrequired_gates = []\n", encoding="utf-8"
+    )
+    assert check_tamper.verify(thin) == ["unexpected harness file added: .harness/core.toml"]
+    _, count_with_core = check_tamper.write_baseline(thin)
+    assert count_with_core == 3
+    assert check_tamper.verify(thin) == []
+    (thin / ".harness" / "core.toml").unlink()
+    check_tamper.write_baseline(thin)
+
+    # Unexpected runtime script injection is detected
+    (thin / ".harness" / "runtime").mkdir()
+    (thin / ".harness" / "runtime" / "rogue.py").write_text("x = 1\n", encoding="utf-8")
+    assert check_tamper.verify(thin) == ["unexpected harness file added: .harness/runtime/rogue.py"]
+
+    # SOURCE_LAYOUT still requires *.py and core.toml
+    src_incomplete = tmp_path / "src_incomplete"
+    (src_incomplete / ".agents").mkdir(parents=True)
+    (src_incomplete / ".agents" / "hooks.json").write_text("{}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"cannot generate baseline without"):
+        check_tamper.write_baseline(src_incomplete)
+
+
+def test_source_layout_monitors_src_kuara_cli(tmp_path: Path) -> None:
+    assert check_tamper.is_monitored_path("src/kuara/cli.py", layout=config.SOURCE_LAYOUT) is True
+    assert check_tamper.is_monitored_path("src/kuara/cli.py", layout=config.DOTDIR_LAYOUT) is False
+
+    # Minimal SOURCE_LAYOUT fixture without src/kuara/cli.py does not break.
+    minimal = tmp_path / "minimal"
+    _seed_harness(minimal)
+    blobs_minimal = check_tamper.collect_blobs(minimal, layout=config.SOURCE_LAYOUT)
+    assert "src/kuara/cli.py" not in blobs_minimal
+    _, count_minimal = check_tamper.write_baseline(minimal, layout=config.SOURCE_LAYOUT)
+    assert count_minimal == 3
+    assert check_tamper.verify(minimal) == []
+
+    # SOURCE_LAYOUT with src/kuara/cli.py monitors it in collect_blobs, write_baseline, and verify.
+    with_cli = tmp_path / "with_cli"
+    _seed_harness(with_cli)
+    (with_cli / "src" / "kuara").mkdir(parents=True)
+    (with_cli / "src" / "kuara" / "cli.py").write_text(
+        "def main() -> int:\n    return 0\n", encoding="utf-8"
+    )
+    blobs_with_cli = check_tamper.collect_blobs(with_cli, layout=config.SOURCE_LAYOUT)
+    assert "src/kuara/cli.py" in blobs_with_cli
+    target_cli, count_cli = check_tamper.write_baseline(with_cli, layout=config.SOURCE_LAYOUT)
+    assert target_cli == with_cli / "harness" / "baseline.json"
+    assert count_cli == 4
+    assert check_tamper.verify(with_cli) == []
+
+    (with_cli / "src" / "kuara" / "cli.py").write_text("# tampered\n", encoding="utf-8")
+    assert check_tamper.verify(with_cli) == ["modified protected harness file: src/kuara/cli.py"]
+
+    # DOTDIR_LAYOUT ignores src/kuara/cli.py even if present on disk.
+    dotdir = tmp_path / "dotdir"
+    _seed_dotdir_harness(dotdir)
+    (dotdir / "src" / "kuara").mkdir(parents=True)
+    (dotdir / "src" / "kuara" / "cli.py").write_text("x = 1\n", encoding="utf-8")
+    blobs_dotdir = check_tamper.collect_blobs(dotdir, layout=config.DOTDIR_LAYOUT)
+    assert "src/kuara/cli.py" not in blobs_dotdir
+
+
+def test_canonical_baseline_monitors_kuara_cli_and_verifies_clean(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    baseline_path = REPO_ROOT / "harness" / "baseline.json"
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    assert baseline["version"] == 2
+    files = baseline["files"]
+    assert "src/kuara/cli.py" in files
+    assert files["src/kuara/cli.py"] == check_tamper.digest_bytes(
+        (REPO_ROOT / "src" / "kuara" / "cli.py").read_bytes()
+    )
+    assert check_tamper.verify(REPO_ROOT) == []
+    assert check_tamper.main([], root=REPO_ROOT) == 0
+    assert "TAMPER CHECK PASSED" in capsys.readouterr().out

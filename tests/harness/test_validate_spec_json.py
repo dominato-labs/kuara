@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import check_structure
@@ -430,10 +431,14 @@ def test_json_mode_tolerates_legacy_progress_md(
     assert payload_missing["sync"] is None
 
 
-def test_validate_spec_parity_and_platform_neutral() -> None:
+def test_validate_spec_parity_and_platform_neutral(tmp_path: Path) -> None:
+    from kuara import _build_backend
+
     canonical_bytes = CANONICAL_SCRIPT.read_bytes()
-    plugin_bytes = PLUGIN_SCRIPT.read_bytes()
-    assert canonical_bytes == plugin_bytes
+    assert not PLUGIN_SCRIPT.exists()
+    wheel_path = tmp_path / _build_backend.build_wheel(str(tmp_path))
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        assert zf.read("kuara/_kit/plugin/scripts/validate_spec.py") == canonical_bytes
 
     text = canonical_bytes.decode("utf-8")
     tree = ast.parse(text)
@@ -975,6 +980,8 @@ def test_progress_handoff_origin_peer_spec_and_template_line_limit(
 def test_single_repo_backward_compatibility_and_parity(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from kuara import _build_backend
+
     root = _make_repo(tmp_path / "repo")
     _write_full_spec(root / "specs" / "legacy-single", progress_text=_standard_progress())
     assert validate_spec.main(["specs/legacy-single"], root=root) == 0
@@ -994,7 +1001,12 @@ def test_single_repo_backward_compatibility_and_parity(
     assert payload["progress"]["coreState"]["peerSpec"] == "n/a"
 
     canonical_bytes = CANONICAL_SCRIPT.read_bytes()
-    assert canonical_bytes == PLUGIN_SCRIPT.read_bytes()
+    assert not PLUGIN_SCRIPT.exists()
+    wheel_dir = tmp_path / "dist"
+    wheel_dir.mkdir()
+    wheel_path = wheel_dir / _build_backend.build_wheel(str(wheel_dir))
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        assert zf.read("kuara/_kit/plugin/scripts/validate_spec.py") == canonical_bytes
     lowered = canonical_bytes.decode("utf-8").lower()
     for term in (".gem" + "ini", "anti" + "gravity", "conversation" + "service"):
         assert term not in lowered

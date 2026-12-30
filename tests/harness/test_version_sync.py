@@ -12,8 +12,15 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.2.0"
+EXPECTED_VERSION = "0.3.0"
 BOOTSTRAP_VERSION = "0.1.0"
+
+
+def _read_json(rel_path: str) -> dict[str, object]:
+    return cast(
+        dict[str, object],
+        json.loads((REPO_ROOT / rel_path).read_text(encoding="utf-8")),
+    )
 
 
 def test_all_manifests_match_current_version() -> None:
@@ -24,23 +31,43 @@ def test_all_manifests_match_current_version() -> None:
     project_section = cast(dict[str, object], pyproject_data["project"])
     pyproject_version = project_section["version"]
 
-    plugin_data = cast(
+    plugin_version = _read_json("plugin/plugin.json")["version"]
+    claude_plugin_version = _read_json(".claude-plugin/plugin.json")["version"]
+    ag_plugin_version = _read_json(".antigravity-plugin/plugin.json")["version"]
+    gemini_ext_version = _read_json("gemini-extension.json")["version"]
+
+    marketplace_data = _read_json(".claude-plugin/marketplace.json")
+    marketplace_meta = cast(dict[str, object], marketplace_data["metadata"])
+    marketplace_plugins = cast(list[dict[str, object]], marketplace_data["plugins"])
+    marketplace_meta_version = marketplace_meta["version"]
+    marketplace_plugin_version = marketplace_plugins[0]["version"]
+
+    uv_lock_data = cast(
         dict[str, object],
-        json.loads((REPO_ROOT / "plugin" / "plugin.json").read_text(encoding="utf-8")),
+        tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8")),
     )
-    plugin_version = plugin_data["version"]
+    uv_lock_packages = cast(list[dict[str, object]], uv_lock_data["package"])
+    uv_lock_kuara_versions = [
+        pkg["version"] for pkg in uv_lock_packages if pkg.get("name") == "kuara"
+    ]
+    assert len(uv_lock_kuara_versions) == 1
+    uv_lock_version = uv_lock_kuara_versions[0]
 
     versions = {
         "pyproject.toml": pyproject_version,
         "src/kuara/__init__.py:__version__": pkg_version,
         "plugin/plugin.json": plugin_version,
+        ".claude-plugin/plugin.json": claude_plugin_version,
+        ".claude-plugin/marketplace.json:metadata.version": marketplace_meta_version,
+        ".claude-plugin/marketplace.json:plugins[0].version": marketplace_plugin_version,
+        ".antigravity-plugin/plugin.json": ag_plugin_version,
+        "gemini-extension.json": gemini_ext_version,
         "scripts/harness/doctor.py:KIT_VERSION": doctor.KIT_VERSION,
+        "uv.lock:kuara": uv_lock_version,
     }
     assert len(set(versions.values())) == 1, f"Version mismatch across manifests: {versions}"
-    assert pyproject_version == EXPECTED_VERSION
-    assert pkg_version == EXPECTED_VERSION
-    assert plugin_version == EXPECTED_VERSION
-    assert doctor.KIT_VERSION == EXPECTED_VERSION
+    for label, found in versions.items():
+        assert found == EXPECTED_VERSION, f"{label} has {found}, expected {EXPECTED_VERSION}"
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert f"**{EXPECTED_VERSION}**" in readme_text
 
@@ -195,3 +222,33 @@ def test_adr_0004_documents_wave_p0_controls() -> None:
         "check_tamper.py --update",
     ):
         assert term in text, f"ADR-0004 misses {term}"
+
+
+def test_adr_0005_documents_wave_p1a_controls() -> None:
+    adr_0005 = (
+        REPO_ROOT / "docs" / "adr" / "0005-wave-p1a-marketplace-thin-repo-and-single-source.md"
+    )
+    assert adr_0005.is_file(), f"missing {adr_0005.relative_to(REPO_ROOT)}"
+    text = adr_0005.read_text(encoding="utf-8")
+    for term in (
+        "# ADR-0005",
+        "- Date: 2026-12-29",
+        "- Status: Accepted",
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+        "Thin-Repo",
+        "--vendored",
+        "kuara hook",
+        ".harness/project/",
+        "src/kuara/_build_backend.py",
+        "src/kuara/cli.py",
+        "scripts/harness/cli.py",
+        "harness/baseline.json",
+        "check_tamper.py --update",
+    ):
+        assert term in text, f"ADR-0005 misses {term}"

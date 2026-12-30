@@ -10,7 +10,9 @@ import ast
 import importlib
 import json
 import re
+import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 from typing import cast
 
@@ -48,16 +50,40 @@ def test_the_repository_passes_its_own_structure_gate() -> None:
     assert check_structure.check_all(ROOT) == []
 
 
-@pytest.mark.parametrize("name", SHARED_SCRIPTS)
-def test_plugin_scripts_are_byte_identical_to_the_runtime(name: str) -> None:
-    assert (PLUGIN / "scripts" / name).read_bytes() == (RUNTIME / name).read_bytes()
+def test_plugin_shared_scripts_materialized_in_wheel_and_sdist(tmp_path: Path) -> None:
+    from kuara import __version__, _build_backend
+
+    wheel_dir = tmp_path / "wheel"
+    sdist_dir = tmp_path / "sdist"
+    wheel_dir.mkdir()
+    sdist_dir.mkdir()
+
+    wheel_path = wheel_dir / _build_backend.build_wheel(str(wheel_dir))
+    sdist_path = sdist_dir / _build_backend.build_sdist(str(sdist_dir))
+    prefix = f"kuara-{__version__}/"
+
+    with zipfile.ZipFile(wheel_path, "r") as zf, tarfile.open(sdist_path, "r:gz") as tf:
+        for name in SHARED_SCRIPTS:
+            canonical_bytes = (RUNTIME / name).read_bytes()
+            assert zf.read(f"kuara/_kit/plugin/scripts/{name}") == canonical_bytes
+            member = tf.extractfile(f"{prefix}plugin/scripts/{name}")
+            assert member is not None
+            assert member.read() == canonical_bytes
+
+        wheel_names = set(zf.namelist())
+        tar_names = set(tf.getnames())
+        for helper in PLUGIN_HELPER_SCRIPTS:
+            assert f"kuara/_kit/plugin/scripts/{helper}" in wheel_names
+            assert f"{prefix}plugin/scripts/{helper}" in tar_names
 
 
 def test_plugin_ships_only_the_shared_scripts() -> None:
     shipped = sorted(p.name for p in (PLUGIN / "scripts").iterdir() if p.is_file())
     in_skills = sorted(p.relative_to(PLUGIN).as_posix() for p in PLUGIN.glob("skills/**/*.py"))
 
-    assert shipped == sorted((*SHARED_SCRIPTS, *PLUGIN_HELPER_SCRIPTS))
+    assert shipped == sorted(PLUGIN_HELPER_SCRIPTS)
+    for name in SHARED_SCRIPTS:
+        assert not (PLUGIN / "scripts" / name).exists()
     assert in_skills == []
 
 

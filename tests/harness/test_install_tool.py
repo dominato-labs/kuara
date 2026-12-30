@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -54,7 +52,9 @@ def test_install_antigravity_projects_profile_packs_and_skills(
     assert (target / ".agents" / "skills" / "repo-map" / "SKILL.md").is_file()
     assert (target / ".agents" / "skills" / "verify-app" / "SKILL.md").is_file()
     assert (target / ".harness" / "config.toml").is_file()
-    assert (target / ".harness" / "core.toml").is_file()
+    assert not (target / ".harness" / "core.toml").exists()
+    assert not (target / ".harness" / "runtime").exists()
+    assert (target / ".harness" / "project" / "product.md").is_file()
     assert (target / ".harness" / "baseline.json").is_file()
     assert (target / ".harness" / "catalog.toml").is_file()
     assert not (target / "scripts").exists()
@@ -106,7 +106,9 @@ def test_install_claude_projects_claude_layout_without_export_claude(
     assert (target / ".claude" / "rules" / "project" / "product.md").is_file()
     assert (target / ".claude" / "skills" / "repo-map" / "SKILL.md").is_file()
     assert (target / ".harness" / "config.toml").is_file()
-    assert (target / ".harness" / "core.toml").is_file()
+    assert not (target / ".harness" / "core.toml").exists()
+    assert not (target / ".harness" / "runtime").exists()
+    assert (target / ".harness" / "project" / "product.md").is_file()
     assert (target / ".harness" / "baseline.json").is_file()
     assert not (target / ".agents").exists()
     assert not (target / "scripts").exists()
@@ -161,13 +163,11 @@ def test_install_tool_dotdir_parity_all_agents(
 
     dot_harness = target / ".harness"
     assert (dot_harness / "config.toml").is_file()
-    assert (dot_harness / "core.toml").is_file()
+    assert not (dot_harness / "core.toml").exists()
     assert (dot_harness / "baseline.json").is_file()
     assert (dot_harness / "catalog.toml").is_file()
-    assert (dot_harness / "runtime" / "cli.py").is_file()
-    assert (dot_harness / "runtime" / "verify.py").is_file()
-    assert not (dot_harness / "runtime" / "init.py").exists()
-    assert not (dot_harness / "runtime" / "catalog.py").exists()
+    assert not (dot_harness / "runtime").exists()
+    assert (dot_harness / "project" / "product.md").is_file()
     assert (dot_harness / "packs" / "python" / "pack.toml").is_file()
     assert not (dot_harness / "packs" / "python" / "rules").exists()
     assert not (target / "scripts").exists()
@@ -203,16 +203,7 @@ def test_install_tool_dotdir_parity_all_agents(
     else:
         assert not (target / ".agents").exists()
 
-    # Tamper verification passes using the projected runtime
-    tamper_proc = subprocess.run(
-        [sys.executable, str(dot_harness / "runtime" / "check_tamper.py")],
-        cwd=target,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert tamper_proc.returncode == 0, tamper_proc.stdout + tamper_proc.stderr
+    # Tamper verification passes in Thin-Repo mode
     assert check_tamper.verify(target) == []
 
     # --sync-config + --force updates config.toml and preserves tamper pass

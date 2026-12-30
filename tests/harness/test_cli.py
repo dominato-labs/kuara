@@ -30,11 +30,13 @@ def deny_reason(stdout: str) -> str:
     return str(decision["reason"])
 
 
-def not_recovered(_exc: BaseException) -> tuple[bool, str]:
+def not_recovered(_exc: BaseException, *, root: Path | None = None) -> tuple[bool, str]:
+    _ = root
     return False, "no recent matching snapshot; recovery remains fail-closed"
 
 
-def recovered(_exc: BaseException) -> tuple[bool, str]:
+def recovered(_exc: BaseException, *, root: Path | None = None) -> tuple[bool, str]:
+    _ = root
     return True, "restored the last known-good bytes for guards.py"
 
 
@@ -273,7 +275,10 @@ def test_dotdir_cli_derives_runtime_rel_protected_modules_and_crash_hint(
 
 def test_source_cli_preserves_scripts_harness_prefix() -> None:
     assert getattr(cli, "RUNTIME_REL", None) == "scripts/harness"
-    assert len(cli.PROTECTED_MODULES) == 13
-    assert all(path.startswith("scripts/harness/") for path in cli.PROTECTED_MODULES)
+    assert len(cli.PROTECTED_MODULES) == 14
+    harness_mods = [path for path in cli.PROTECTED_MODULES if path != "src/kuara/cli.py"]
+    assert len(harness_mods) == 13
+    assert all(path.startswith("scripts/harness/") for path in harness_mods)
     assert "scripts/harness/cli.py" in cli.PROTECTED_MODULES
     assert "scripts/harness/guards.py" in cli.PROTECTED_MODULES
+    assert "src/kuara/cli.py" in cli.PROTECTED_MODULES
