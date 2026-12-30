@@ -94,7 +94,7 @@ Regras do plano:
     - Demo: `uv run pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py tests/harness/test_check_structure.py` e `uv run python harness/policies/release/scripts/check_changelog.py --check-version-sync` retornam código `0`.
     - _Requisitos: 6.1, 6.2, 6.3_
     - _Depende de: 7.1_
-  - [ ] 8.2 Selar `harness/baseline.json` após alterações em `check_structure.py`, `validate_spec.py` e `doctor.py`
+  - [x] 8.2 Selar `harness/baseline.json` após alterações em `check_structure.py`, `validate_spec.py` e `doctor.py`
     - _Executor: humano_
     - Executar `uv run python scripts/harness/check_tamper.py --update` e confirmar `uv run python scripts/harness/check_tamper.py` verde.
     - Demo: `uv run python scripts/harness/check_tamper.py` imprime `OK` com código `0`.
