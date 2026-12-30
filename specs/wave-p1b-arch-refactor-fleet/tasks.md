@@ -169,7 +169,7 @@ Regras do plano:
     - _Depende de: 9.1_
 
 - [ ] 10. Fatia 10 — Convergência pós-selagem humana e Gate 4
-  - [ ] 10.1 Adicionar testes de convergência pós-humana (`test_kuara_fleet_dispatch` e `test_new_runtime_modules_are_protected`) e rodar `verify --fast`
+  - [x] 10.1 Adicionar testes de convergência pós-humana (`test_kuara_fleet_dispatch` e `test_new_runtime_modules_are_protected`) e rodar `verify --fast`
     - Adicionar `tests/harness/test_packaging_cli.py::test_kuara_fleet_dispatch` (validando despacho `kuara fleet --help` e `kuara fleet status` via `src/kuara/cli.py`) e `tests/harness/test_guards.py::test_new_runtime_modules_are_protected` (confirmando os 7 novos módulos `_*.py` em `cli.PROTECTED_MODULES`, `_RUNTIME_PREFIXES` e `harness/baseline.json`); executar `uv run python scripts/harness/verify.py --fast`.
     - _Arquivos: `tests/harness/test_packaging_cli.py`, `tests/harness/test_guards.py`_
     - _Verificação: `uv run pytest tests/harness/test_packaging_cli.py tests/harness/test_guards.py -q && uv run python scripts/harness/verify.py --fast`_

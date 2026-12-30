@@ -12,8 +12,10 @@ import re
 import sys
 import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
+from typing import cast
 
 import config
 import guards
@@ -3766,3 +3768,40 @@ def test_cyclomatic_complexity_within_limit() -> None:
             if cc > 20:
                 exceeded.append((name, fn_name, cc))
     assert not exceeded, f"guard functions exceed CC <= 20: {exceeded}"
+
+
+def test_new_runtime_modules_are_protected() -> None:
+    import _guards_integrity
+    import cli
+
+    new_modules = (
+        "_shell_tokens.py",
+        "_guards_paths.py",
+        "_guards_shell.py",
+        "_guards_secrets.py",
+        "_guards_egress.py",
+        "_guards_integrity.py",
+        "_guards_workflow.py",
+    )
+    is_protected_rel = cast(
+        Callable[[str | None], bool],
+        guards._is_protected_script_rel,  # pyright: ignore[reportPrivateUsage]  # verify lazy export protects new flat modules
+    )
+    runtime_prefixes = _guards_integrity._RUNTIME_PREFIXES  # pyright: ignore[reportPrivateUsage]  # verify runtime prefix coverage for flat modules
+    baseline = cast(
+        dict[str, dict[str, str]],
+        json.loads((ROOT / "harness" / "baseline.json").read_text(encoding="utf-8")),
+    )
+    baseline_files = baseline["files"]
+
+    for name in new_modules:
+        rel_source = f"scripts/harness/{name}"
+        rel_dotdir = f".harness/runtime/{name}"
+        assert rel_source in cli.PROTECTED_MODULES
+        assert is_protected_rel(rel_source)
+        assert is_protected_rel(rel_dotdir)
+        assert any(rel_source.startswith(prefix) for prefix in runtime_prefixes)
+        assert any(rel_dotdir.startswith(prefix) for prefix in runtime_prefixes)
+        assert rel_source in baseline_files
+
+    assert "scripts/harness/fleet.py" in baseline_files

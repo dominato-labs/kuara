@@ -1,7 +1,7 @@
 # Progresso: wave-p1b-arch-refactor-fleet
 
 - **Feature:** `wave-p1b-arch-refactor-fleet` em `specs/wave-p1b-arch-refactor-fleet/`
-- **Fase atual:** Implement (Fatia 10 — `10.1` testes de convergência pós-humana em andamento)
+- **Fase atual:** Implement (Fatia 10 — `10.2` `verify.py` completo `15/15` + revisão independente Gate 4 em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-B
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3 aprovados; Fatias 1–8 (`599612d`..`dd0d6b7`); Fatia 9 humana concluída (`9.1` `scripts/harness/cli.py` + `src/kuara/cli.py`, `9.2` `harness/baseline.json` selado `31/31`, `verify.py --fast` `ALL GATES PASSED`)
-- **Em andamento:** Fatia 10 (`10.1` testes de convergência pós-humana `test_kuara_fleet_dispatch` e `test_new_runtime_modules_are_protected`)
+- **Concluído:** Gates 1–3 aprovados; Fatias 1–9 (`599612d`..`f0afec1`); Tarefa `10.1` (`test_kuara_fleet_dispatch` + `test_new_runtime_modules_are_protected` + `verify.py --fast` `ALL GATES PASSED`)
+- **Em andamento:** Tarefa `10.2` (`verify.py` completo `15/15` + `code-reviewer` + `security-auditor` independentes)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir `10.1`, executar `verify.py` completo (`15/15`), acionar `code-reviewer` + `security-auditor` (`10.2`), commitar e notificar o coordenador para o Gate 4
+- **Próximo passo:** Após `verify.py` `ALL GATES PASSED` e `VEREDITO: PASS` de ambos os auditores, marcar `10.`/`10.2` `[x]`, commitar e notificar o coordenador para o Gate 4
 
 ## Gates
 
