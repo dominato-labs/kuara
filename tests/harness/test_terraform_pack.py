@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
+import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import cast
 
+import config
 import pytest
+import verify
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SANITY_SCRIPT = (
@@ -1157,3 +1162,355 @@ def test_guard_plan_json_trailing_slash_globs_and_subshell_tf(
         "echo $(echo ok); cat plan.json",
     ):
         assert _run_guard(_tool_payload(dialect, "shell", cmd), capsys) == "", cmd
+
+
+def _no_which(_name: str) -> str | None:
+    return None
+
+
+def _which_only(*tools: str) -> Callable[[str], str | None]:
+    allowed = set(tools)
+
+    def _which(name: str) -> str | None:
+        return f"/usr/bin/{name}" if name in allowed else None
+
+    return _which
+
+
+def test_terraform_pack_registers_sanity_gate_with_tofu_glob() -> None:
+    pack = config.load_pack(config.REPO_ROOT, "terraform")
+    gates = {gate.name: gate for gate in pack.gates}
+
+    assert "terraform-sanity" in gates
+    gate = gates["terraform-sanity"]
+    assert gate.group == "stack"
+    assert gate.fast is True
+    assert gate.timeout == 120
+    assert gate.requires_glob == "**/*.tf, **/*.tofu"
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "should_run"),
+    [
+        ("README.md", False),
+        ("src/app.py", False),
+        ("main.tf", True),
+        ("infra/main.tofu", True),
+    ],
+)
+def test_terraform_sanity_skip_reason_covers_tf_and_tofu(
+    tmp_path: Path, rel_path: str, should_run: bool
+) -> None:
+    pack = config.load_pack(config.REPO_ROOT, "terraform")
+    gate = next(g for g in pack.gates if g.name == "terraform-sanity")
+    target = tmp_path / rel_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("# terraform/tofu\n", encoding="utf-8")
+
+    reason = verify.skip_reason(gate, tmp_path)
+
+    if should_run:
+        assert reason is None
+    else:
+        assert reason is not None
+
+
+def test_sanity_inspects_tofu_files_and_ignore_marker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sanity = _load_sanity()
+    tofu = tmp_path / "main.tofu"
+    tofu.write_text(
+        'resource "random_password" "legacy" {\n  length = 16\n}\n'
+        'data "terraform_remote_state" "vpc" {}\n'
+        'data "terraform_remote_state" "suppressed" {}  # tf-sanity: ignore migracao opentofu\n'
+        'resource "google_sql_database_instance" "db" {\n'
+        "  settings {\n    ip_configuration {\n      ipv4_enabled = true\n    }\n  }\n}\n"
+        'resource "google_project_iam_member" "broad" {\n'
+        '  role = "roles/storage.objectAdmin"\n}\n',
+        encoding="utf-8",
+    )
+
+    findings = sanity.scan_root(tmp_path)
+    assert [(f.path, f.rule_id) for f in findings] == [
+        ("main.tofu", "TF001"),
+        ("main.tofu", "TF002"),
+        ("main.tofu", "TF003"),
+        ("main.tofu", "TF004"),
+    ]
+
+    rc = sanity.main(["--root", str(tmp_path)], which=_no_which)
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "main.tofu:" in captured.err
+
+    clean_tofu = tmp_path / "clean.tofu"
+    clean_tofu.write_text('terraform {\n  required_version = ">= 1.8"\n}\n', encoding="utf-8")
+    assert sanity.main(["--root", str(tmp_path), "clean.tofu"], which=_no_which) == 0
+
+
+def test_sanity_resolve_native_binary_uses_only_which(tmp_path: Path) -> None:
+    sanity = _load_sanity()
+    local_bin = tmp_path / "node_modules" / ".bin" / "tflint"
+    local_bin.parent.mkdir(parents=True)
+    local_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    assert sanity.resolve_native_binary("tflint", which=_no_which) is None
+    assert sanity.resolve_native_binary("tflint", which=_which_only("tflint")) == "/usr/bin/tflint"
+
+
+def test_sanity_run_tool_enforces_shell_false_and_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sanity = _load_sanity()
+    captured: dict[str, object] = {}
+
+    def fake_subprocess_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured["argv"] = argv
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    result = sanity.run_tool(["/usr/bin/tflint", "--format", "compact"], cwd=tmp_path, timeout=60)
+
+    assert result.returncode == 0
+    assert captured["argv"] == ["/usr/bin/tflint", "--format", "compact"]
+    assert captured["cwd"] == tmp_path
+    assert captured["shell"] is False
+    assert captured["timeout"] == 60
+    assert captured["check"] is False
+    assert captured["capture_output"] is True
+    assert captured["text"] is True
+
+
+@pytest.mark.parametrize(
+    ("tool_rc", "tool_stdout", "expected_code"),
+    [
+        pytest.param(0, "", 0, id="tflint_clean"),
+        pytest.param(
+            1,
+            "main.tf:1:1: Warning - Missing version constraint for provider",
+            1,
+            id="tflint_violation",
+        ),
+    ],
+)
+def test_tflint_present_invokes_compact_format(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    tool_rc: int,
+    tool_stdout: str,
+    expected_code: int,
+) -> None:
+    sanity = _load_sanity()
+    (tmp_path / "main.tf").write_text(
+        'terraform {\n  required_version = ">= 1.11"\n}\n', encoding="utf-8"
+    )
+    calls: list[tuple[list[str], Path, int]] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), cwd, timeout))
+        return subprocess.CompletedProcess(list(argv), tool_rc, stdout=tool_stdout, stderr="")
+
+    code = sanity.main(
+        ["--root", str(tmp_path)],
+        which=_which_only("tflint"),
+        runner=fake_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == expected_code, combined
+    assert calls == [(["/usr/bin/tflint", "--format", "compact"], tmp_path.resolve(), 60)]
+    if expected_code == 1:
+        assert "tflint" in combined
+        assert "Missing version constraint" in combined
+
+
+@pytest.mark.parametrize(
+    ("tool_rc", "tool_stdout", "expected_code"),
+    [
+        pytest.param(0, "", 0, id="trivy_clean"),
+        pytest.param(
+            1,
+            "HIGH: Bucket does not have public access prevention enabled",
+            1,
+            id="trivy_violation",
+        ),
+    ],
+)
+def test_trivy_present_invokes_config_high_critical(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    tool_rc: int,
+    tool_stdout: str,
+    expected_code: int,
+) -> None:
+    sanity = _load_sanity()
+    (tmp_path / "main.tofu").write_text(
+        'terraform {\n  required_version = ">= 1.8"\n}\n', encoding="utf-8"
+    )
+    calls: list[tuple[list[str], Path, int]] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), cwd, timeout))
+        return subprocess.CompletedProcess(list(argv), tool_rc, stdout=tool_stdout, stderr="")
+
+    code = sanity.main(
+        ["--root", str(tmp_path)],
+        which=_which_only("trivy"),
+        runner=fake_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == expected_code, combined
+    assert calls == [
+        (
+            [
+                "/usr/bin/trivy",
+                "config",
+                "--exit-code",
+                "1",
+                "--severity",
+                "HIGH,CRITICAL",
+                str(tmp_path.resolve()),
+            ],
+            tmp_path.resolve(),
+            60,
+        )
+    ]
+    if expected_code == 1:
+        assert "trivy" in combined
+        assert "public access prevention" in combined
+
+
+def test_stdlib_rules_always_run_even_when_tflint_and_trivy_pass(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sanity = _load_sanity()
+    (tmp_path / "main.tofu").write_text(
+        'resource "random_password" "legacy" {\n  length = 16\n}\n'
+        'data "terraform_remote_state" "vpc" {}\n'
+        'resource "google_sql_database_instance" "db" {\n'
+        "  settings {\n    ip_configuration {\n      ipv4_enabled = true\n    }\n  }\n}\n"
+        'resource "google_project_iam_member" "broad" {\n'
+        '  role = "roles/storage.objectAdmin"\n}\n',
+        encoding="utf-8",
+    )
+    invoked: list[str] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        invoked.append(argv[0])
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    code = sanity.main(
+        ["--root", str(tmp_path)],
+        which=_which_only("tflint", "trivy"),
+        runner=fake_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert invoked == ["/usr/bin/tflint", "/usr/bin/trivy"]
+    assert code == 1, combined
+    for rule in ("TF001", "TF002", "TF003", "TF004"):
+        assert rule in combined
+
+
+def test_fallback_stdlib_when_tflint_and_trivy_absent(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sanity = _load_sanity()
+    (tmp_path / "main.tofu").write_text(
+        'terraform {\n  required_version = ">= 1.8"\n}\n', encoding="utf-8"
+    )
+
+    def fail_if_called(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"runner should not be invoked: {argv} ({cwd}, {timeout})")
+
+    code = sanity.main(["--root", str(tmp_path)], which=_no_which, runner=fail_if_called)
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == 0, combined
+    assert "[terraform-sanity] INFO:" in combined
+    assert "TERRAFORM SANITY CHECK PASSED" in combined
+
+    (tmp_path / "bad.tf").write_text(
+        'resource "random_password" "db" {\n  length = 16\n}\n', encoding="utf-8"
+    )
+    bad_code = sanity.main(["--root", str(tmp_path)], which=_no_which, runner=fail_if_called)
+    bad_captured = capsys.readouterr()
+    bad_combined = bad_captured.out + bad_captured.err
+
+    assert bad_code == 1, bad_combined
+    assert "[terraform-sanity] INFO:" in bad_combined
+    assert "TF001" in bad_combined
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "exc_kind", "expected_reason"),
+    [
+        pytest.param("tflint", "timeout", "timed out", id="tflint_timeout"),
+        pytest.param("tflint", "oserror", "permission denied", id="tflint_oserror"),
+        pytest.param("trivy", "timeout", "timed out", id="trivy_timeout"),
+        pytest.param("trivy", "oserror", "permission denied", id="trivy_oserror"),
+    ],
+)
+def test_external_terraform_linter_timeout_and_oserror_fail(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    tool_name: str,
+    exc_kind: str,
+    expected_reason: str,
+) -> None:
+    sanity = _load_sanity()
+    (tmp_path / "main.tf").write_text(
+        'terraform {\n  required_version = ">= 1.11"\n}\n', encoding="utf-8"
+    )
+
+    def failing_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        if exc_kind == "timeout":
+            raise subprocess.TimeoutExpired(cmd=list(argv), timeout=timeout)
+        raise OSError("permission denied")
+
+    code = sanity.main(
+        ["--root", str(tmp_path)],
+        which=_which_only(tool_name),
+        runner=failing_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == 1, combined
+    assert tool_name in combined
+    assert expected_reason in combined.lower()
+
+
+def test_terraform_guard_remains_stdlib_only() -> None:
+    tree = ast.parse(GUARD_SCRIPT.read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name.split(".", 1)[0])
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported.add(node.module.split(".", 1)[0])
+
+    assert "subprocess" not in imported
+    non_stdlib = sorted(name for name in imported if name not in sys.stdlib_module_names)
+    assert non_stdlib == []
