@@ -2,7 +2,14 @@
 
 Detalhamento operacional complementar da skill `code-gardening` para uso em projetos perfil `>= 2`.
 
-## 1. Matriz Detalhada das 5 Zonas de Confiança (*Safe Outputs*)
+## 1. Matriz Detalhada das 5 Zonas de Confiança (*Safe Outputs*) e 4 Fases (`Fase 0` a `Fase 3`)
+
+### Roteiro Incremental em 4 Fases
+
+1. **Fase 0 — Baseline Simbólica (`US$ 0,00`):** ative sensores determinísticos offline contra sabotagem de testes (*Test Tampering*), determinismo, segurança de workflows e coleta somente leitura via `.harness/runtime/health_metrics.py --format json` (`0` chamadas a modelo).
+2. **Fase 1 — Triagem Semanal *Read-Only* (Opt-in):** habilite leitura agendada precedida de *Zero-Audit Skip* (`7` dias, via `--zero-audit-skip`), emitindo no máximo `1` issue semanal consolidada e validando waivers/linha de base com `--check-baseline` e `--fail-on-expired-waiver`.
+3. **Fase 2 — Reparos em Draft PR (Opt-in):** permita abertura de Draft PRs cirúrgicos (`<= 4` arquivos, `< 100` linhas) em branch isolada com *Reproduce-First* e disjuntor de `5` Draft PRs.
+4. **Fase 3 — Operação Contínua + Ciclo Ratchet:** mantenha cadência agendada sob tetos FinOps rígidos enquanto drena achados recorrentes para sensores `stdlib-only`.
 
 | Zona | Escopo | Entrada | Saída Permitida | Travas e Custo |
 | :--- | :--- | :--- | :--- | :--- |

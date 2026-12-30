@@ -31,8 +31,8 @@ Regras do plano:
     - _Requisitos: 3.2, 3.5, 3.6_
     - _Depende de: 1.1_
 
-- [ ] 2. Lote A das `22` skills `> 5.000 B` (11 maiores skills -> `references/*.md`, polaridade negativa e `compatibility:`)
-  - [ ] 2.1 Fatiar as `11` maiores skills `> 5.000 B` em PT-BR (`harness-setup`, `spec-driven`, `pipeline-ci-cd`, `code-gardening`, `cross-repo-handoff`, `create-specialist`, `product-video-tutorial`, `review`, `frontend-visual-craft`, `ai-first-pipelines`, `spark-delta-optimization`)
+- [x] 2. Lote A das `22` skills `> 5.000 B` (11 maiores skills -> `references/*.md`, polaridade negativa e `compatibility:`)
+  - [x] 2.1 Fatiar as `11` maiores skills `> 5.000 B` em PT-BR (`harness-setup`, `spec-driven`, `pipeline-ci-cd`, `code-gardening`, `cross-repo-handoff`, `create-specialist`, `product-video-tutorial`, `review`, `frontend-visual-craft`, `ai-first-pipelines`, `spark-delta-optimization`)
     - Reduzir cada `SKILL.md` para `<= 4.800 B` LF movendo detalhes/checklists/exemplos para `references/*.md` em PT-BR, adicionar polaridade negativa no `description` (`30..1024` chars, `yaml_problems() == []`) e seção `## Quando NÃO usar` no corpo, adicionar `compatibility:` onde aplicável, e ajustar leituras de bundle em testes dedicados dessas skills se necessário sem afrouxar asserções.
     - Demo: `uv run pytest tests/harness/test_rule_content.py tests/harness/test_code_gardening_skill.py tests/harness/test_product_video_skill.py tests/harness/test_ai_first_pipelines_skill.py` e `uv run python scripts/harness/verify.py --fast` retornam código `0`.
     - _Requisitos: 2.1, 2.2, 3.1, 3.2, 3.3, 3.6_

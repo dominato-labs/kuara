@@ -1322,29 +1322,46 @@ def test_validate_spec_plugin_byte_identical_and_stdlib_only(tmp_path: Path) -> 
     assert sorted(imported - sys.stdlib_module_names) == []
 
 
+def _skill_bundle_text(slug: str) -> str:
+    skill_dir = REPO_ROOT / "plugin" / "skills" / slug
+    parts = [(skill_dir / "SKILL.md").read_text(encoding="utf-8")]
+    for subdir in ("references", "resources"):
+        target_dir = skill_dir / subdir
+        if target_dir.is_dir():
+            parts.extend(
+                path.read_text(encoding="utf-8") for path in sorted(target_dir.glob("*.md"))
+            )
+    return "\n".join(parts)
+
+
 def test_planner_spec_driven_and_tasks_template_enforce_atomicity() -> None:
     targets = (
-        REPO_ROOT / "plugin" / "agents" / "planner.md",
-        REPO_ROOT / "plugin" / "skills" / "spec-driven" / "SKILL.md",
-        REPO_ROOT / "plugin" / "skills" / "spec-driven" / "resources" / "tasks.md",
+        (
+            "planner.md",
+            (REPO_ROOT / "plugin" / "agents" / "planner.md").read_text(encoding="utf-8"),
+        ),
+        ("spec-driven", _skill_bundle_text("spec-driven")),
+        (
+            "tasks.md",
+            (REPO_ROOT / "plugin" / "skills" / "spec-driven" / "resources" / "tasks.md").read_text(
+                encoding="utf-8"
+            ),
+        ),
     )
-    for path in targets:
-        text = path.read_text(encoding="utf-8")
+    for label, text in targets:
         lowered = text.lower()
-        assert "atomicidade" in lowered, f"{path.name} missing atomicidade rule"
-        assert "misturar" in lowered, f"{path.name} must forbid mixing agent and human work"
-        assert "- _Executor: humano_" in text, f"{path.name} missing `- _Executor: humano_`"
-        assert "_Depende de:" in text, f"{path.name} missing `_Depende de:` ordering rule"
+        assert "atomicidade" in lowered, f"{label} missing atomicidade rule"
+        assert "misturar" in lowered, f"{label} must forbid mixing agent and human work"
+        assert "- _Executor: humano_" in text, f"{label} missing `- _Executor: humano_`"
+        assert "_Depende de:" in text, f"{label} missing `_Depende de:` ordering rule"
 
 
 def test_implementer_and_code_reviewer_enforce_waiting_human_policy() -> None:
-    spec_driven = (REPO_ROOT / "plugin" / "skills" / "spec-driven" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    spec_driven = _skill_bundle_text("spec-driven")
     implementer = (REPO_ROOT / "plugin" / "agents" / "implementer.md").read_text(encoding="utf-8")
     reviewer = (REPO_ROOT / "plugin" / "agents" / "code-reviewer.md").read_text(encoding="utf-8")
 
-    for label, text in (("spec-driven/SKILL.md", spec_driven), ("implementer.md", implementer)):
+    for label, text in (("spec-driven", spec_driven), ("implementer.md", implementer)):
         assert "- _Executor: humano_" in text, f"{label} missing `- _Executor: humano_`"
         assert "WAITING_HUMAN" in text, f"{label} missing `WAITING_HUMAN`"
         lowered = text.lower()
@@ -1359,14 +1376,15 @@ def test_implementer_and_code_reviewer_enforce_waiting_human_policy() -> None:
 
 
 def test_spec_driven_inline_directives_complete() -> None:
-    text = (REPO_ROOT / "plugin" / "skills" / "spec-driven" / "SKILL.md").read_text(
+    skill_text = (REPO_ROOT / "plugin" / "skills" / "spec-driven" / "SKILL.md").read_text(
         encoding="utf-8"
     )
-    prep_idx = text.find("## 0. Preparação")
+    prep_idx = skill_text.find("## 0. Preparação")
     assert prep_idx != -1
-    top_slice = text[:prep_idx]
+    top_slice = skill_text[:prep_idx]
     assert "Gatilho -> Ação -> Verificação" in top_slice
 
+    text = _skill_bundle_text("spec-driven")
     for token in (
         "[ecosystem]",
         ".spec-lock.json",
@@ -1385,7 +1403,7 @@ def test_spec_driven_inline_directives_complete() -> None:
         "--contract-digest",
         "WAITING_HUMAN",
     ):
-        assert token in text, f"spec-driven/SKILL.md missing `{token}`"
+        assert token in text, f"spec-driven bundle missing `{token}`"
 
 
 def test_updated_skills_and_agents_under_24000_bytes() -> None:
@@ -1403,9 +1421,7 @@ def test_updated_skills_and_agents_under_24000_bytes() -> None:
 
 
 def test_cross_repo_handoff_skill_documents_topology_and_sealing() -> None:
-    text = (REPO_ROOT / "plugin" / "skills" / "cross-repo-handoff" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    text = _skill_bundle_text("cross-repo-handoff")
     for token in (
         "control_repo",
         "Híbrido",
@@ -1423,7 +1439,7 @@ def test_cross_repo_handoff_skill_documents_topology_and_sealing() -> None:
         "--spec-meta",
         "--contract-digest",
     ):
-        assert token in text, f"cross-repo-handoff/SKILL.md missing `{token}`"
+        assert token in text, f"cross-repo-handoff bundle missing `{token}`"
 
 
 def test_progress_template_has_handoff_and_peer_fields_under_45_lines() -> None:

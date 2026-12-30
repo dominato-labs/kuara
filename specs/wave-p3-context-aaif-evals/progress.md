@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P3
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1, 2 e 3 aprovados pelo coordenador; Fatia 1 (`1.1` e `1.2`) concluída (`plugin/rules/*.md` `24.638 B -> 17.436 B` LF em PT-BR, `_skill_bundle_text` atualizado e `245 passed` em `test_rule_content.py`)
+- **Concluído:** Gates 1, 2 e 3 aprovados pelo coordenador; Fatia 1 (`1.1` e `1.2`) concluída (`plugin/rules/*.md` `24.638 B -> 17.436 B` LF em PT-BR, `_skill_bundle_text` atualizado e `245 passed` em `test_rule_content.py`); Fatia 2 (`2.1` Lote A — `11` maiores skills `<= 4.800 B` LF em PT-BR, polaridade negativa, `compatibility:` nas `8` elegíveis, `375 passed` e `verify.py --fast` verde)
 - **Em andamento:** nenhum
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Avançar para Fatia 2 (`2.1` Lote A — `11` maiores skills `> 5.000 B`)
+- **Próximo passo:** Avançar para Fatia 3 (`3.1` Lote B — `11` skills restantes `> 5.000 B`)
 
 ## Gates
 
