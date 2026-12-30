@@ -23,11 +23,11 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 | Pack | Regras | Skills | Agentes | Gates / Hooks |
 | :--- | :--- | :--- | :--- | :--- |
-| `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types`, `py-tests`, `py-audit`, `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
-| `node` | `node.md` | — | — | Gates: `node-lint`, `node-types`, `node-tests`, `node-audit`. |
-| `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | — | Sem gates; tokens DTCG OKLCH, contraste WCAG 2.2 AA e Core Web Vitals. |
+| `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types` (via run_typecheck.py: ty/basedpyright/pyright), `py-tests`, `py-audit` (osv-scanner/pip-audit + waivers), `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
+| `node` | `node.md` | — | — | Gates: `node-lint` (`biome`/`oxlint`/script `lint`), `node-types`, `node-tests`, `node-audit`, `node-dead-code` (`knip`). |
+| `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | — | Gate: `web-ui-sanity` (`biome`, `stylelint`, `playwright` + `@axe-core/playwright` e fallback `stdlib` CSS/DTCG/WCAG 2.2 AA). |
 | `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | — | Gate: `bff-security` (AST BFF, cookies `__Host-`, HttpOnly/Secure, CSRF e proibição de JWT em storage). |
-| `terraform` | `terraform.md` | `terraform-iac` | — | Gate: `terraform-sanity`; hook `PreToolUse` (`terraform_guard.py`) agnóstico de nuvem. |
+| `terraform` | `terraform.md` | `terraform-iac` | — | Gate: `terraform-sanity` (`*.tf`, `*.tofu`, `tflint`/`trivy config` e regras `TF001..TF004`); hook `PreToolUse` (`terraform_guard.py`) agnóstico de nuvem. |
 
 ### Core — Categoria `domain` (`4`)
 
@@ -35,14 +35,14 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | :--- | :--- | :--- | :--- | :--- |
 | `data-engineering` | `data-engineering.md` | `medallion-lakeflow`, `spark-delta-optimization` | — | Gate: `spark-antipatterns` (AST PySpark/Delta/SQL em `.py`, `.ipynb`, `.sql`). |
 | `data-contracts` | `data-contracts.md` | `data-contracts-odcs`, `schema-drift-gatekeeper` | — | Gate: `data-contracts-sanity` (ODCS v3.x, referências em `<alvo>/contracts/` e digests `.sha256`). |
-| `api-contracts` | `api-contracts.md` | `json-schema-cross-repo`, `openapi-contract-first`, `cross-repo-handoff` | — | Gate: `contract-hashes` (sidecars `.sha256` normalizados em LF). |
-| `ai-agents` | `ai-agents.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design`, `chatbot-context-memory`, `chatbot-agent-loop`, `chatbot-protocols-hitl`, `chatbot-evals-llmops` | — | Sem gates; API Anthropic Claude, governança MCP, RAG seguro, *context engineering*, loop durável, protocolos MCP/AG-UI, CaMeL e evals `pass^k`. |
+| `api-contracts` | `api-contracts.md` | `json-schema-cross-repo`, `openapi-contract-first`, `cross-repo-handoff` | — | Gates: `contract-hashes` (sidecars `.sha256` normalizados em LF) e `openapi-lint` (`vacuum`, `oasdiff` e fallback `stdlib` OpenAPI). |
+| `ai-agents` | `ai-agents.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design`, `chatbot-context-memory`, `chatbot-agent-loop`, `chatbot-protocols-hitl`, `chatbot-evals-llmops` | — | Gate: `ai-agents-sanity` (`promptfoo` local + validação estática `stdlib` de schemas de tools/agentes); API Anthropic Claude, governança MCP, RAG seguro, *context engineering*, loop durável, protocolos MCP/AG-UI, CaMeL e evals `pass^k`. |
 
 ### Core — Categoria `ci` (`1`)
 
 | Pack | Regras | Skills | Agentes | Gates / Hooks |
 | :--- | :--- | :--- | :--- | :--- |
-| `github` | `github.md` | `pipeline-ci-cd` | — | Gate: `github-workflows-lint` (OIDC, SHA-40, `FINOPS-001`..`010` e `AGENT-CI-001`..`004`). |
+| `github` | `github.md` | `pipeline-ci-cd` | — | Gate: `github-workflows-lint` (`zizmor`/`actionlint` opcionais + OIDC, SHA-40, `FINOPS-001`..`010` e `AGENT-CI-001`..`004`). |
 
 ### Contrib (`harness/packs-contrib/`, `3`)
 
@@ -50,7 +50,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | :--- | :--- | :--- | :--- | :--- |
 | `azure-cloud` | `stack` | `azure-cloud.md` | `entra-fabric-oidc`, `azure-terraform-waf` | Sem gates; arquitetura Azure (WAF/CAF), Terraform AVM, Entra ID e Microsoft Fabric com identidade federada OIDC. |
 | `databricks` | `domain` | `databricks.md` | `dataops-ci-cd`, `medallion-lakeflow`, `spark-delta-optimization` | Gate: `dabs-sanity` (DABs, Serverless, segredos e FinOps Databricks). |
-| `bi-pbip` | `domain` | `bi-pbip.md` | `powerbi-pbip-tmdl`, `dataviz-accessibility-darkmode` | Gate: `pbip-sanity` (estrutura PBIR/`$schema`, DAX/BPA, indentação TMDL e PII). |
+| `bi-pbip` | `domain` | `bi-pbip.md` | `powerbi-pbip-tmdl`, `dataviz-accessibility-darkmode` | Gates: `pbip-sanity` (estrutura PBIR/`$schema`, DAX/BPA, indentação TMDL e PII) e `pbip-bpa` (`TabularEditor3`/`TabularEditor` com `SKIP` limpo sem .NET). |
 
 ### Policies de Governança (`harness/policies/`, `[policies]`)
 

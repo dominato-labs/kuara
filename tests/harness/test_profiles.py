@@ -46,17 +46,17 @@ EXPECTED_GATES = {
         "py-comments",
         "py-alembic",
     ),
-    "node": ("node-lint", "node-types", "node-tests", "node-audit"),
-    "web-ui": (),
+    "node": ("node-lint", "node-types", "node-tests", "node-audit", "node-dead-code"),
+    "web-ui": ("web-ui-sanity",),
     "web-bff": ("bff-security",),
     "data-engineering": ("spark-antipatterns",),
     "databricks": ("dabs-sanity",),
     "data-contracts": ("data-contracts-sanity",),
-    "api-contracts": ("contract-hashes",),
-    "bi-pbip": ("pbip-sanity",),
+    "api-contracts": ("contract-hashes", "openapi-lint"),
+    "bi-pbip": ("pbip-sanity", "pbip-bpa"),
     "terraform": ("terraform-sanity",),
     "azure-cloud": (),
-    "ai-agents": (),
+    "ai-agents": ("ai-agents-sanity",),
     "github": ("github-workflows-lint",),
 }
 POLICY_GATES = {
@@ -72,13 +72,16 @@ FAST_GATES = {
     "py-alembic",
     "node-lint",
     "node-types",
+    "web-ui-sanity",
     "bff-security",
     "spark-antipatterns",
     "dabs-sanity",
     "data-contracts-sanity",
     "contract-hashes",
+    "openapi-lint",
     "pbip-sanity",
     "terraform-sanity",
+    "ai-agents-sanity",
     "github-workflows-lint",
     "changelog-sanity",
 }
@@ -211,6 +214,7 @@ def test_pack_rules_folder_matches_declared_rules(name: str) -> None:
     [
         "python",
         "node",
+        "web-ui",
         "web-bff",
         "data-engineering",
         "databricks",
@@ -218,6 +222,7 @@ def test_pack_rules_folder_matches_declared_rules(name: str) -> None:
         "api-contracts",
         "bi-pbip",
         "terraform",
+        "ai-agents",
         "github",
     ],
 )
@@ -239,12 +244,19 @@ def test_policy_gates_and_scripts_exist() -> None:
 
 
 def test_api_contracts_gate_metadata() -> None:
-    gates = load("api-contracts").gates
-    assert len(gates) == 1
-    assert gates[0].name == "contract-hashes"
-    assert gates[0].fast is True
-    assert gates[0].timeout == 120
-    assert gates[0].requires_glob == "contracts/**/*.sha256"
+    gates = {gate.name: gate for gate in load("api-contracts").gates}
+    assert tuple(gates) == ("contract-hashes", "openapi-lint")
+
+    assert gates["contract-hashes"].fast is True
+    assert gates["contract-hashes"].timeout == 120
+    assert gates["contract-hashes"].requires_glob == "contracts/**/*.sha256"
+
+    assert gates["openapi-lint"].fast is True
+    assert gates["openapi-lint"].timeout == 180
+    assert (
+        gates["openapi-lint"].requires_glob
+        == "**/openapi*.y*ml, **/openapi*.json, contracts/**/*.y*ml"
+    )
 
 
 def test_python_pack_gates_require_matching_files() -> None:
@@ -401,6 +413,7 @@ def test_enabled_packs_merge_their_gates_after_core(tmp_path: Path) -> None:
         "secrets",
         *EXPECTED_GATES["python"],
         *EXPECTED_GATES["node"],
+        *EXPECTED_GATES["web-ui"],
         *EXPECTED_GATES["web-bff"],
         *EXPECTED_GATES["data-engineering"],
         *EXPECTED_GATES["data-contracts"],
@@ -754,7 +767,7 @@ def test_py_alembic_hint_is_in_pt_br() -> None:
 
 def test_api_contracts_and_github_packs_preserved() -> None:
     api_contracts = load("api-contracts")
-    assert tuple(g.name for g in api_contracts.gates) == ("contract-hashes",)
+    assert tuple(g.name for g in api_contracts.gates) == ("contract-hashes", "openapi-lint")
     assert api_contracts.skills == (
         "json-schema-cross-repo",
         "openapi-contract-first",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -31,6 +32,25 @@ class _ViolationProto(Protocol):
     def format(self) -> str: ...
 
 
+class _ToolResultProto(Protocol):
+    tool: str
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool
+    error: str | None
+
+
+class _ToolRunnerProto(Protocol):
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+
 class _WorkflowLintModule(Protocol):
     Violation: Callable[..., _ViolationProto]
 
@@ -42,7 +62,38 @@ class _WorkflowLintModule(Protocol):
         strict_finops: bool = False,
     ) -> list[_ViolationProto]: ...
 
-    def main(self, argv: Sequence[str] | None = None) -> int: ...
+    def resolve_native_binary(
+        self,
+        name: str,
+        *,
+        which: Callable[[str], str | None] = ...,
+    ) -> str | None: ...
+
+    def run_tool(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+    def run_external_workflow_linters(
+        self,
+        workflow_paths: Sequence[Path],
+        cwd: Path,
+        *,
+        which: Callable[[str], str | None] = ...,
+        runner: _ToolRunnerProto | None = None,
+        timeout: int = 60,
+    ) -> list[_ToolResultProto]: ...
+
+    def main(
+        self,
+        argv: Sequence[str] | None = None,
+        *,
+        which: Callable[[str], str | None] = ...,
+        runner: _ToolRunnerProto | None = None,
+    ) -> int: ...
 
 
 def _load_module() -> _WorkflowLintModule:
@@ -4876,3 +4927,297 @@ jobs:
     )
     assert code_multi == 1, out_multi
     assert "[AGENT-CI-003]" in out_multi, out_multi
+
+
+def _clean_workflow_text() -> str:
+    return f"""\
+name: ci
+on:
+  pull_request:
+concurrency:
+  group: ci-${{{{ github.ref }}}}
+  cancel-in-progress: true
+permissions: read-all
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@{SHA40}
+        with:
+          persist-credentials: false
+"""
+
+
+def test_resolve_native_binary_uses_only_which(tmp_path: Path) -> None:
+    mod = _load_module()
+    local_bin = tmp_path / "node_modules" / ".bin" / "zizmor"
+    local_bin.parent.mkdir(parents=True)
+    local_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    assert mod.resolve_native_binary("zizmor", which=lambda _name: None) is None
+    assert (
+        mod.resolve_native_binary(
+            "zizmor",
+            which=lambda name: f"/usr/local/bin/{name}" if name == "zizmor" else None,
+        )
+        == "/usr/local/bin/zizmor"
+    )
+
+
+def test_run_tool_enforces_shell_false_and_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_module()
+    captured: dict[str, object] = {}
+
+    def fake_subprocess_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured["argv"] = argv
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    result = mod.run_tool(["/usr/bin/zizmor", "--offline"], cwd=tmp_path, timeout=60)
+
+    assert result.returncode == 0
+    assert captured["argv"] == ["/usr/bin/zizmor", "--offline"]
+    assert captured["cwd"] == tmp_path
+    assert captured["shell"] is False
+    assert captured["timeout"] == 60
+    assert captured["check"] is False
+    assert captured["capture_output"] is True
+    assert captured["text"] is True
+
+
+@pytest.mark.parametrize(
+    ("tool_rc", "tool_stdout", "expected_code"),
+    [
+        pytest.param(0, "", 0, id="zizmor_clean"),
+        pytest.param(
+            1,
+            "error[unpinned-uses]: action is not pinned\n  --> .github/workflows/ci.yml:12:9\n",
+            1,
+            id="zizmor_violation",
+        ),
+    ],
+)
+def test_zizmor_present_invokes_offline_plain(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tool_rc: int,
+    tool_stdout: str,
+    expected_code: int,
+) -> None:
+    mod = _load_module()
+    write(tmp_path / ".github" / "workflows" / "ci.yml", _clean_workflow_text())
+    monkeypatch.chdir(tmp_path)
+    calls: list[tuple[list[str], Path, int]] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), cwd, timeout))
+        return subprocess.CompletedProcess(list(argv), tool_rc, stdout=tool_stdout, stderr="")
+
+    code = mod.main(
+        [],
+        which=lambda name: "/usr/bin/zizmor" if name == "zizmor" else None,
+        runner=fake_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == expected_code, combined
+    assert calls == [
+        (
+            ["/usr/bin/zizmor", "--offline", "--format", "plain", ".github/workflows/ci.yml"],
+            tmp_path,
+            60,
+        )
+    ]
+    if expected_code == 1:
+        assert "zizmor" in combined
+        assert "unpinned-uses" in combined
+
+
+@pytest.mark.parametrize(
+    ("tool_rc", "tool_stdout", "expected_code"),
+    [
+        pytest.param(0, "", 0, id="actionlint_clean"),
+        pytest.param(
+            1,
+            ".github/workflows/ci.yml:12:9: shellcheck reported issue [shellcheck]",
+            1,
+            id="actionlint_violation",
+        ),
+    ],
+)
+def test_actionlint_present_invokes_binary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tool_rc: int,
+    tool_stdout: str,
+    expected_code: int,
+) -> None:
+    mod = _load_module()
+    write(tmp_path / ".github" / "workflows" / "ci.yml", _clean_workflow_text())
+    monkeypatch.chdir(tmp_path)
+    calls: list[tuple[list[str], Path, int]] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), cwd, timeout))
+        return subprocess.CompletedProcess(list(argv), tool_rc, stdout=tool_stdout, stderr="")
+
+    code = mod.main(
+        [],
+        which=lambda name: "/usr/bin/actionlint" if name == "actionlint" else None,
+        runner=fake_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == expected_code, combined
+    assert calls == [(["/usr/bin/actionlint", ".github/workflows/ci.yml"], tmp_path, 60)]
+    if expected_code == 1:
+        assert "actionlint" in combined
+        assert "shellcheck" in combined
+
+
+def test_exclusive_finops_and_agent_ci_rules_run_when_external_linters_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    wf = f"""\
+name: ci-violations
+on: [push, pull_request]
+concurrency:
+  group: ci-${{{{ github.ref }}}}
+  cancel-in-progress: true
+permissions: read-all
+jobs:
+  agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@{SHA40}
+        with:
+          persist-credentials: false
+      - run: claude --yolo -p "audit" --max-turns 3 --max-budget-usd 1.0
+"""
+    write(tmp_path / ".github" / "workflows" / "ci.yml", wf)
+    monkeypatch.chdir(tmp_path)
+    invoked: list[str] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        invoked.append(argv[0])
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    code = mod.main(
+        [],
+        which=lambda name: f"/usr/bin/{name}" if name in {"zizmor", "actionlint"} else None,
+        runner=fake_runner,
+    )
+    out = capsys.readouterr().out
+
+    assert invoked == ["/usr/bin/zizmor", "/usr/bin/actionlint"]
+    assert code == 1, out
+    assert "[FINOPS-001]" in out, out
+    assert "[AGENT-CI-002]" in out, out
+
+
+def test_fallback_stdlib_when_external_linters_absent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    write(tmp_path / ".github" / "workflows" / "ci.yml", _clean_workflow_text())
+    monkeypatch.chdir(tmp_path)
+
+    def fail_if_called(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"runner should not be invoked: {argv} ({cwd}, {timeout})")
+
+    code = mod.main([], which=lambda _name: None, runner=fail_if_called)
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code == 0, combined
+    assert "[workflow-lint] INFO:" in combined
+    assert "stdlib-only" in combined
+    assert "PASSED" in combined
+
+    write(
+        tmp_path / ".github" / "workflows" / "bad.yml",
+        f"""\
+name: bad
+on: [push, pull_request]
+permissions: read-all
+jobs:
+  agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@{SHA40}
+        with:
+          persist-credentials: false
+      - run: claude --yolo -p "audit"
+""",
+    )
+    bad_code = mod.main([], which=lambda _name: None, runner=fail_if_called)
+    bad_captured = capsys.readouterr()
+    bad_combined = bad_captured.out + bad_captured.err
+
+    assert bad_code == 1, bad_combined
+    assert "[workflow-lint] INFO:" in bad_combined
+    assert "[FINOPS-001]" in bad_combined
+    assert "[AGENT-CI-002]" in bad_combined
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "exc_kind", "expected_reason"),
+    [
+        pytest.param("zizmor", "timeout", "timed out", id="zizmor_timeout"),
+        pytest.param("actionlint", "oserror", "permission denied", id="actionlint_oserror"),
+    ],
+)
+def test_external_linter_timeout_and_oserror_fail_explicitly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tool_name: str,
+    exc_kind: str,
+    expected_reason: str,
+) -> None:
+    mod = _load_module()
+    write(tmp_path / ".github" / "workflows" / "ci.yml", _clean_workflow_text())
+    monkeypatch.chdir(tmp_path)
+
+    def failing_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        if exc_kind == "timeout":
+            raise subprocess.TimeoutExpired(cmd=list(argv), timeout=timeout)
+        raise OSError("permission denied")
+
+    code = mod.main(
+        [],
+        which=lambda name: f"/usr/bin/{tool_name}" if name == tool_name else None,
+        runner=failing_runner,
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+
+    assert code != 0, combined
+    assert tool_name in combined
+    assert expected_reason in combined.lower()

@@ -32,7 +32,7 @@ requires_glob = "**/*.py"
 
 [[gates]]
 name = "py-types"
-command = ["uv", "run", "pyright"]
+command = ["python", "harness/packs/python/scripts/run_typecheck.py"]
 hint = "Corrija os erros de tipagem em arquivo:linha com anotacoes precisas; `Any`, `cast` e `type: ignore` so com justificativa no comentario."
 group = "stack"
 timeout = 300

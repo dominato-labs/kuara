@@ -10,7 +10,7 @@ import re
 import subprocess
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import check_secrets
@@ -338,9 +338,10 @@ def test_git_tracked_files_parses_nul_separated_output(
     (tmp_path / ".git").mkdir()
 
     def fake_run(
-        args: list[str], *, capture_output: bool, timeout: float, check: bool
+        args: list[str], *, capture_output: bool, shell: bool = False, timeout: float, check: bool
     ) -> subprocess.CompletedProcess[bytes]:
         assert capture_output is True
+        assert shell is False
         assert check is False
         assert timeout > 0
         return subprocess.CompletedProcess(args, 0, stdout=b"README.md\0src/app.py\0", stderr=b"")
@@ -359,8 +360,9 @@ def test_git_tracked_files_returns_none_on_git_errors(
     (tmp_path / ".git").mkdir()
 
     def fake_run(
-        args: list[str], *, capture_output: bool, timeout: float, check: bool
+        args: list[str], *, capture_output: bool, shell: bool = False, timeout: float, check: bool
     ) -> subprocess.CompletedProcess[bytes]:
+        assert shell is False
         if outcome == "oserror":
             raise OSError("git missing")
         if outcome == "timeout":
@@ -1044,3 +1046,428 @@ def test_read_inventory_file_rejects_leaf_symlink_escape(
     monkeypatch.setattr(Path, "lstat", fake_lstat)
     monkeypatch.setattr(Path, "resolve", fake_resolve)
     assert check_secrets.read_inventory_file(inv, repo) is None
+
+
+def test_gitleaks_present_reports_finding_without_secret_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo(tmp_path)
+    (root / "src").mkdir()
+    secret_val = "glp_" + "9z8y7x6w5v4u3t2s1r0q"
+    (root / "src" / "cfg.py").write_text(f"VAL = '{secret_val}'\n", encoding="utf-8")
+
+    calls: list[tuple[list[str], Path, int]] = []
+    report_dirs: list[Path] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        argv_list = list(argv)
+        calls.append((argv_list, cwd, timeout))
+        report_idx = argv_list.index("--report-path") + 1
+        report_path = Path(argv_list[report_idx])
+        report_dirs.append(report_path.parent)
+        payload = [
+            {
+                "RuleID": "custom-high-entropy",
+                "File": str(root / "src" / "cfg.py"),
+                "StartLine": 1,
+                "Secret": secret_val,
+            }
+        ]
+        report_path.write_text(json.dumps(payload), encoding="utf-8")
+        return subprocess.CompletedProcess(argv_list, 0, stdout="", stderr="")
+
+    code = check_secrets.main(
+        [],
+        root=root,
+        config_path=tmp_path / "missing.toml",
+        which=lambda name: "/usr/bin/gitleaks" if name == "gitleaks" else None,
+        runner=fake_runner,
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1, out
+    assert "SECRET SCAN FAILED: 1 finding(s)" in out
+    assert "src/cfg.py:1: [gitleaks:custom-high-entropy]" in out
+    assert secret_val not in out
+    assert len(calls) == 1
+    argv_list, cwd, timeout = calls[0]
+    assert argv_list[:7] == [
+        "/usr/bin/gitleaks",
+        "detect",
+        "--no-git",
+        "--source",
+        str(root),
+        "--report-format",
+        "json",
+    ]
+    assert argv_list[7] == "--report-path"
+    assert argv_list[9:] == ["--no-banner", "--exit-code", "0"]
+    assert cwd == root
+    assert timeout == 60
+    assert not report_dirs[0].exists()
+
+
+@pytest.mark.parametrize(
+    "report_mode",
+    ["missing", "empty", "null", "empty_list"],
+)
+def test_gitleaks_empty_or_missing_report_passes_cleanly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], report_mode: str
+) -> None:
+    root = make_repo(tmp_path)
+    (root / "clean.py").write_text("x = 1\n", encoding="utf-8")
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        argv_list = list(argv)
+        report_path = Path(argv_list[argv_list.index("--report-path") + 1])
+        if report_mode == "empty":
+            report_path.write_text("", encoding="utf-8")
+        elif report_mode == "null":
+            report_path.write_text("null\n", encoding="utf-8")
+        elif report_mode == "empty_list":
+            report_path.write_text("[]\n", encoding="utf-8")
+        return subprocess.CompletedProcess(argv_list, 0, stdout="", stderr="")
+
+    code = check_secrets.main(
+        [],
+        root=root,
+        config_path=tmp_path / "missing.toml",
+        which=lambda name: "/usr/bin/gitleaks" if name == "gitleaks" else None,
+        runner=fake_runner,
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0, out
+    assert "SECRET SCAN PASSED" in out
+
+
+def test_trufflehog_present_parses_ndjson_without_secret_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo(tmp_path)
+    secret_val = "thog_" + "a1b2c3d4e5f6g7h8i9j0"
+    (root / "app.py").write_text(f"VAL = '{secret_val}'\n", encoding="utf-8")
+
+    calls: list[tuple[list[str], Path, int]] = []
+    log_line = json.dumps({"level": "info-0", "msg": "scanning filesystem"})
+    finding_line = json.dumps(
+        {
+            "SourceMetadata": {
+                "Data": {
+                    "Filesystem": {
+                        "file": str(root / "app.py"),
+                        "line": 1,
+                    }
+                }
+            },
+            "DetectorName": "Stripe",
+            "Raw": secret_val,
+        }
+    )
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        argv_list = list(argv)
+        calls.append((argv_list, cwd, timeout))
+        return subprocess.CompletedProcess(
+            argv_list, 0, stdout=f"{log_line}\n{finding_line}\n", stderr=""
+        )
+
+    code = check_secrets.main(
+        [],
+        root=root,
+        config_path=tmp_path / "missing.toml",
+        which=lambda name: "/usr/bin/trufflehog" if name == "trufflehog" else None,
+        runner=fake_runner,
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1, out
+    assert "SECRET SCAN FAILED: 1 finding(s)" in out
+    assert "app.py:1: [trufflehog:Stripe]" in out
+    assert secret_val not in out
+    assert calls == [
+        (
+            [
+                "/usr/bin/trufflehog",
+                "filesystem",
+                "--no-verification",
+                "--no-update",
+                "--json",
+                str(root),
+            ],
+            root,
+            60,
+        )
+    ]
+
+
+def test_external_findings_apply_secrets_filters_and_deduplicate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo(tmp_path, "ignored.py\n")
+    git(root, "init", "-q")
+    write_core(root)
+    (root / "exempt").mkdir()
+    exempt_secret = "ex_" + "1234567890abcdef"
+    ignored_secret = "ig_" + "1234567890abcdef"
+    allowed_secret = "al_" + "1234567890abcdef"
+    safe_val_secret = "safe_ext_" + "value_12345"
+    safe_pat_secret = "vault_ext_" + "key_name"
+    real_ext_secret = "real_ext_" + "k9m8n7b6v5c4"
+
+    (root / "exempt" / "doc.md").write_text(f"v = '{exempt_secret}'\n", encoding="utf-8")
+    (root / "ignored.py").write_text(f"v = '{ignored_secret}'\n", encoding="utf-8")
+    (root / "app.py").write_text(
+        f"a = '{allowed_secret}'  # {check_secrets.ALLOW_MARKER}\n"
+        f"b = '{safe_val_secret}'\n"
+        f"c = '{safe_pat_secret}'\n"
+        f"d = '{AWS_KEY}'\n"
+        f"e = '{real_ext_secret}'\n",
+        encoding="utf-8",
+    )
+
+    cfg = root / "harness.toml"
+    cfg.write_text(
+        '[secrets]\nexempt_paths = ["exempt/"]\n'
+        f'safe_values = ["{safe_val_secret}"]\n'
+        'safe_value_patterns = ["vault_ext_[a-z_]+"]\n',
+        encoding="utf-8",
+    )
+    git(root, "add", ".gitignore", "app.py", "harness.toml")
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        argv_list = list(argv)
+        if "gitleaks" in argv_list[0]:
+            report_path = Path(argv_list[argv_list.index("--report-path") + 1])
+            payload = [
+                {
+                    "RuleID": "generic-api-key",
+                    "File": "exempt/doc.md",
+                    "StartLine": 1,
+                    "Secret": exempt_secret,
+                },
+                {
+                    "RuleID": "generic-api-key",
+                    "File": "ignored.py",
+                    "StartLine": 1,
+                    "Secret": ignored_secret,
+                },
+                {
+                    "RuleID": "generic-api-key",
+                    "File": "app.py",
+                    "StartLine": 1,
+                    "Secret": allowed_secret,
+                },
+                {
+                    "RuleID": "generic-api-key",
+                    "File": "app.py",
+                    "StartLine": 2,
+                    "Secret": safe_val_secret,
+                },
+                {
+                    "RuleID": "generic-api-key",
+                    "File": "app.py",
+                    "StartLine": 3,
+                    "Secret": safe_pat_secret,
+                },
+                {
+                    "RuleID": "aws-access-token",
+                    "File": "app.py",
+                    "StartLine": 4,
+                    "Secret": AWS_KEY,
+                },
+                {
+                    "RuleID": "custom-ext-token",
+                    "File": "app.py",
+                    "StartLine": 5,
+                    "Secret": real_ext_secret,
+                },
+            ]
+            report_path.write_text(json.dumps(payload), encoding="utf-8")
+            return subprocess.CompletedProcess(argv_list, 0, stdout="", stderr="")
+
+        # trufflehog also reports line 5 -> deduplicated with gitleaks/stdlib
+        th_dup = json.dumps(
+            {
+                "SourceMetadata": {"Data": {"Filesystem": {"file": "app.py", "line": 5}}},
+                "DetectorName": "CustomExt",
+                "Raw": real_ext_secret,
+            }
+        )
+        return subprocess.CompletedProcess(argv_list, 0, stdout=f"{th_dup}\n", stderr="")
+
+    code = check_secrets.main(
+        [],
+        root=root,
+        config_path=cfg,
+        which=lambda name: f"/usr/bin/{name}" if name in {"gitleaks", "trufflehog"} else None,
+        runner=fake_runner,
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1, out
+    assert "SECRET SCAN FAILED: 2 finding(s)" in out
+    assert "app.py:4: [aws-access-key-id]" in out
+    assert "app.py:5: [gitleaks:custom-ext-token]" in out
+    assert "exempt/doc.md" not in out
+    assert "ignored.py" not in out
+    assert "trufflehog:CustomExt" not in out
+    assert real_ext_secret not in out
+
+
+def test_no_external_tools_flag_disables_gitleaks_and_trufflehog(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo(tmp_path)
+    (root / "clean.py").write_text("x = 1\n", encoding="utf-8")
+
+    def fail_if_called(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"external runner should not be called: {argv} ({cwd}, {timeout})")
+
+    code = check_secrets.main(
+        ["--no-external-tools"],
+        root=root,
+        config_path=tmp_path / "missing.toml",
+        which=lambda name: f"/usr/bin/{name}" if name in {"gitleaks", "trufflehog"} else None,
+        runner=fail_if_called,
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0, out
+    assert "SECRET SCAN PASSED" in out
+
+
+def test_absent_external_tools_fall_back_to_stdlib(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo(tmp_path)
+    (root / "clean.py").write_text("x = 1\n", encoding="utf-8")
+
+    def fail_if_called(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"external runner should not be called: {argv} ({cwd}, {timeout})")
+
+    code = check_secrets.main(
+        [],
+        root=root,
+        config_path=tmp_path / "missing.toml",
+        which=lambda _name: None,
+        runner=fail_if_called,
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0, out
+    assert "SECRET SCAN PASSED" in out
+
+
+def test_scan_text_and_secret_in_write_remain_in_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import _guards_secrets
+    from payload import Event
+
+    def fail_subprocess(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("subprocess.run must never be called from scan_text/secret_in_write")
+
+    def fake_which(name: str) -> str:
+        return f"/usr/bin/{name}"
+
+    monkeypatch.setattr(check_secrets.subprocess, "run", fail_subprocess)
+    monkeypatch.setattr(check_secrets.shutil, "which", fake_which)
+
+    findings = check_secrets.scan_text(f"k = '{AWS_KEY}'\n", "app.py")
+    assert [f.rule for f in findings] == ["aws-access-key-id"]
+
+    event = Event(
+        agent="antigravity",
+        event="pre",
+        kind="write",
+        tool="write_to_file",
+        paths=(str(tmp_path / "app.py"),),
+        content=f"k = '{AWS_KEY}'\n",
+        cwd=str(tmp_path),
+    )
+    reason = _guards_secrets.secret_in_write(event, root=tmp_path)
+    assert reason is not None
+    assert "aws-access-key-id" in reason
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "failure_kind"),
+    [
+        ("gitleaks", "timeout"),
+        ("gitleaks", "oserror"),
+        ("gitleaks", "bad_json"),
+        ("trufflehog", "timeout"),
+        ("trufflehog", "oserror"),
+        ("trufflehog", "bad_json"),
+    ],
+)
+def test_external_tool_timeout_oserror_or_bad_json_fails_explicitly(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    tool_name: str,
+    failure_kind: str,
+) -> None:
+    root = make_repo(tmp_path)
+    (root / "clean.py").write_text("x = 1\n", encoding="utf-8")
+
+    def failing_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        argv_list = list(argv)
+        if failure_kind == "timeout":
+            raise subprocess.TimeoutExpired(cmd=argv_list, timeout=timeout)
+        if failure_kind == "oserror":
+            raise OSError("binary not executable")
+        if tool_name == "gitleaks":
+            report_path = Path(argv_list[argv_list.index("--report-path") + 1])
+            report_path.write_text("{not-valid-json", encoding="utf-8")
+            return subprocess.CompletedProcess(argv_list, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(argv_list, 0, stdout="{not-valid-json\n", stderr="")
+
+    code = check_secrets.main(
+        [],
+        root=root,
+        config_path=tmp_path / "missing.toml",
+        which=lambda name: f"/usr/bin/{name}" if name == tool_name else None,
+        runner=failing_runner,
+    )
+    captured = capsys.readouterr()
+    combined = (captured.out + captured.err).lower()
+
+    assert code == 1, combined
+    assert tool_name in combined
+
+
+def test_run_tool_uses_shell_false_and_explicit_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(check_secrets.subprocess, "run", fake_run)
+
+    res = check_secrets.run_tool(["/usr/bin/gitleaks", "version"], cwd=tmp_path, timeout=60)
+
+    assert res.returncode == 0
+    [(argv, kwargs)] = calls
+    assert argv == ["/usr/bin/gitleaks", "version"]
+    assert kwargs["cwd"] == tmp_path
+    assert kwargs["shell"] is False
+    assert kwargs["timeout"] == 60
+    assert kwargs["check"] is False
