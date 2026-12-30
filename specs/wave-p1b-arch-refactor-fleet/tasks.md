@@ -102,15 +102,15 @@ Regras do plano:
     - _Requisitos: 3.1, 3.2, 3.3, 3.4_
     - _Depende de: 5.1_
 
-- [ ] 6. Fatia 6 — `ARCH-07a`: Modularização de `packages/spec-board-mcp/src/ui/shell.ts` + build `dist/` + `mcp-catalog.toml`
-  - [ ] 6.1 Adicionar teste estrutural e de segurança em `packages/spec-board-mcp/test/ui.test.mjs` (deve falhar)
+- [x] 6. Fatia 6 — `ARCH-07a`: Modularização de `packages/spec-board-mcp/src/ui/shell.ts` + build `dist/` + `mcp-catalog.toml`
+  - [x] 6.1 Adicionar teste estrutural e de segurança em `packages/spec-board-mcp/test/ui.test.mjs` (deve falhar)
     - Adicionar teste verificando a presença dos 10 arquivos sob `packages/spec-board-mcp/src/ui/` (`types`, `state`, `dom`, `header`, `tab-overview`, `tab-tasks`, `tab-specs`, `tab-progress`, `controller`, `shell`), zero ocorrências de `innerHTML`, `outerHTML`, `eval` ou `new Function` em `src/ui/` e preservação integral de todos os exports públicos de `shell.ts`.
     - _Arquivos: `packages/spec-board-mcp/test/ui.test.mjs`_
     - _Verificação: `node --test packages/spec-board-mcp/test/ui.test.mjs` (deve falhar antes da modularização)_
     - Demo: `node --test packages/spec-board-mcp/test/ui.test.mjs` falha acusando ausência dos submódulos sob `packages/spec-board-mcp/src/ui/`.
     - _Requisitos: 4.1, 4.2, 4.3_
     - _Depende de: 5.2_
-  - [ ] 6.2 Modularizar `packages/spec-board-mcp/src/ui/shell.ts` nos 10 arquivos, compilar `dist/` e validar `verify.mjs` + catálogo MCP
+  - [x] 6.2 Modularizar `packages/spec-board-mcp/src/ui/shell.ts` nos 10 arquivos, compilar `dist/` e validar `verify.mjs` + catálogo MCP
     - Extrair `types.ts`, `state.ts`, `dom.ts`, `header.ts`, `tab-overview.ts`, `tab-tasks.ts`, `tab-specs.ts`, `tab-progress.ts` e `controller.ts` mantendo `shell.ts` como fachada com todos os exports públicos inalterados, builders DOM seguros (`createElement`/`textContent`/`setAttribute`) e CSP `default-src 'none'`; gerar `dist/server.mjs` e `dist/app.html` via `scripts/verify.mjs` e validar aderência com `harness/mcp-catalog.toml`.
     - _Arquivos: `packages/spec-board-mcp/src/ui/types.ts`, `packages/spec-board-mcp/src/ui/state.ts`, `packages/spec-board-mcp/src/ui/dom.ts`, `packages/spec-board-mcp/src/ui/header.ts`, `packages/spec-board-mcp/src/ui/tab-overview.ts`, `packages/spec-board-mcp/src/ui/tab-tasks.ts`, `packages/spec-board-mcp/src/ui/tab-specs.ts`, `packages/spec-board-mcp/src/ui/tab-progress.ts`, `packages/spec-board-mcp/src/ui/controller.ts`, `packages/spec-board-mcp/src/ui/shell.ts`_
     - _Verificação: `node packages/spec-board-mcp/scripts/verify.mjs && uv run pytest tests/harness/test_mcp_catalog.py -q`_
