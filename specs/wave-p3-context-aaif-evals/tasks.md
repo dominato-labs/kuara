@@ -81,8 +81,8 @@ Regras do plano:
     - _Requisitos: 4.1, 4.2, 4.3, 4.4, 4.5_
     - _Depende de: 6.1_
 
-- [ ] 7. Suíte Determinística Offline `tests/skill_evals/` (`P3.4` / `CTX-04`)
-  - [ ] 7.1 Implementar catálogo `cases.json` (`52/52` skills, `>= 104` casos pos/neg + obediência), `eval_runner.py` e testes `test_skill_triggers.py` e `test_rule_obedience.py`
+- [x] 7. Suíte Determinística Offline `tests/skill_evals/` (`P3.4` / `CTX-04`)
+  - [x] 7.1 Implementar catálogo `cases.json` (`52/52` skills, `>= 104` casos pos/neg + obediência), `eval_runner.py` e testes `test_skill_triggers.py` e `test_rule_obedience.py`
     - Cobrir todas as `52` skills com prompts positivos e negativos alinhados a `CTX-02`, incluir casos de obediência às regras críticas, função pura `export_promptfoo_config()` compatível com `promptfoo`/`agent-skills-eval`, zero rede/relógio/`sleep`/`skip`.
     - Demo: `uv run pytest tests/skill_evals/`, `uv run python harness/packs/python/scripts/check_test_determinism.py`, `uv run python harness/packs/python/scripts/check_test_integrity.py` e `uv run python scripts/harness/verify.py --fast` retornam código `0`.
     - _Requisitos: 5.1, 5.2, 5.3, 5.4_
