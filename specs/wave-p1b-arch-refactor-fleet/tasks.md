@@ -70,15 +70,15 @@ Regras do plano:
     - _Requisitos: 2.1, 2.2, 2.3, 2.4_
     - _Depende de: 3.1_
 
-- [ ] 4. Fatia 4 — `ARCH-06` Parte A: Redução de complexidade ciclomática em `scripts/harness/payload.py` (`CC <= 20`)
-  - [ ] 4.1 Adicionar teste AST determinístico de complexidade ciclomática para `payload.py::parse` e helpers (deve falhar)
+- [x] 4. Fatia 4 — `ARCH-06` Parte A: Redução de complexidade ciclomática em `scripts/harness/payload.py` (`CC <= 20`)
+  - [x] 4.1 Adicionar teste AST determinístico de complexidade ciclomática para `payload.py::parse` e helpers (deve falhar)
     - Adicionar teste em `tests/harness/test_payload.py` medindo a complexidade ciclomática via `ast` de `payload.py::parse` e de seus helpers internos, exigindo `CC <= 20` para cada função.
     - _Arquivos: `tests/harness/test_payload.py`_
     - _Verificação: `uv run pytest tests/harness/test_payload.py -q` (novo teste AST deve falhar sobre `payload.py::parse` atual)_
     - Demo: `uv run pytest tests/harness/test_payload.py -q` acusa `CC > 20` em `payload.py::parse`.
     - _Requisitos: 3.4_
     - _Depende de: 3.2_
-  - [ ] 4.2 Decompor `scripts/harness/payload.py::parse` em helpers coesos com `CC <= 20`
+  - [x] 4.2 Decompor `scripts/harness/payload.py::parse` em helpers coesos com `CC <= 20`
     - Extrair `_parse_raw_json`, `_extract_tool_call`, `_normalize_search_tool`, `_normalize_shell_or_subagent` e `_validate_pre_event` preservando integralmente a assinatura `parse(agent: str, event: str, raw: str) -> Event`, todos os contratos de evento e o comportamento *fail-closed*.
     - _Arquivos: `scripts/harness/payload.py`_
     - _Verificação: `uv run pytest tests/harness/test_payload.py tests/harness/test_hook.py -q && uv run ruff check . && uv run pyright`_

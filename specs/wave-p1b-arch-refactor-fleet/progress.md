@@ -1,7 +1,7 @@
 # Progresso: wave-p1b-arch-refactor-fleet
 
 - **Feature:** `wave-p1b-arch-refactor-fleet` em `specs/wave-p1b-arch-refactor-fleet/`
-- **Fase atual:** Implement (Fatia 4 — `ARCH-06` Parte A `payload.py` em andamento)
+- **Fase atual:** Implement (Fatia 5 — `ARCH-06` Parte B: fatiamento `guards.py` em 6 módulos planos `_guards_*.py` em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-B
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`d7ef6e0`, `ARCH-02`); Fatia 3 (`ARCH-05`, `_shell_tokens.py` + 3 consumidores, `test_shell_tokens.py` + `test_terraform_pack.py` + `test_pack_github.py` + `test_guards.py` + `ruff` + `pyright` verdes)
-- **Em andamento:** Fatia 4 (`4.1`–`4.2` — `ARCH-06` Parte A: decomposição de `scripts/harness/payload.py::parse` para `CC <= 20`)
+- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`d7ef6e0`, `ARCH-02`); Fatia 3 (`e17a8ff`, `ARCH-05`); Fatia 4 (`ARCH-06` Parte A, `payload.py` `CC <= 20`, `test_payload.py` + `test_hook.py` + `ruff` + `pyright` verdes)
+- **Em andamento:** Fatia 5 (`5.1`–`5.2` — `ARCH-06` Parte B: fatiamento `guards.py` em 6 módulos planos `_guards_*.py`, `CC <= 20` e *lazy import* em `guards.py`/`hook.py`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir Fatias 4..8 em ordem sequencial com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
+- **Próximo passo:** Concluir Fatias 5..8 em ordem sequencial com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
 
 ## Gates
 
