@@ -22,18 +22,20 @@ import argparse
 import bisect
 import fnmatch
 import importlib
+import json
 import os
 import re
+import shutil
 import stat
 
-# Bandit B404: only `git ls-files` runs, with a fixed argv list and no shell.
+# Bandit B404: `git` and optional local secret tools run with fixed argv lists, no shell.
 import subprocess  # nosec B404
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 
 def find_repo_root() -> Path:
@@ -775,7 +777,7 @@ def git_tracked_files(root: Path) -> frozenset[str] | None:
 TrackedFiles = Callable[[Path], "frozenset[str] | None"]
 
 
-def scan_files(
+def _scan_files_with_targets(
     files: Iterable[Path],
     root: Path,
     exempt: Sequence[str] = (),
@@ -784,17 +786,13 @@ def scan_files(
     tracked: TrackedFiles = git_tracked_files,
     explicit: bool = False,
     safe_patterns: Sequence[re.Pattern[str]] = (),
-) -> list[Finding]:
-    """Scan files; `.gitignore` only skips files git confirms are untracked.
-
-    git never ignores a tracked file, so a new `.gitignore` line must not hide committed content
-    from the gate; when git cannot answer (no repository, no git), ignored files are scanned too.
-    With `explicit=True` (paths named on the command line) ignored files are scanned as well.
-    """
+) -> tuple[list[Finding], dict[str, Path]]:
+    """Scan files and return `(findings, scanned_target_paths)` keyed by POSIX relative path."""
     rules = load_gitignore(root)
     ignored_cache: dict[tuple[str, bool], bool] = {}
     tracked_set = tracked(root)
     findings: list[Finding] = []
+    target_paths: dict[str, Path] = {}
     for path in files:
         rel = relative(path, root)
         if is_excluded(rel, path.name, exempt) or not path.is_file():
@@ -811,7 +809,37 @@ def scan_files(
             continue  # untracked local overrides and scratch never reach a commit
         text = read_text_file(path)
         if text is not None:
+            target_paths[rel] = path
             findings.extend(scan_text(text, rel, extra, safe_values, safe_patterns))
+    return findings, target_paths
+
+
+def scan_files(
+    files: Iterable[Path],
+    root: Path,
+    exempt: Sequence[str] = (),
+    extra: Sequence[PatternRule] = (),
+    safe_values: Sequence[str] = (),
+    tracked: TrackedFiles = git_tracked_files,
+    explicit: bool = False,
+    safe_patterns: Sequence[re.Pattern[str]] = (),
+) -> list[Finding]:
+    """Scan files; `.gitignore` only skips files git confirms are untracked.
+
+    git never ignores a tracked file, so a new `.gitignore` line must not hide committed content
+    from the gate; when git cannot answer (no repository, no git), ignored files are scanned too.
+    With `explicit=True` (paths named on the command line) ignored files are scanned as well.
+    """
+    findings, _ = _scan_files_with_targets(
+        files,
+        root,
+        exempt,
+        extra,
+        safe_values,
+        tracked=tracked,
+        explicit=explicit,
+        safe_patterns=safe_patterns,
+    )
     return findings
 
 
@@ -984,6 +1012,312 @@ def scan_diff_text(
     return findings
 
 
+EXTERNAL_TOOL_TIMEOUT = 60
+
+
+class ToolRunner(Protocol):
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _ExternalFinding:
+    raw_path: str
+    line: int
+    rule: str
+    secret: str
+
+
+def resolve_native_binary(
+    name: str,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """Resolve an external native binary strictly via `which` (never node_modules)."""
+    return which(name)
+
+
+def run_tool(
+    argv: Sequence[str],
+    *,
+    cwd: Path,
+    timeout: int,
+) -> subprocess.CompletedProcess[str]:
+    """Execute an external tool with an argv list, shell=False, and explicit timeout."""
+    # Bandit B603: argv is built from which-resolved binary and fixed offline flags; shell=False.
+    return subprocess.run(  # nosec B603
+        list(argv),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _normalize_external_path(raw_path: str, root: Path, resolved_root: Path) -> str:
+    cleaned = raw_path.strip().replace("\\", "/")
+    if not cleaned:
+        return ""
+    has_drive = len(cleaned) >= 2 and cleaned[1] == ":" and cleaned[0].isalpha()
+    if cleaned.startswith("/") or has_drive:
+        candidate = Path(raw_path.strip())
+        try:
+            return candidate.resolve().relative_to(resolved_root).as_posix()
+        except (ValueError, OSError):
+            try:
+                return candidate.relative_to(root).as_posix()
+            except ValueError:
+                return ""
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    normalized = PurePosixPath(cleaned).as_posix()
+    if normalized in ("", ".") or normalized.startswith("../") or normalized == "..":
+        return ""
+    return normalized
+
+
+def _parse_int_line(value: object) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return 0
+
+
+def _run_gitleaks(
+    binary: str,
+    root: Path,
+    exec_fn: ToolRunner,
+    timeout: int,
+) -> tuple[list[_ExternalFinding], str | None]:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        report_path = Path(tmp_dir) / "gitleaks-report.json"
+        argv = [
+            binary,
+            "detect",
+            "--no-git",
+            "--source",
+            str(root),
+            "--report-format",
+            "json",
+            "--report-path",
+            str(report_path),
+            "--no-banner",
+            "--exit-code",
+            "0",
+        ]
+        try:
+            completed = exec_fn(argv, cwd=root, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return [], f"gitleaks timed out after {timeout}s"
+        except OSError as exc:
+            return [], f"gitleaks failed to execute ({type(exc).__name__}: {exc})"
+
+        if completed.returncode != 0:
+            return [], f"gitleaks exited with code {completed.returncode}"
+        if not report_path.is_file():
+            return [], None
+        try:
+            raw_text = report_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError as exc:
+            return [], f"gitleaks report could not be read ({type(exc).__name__}: {exc})"
+        if not raw_text:
+            return [], None
+        try:
+            loaded: object = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            return [], f"gitleaks produced invalid JSON ({exc.msg})"
+
+        if loaded is None:
+            return [], None
+        if not isinstance(loaded, list):
+            return [], "gitleaks report JSON must be a list or null"
+
+        results: list[_ExternalFinding] = []
+        for raw_item in cast(list[object], loaded):
+            if not isinstance(raw_item, dict):
+                return [], "gitleaks report entry must be an object"
+            item = cast(dict[str, object], raw_item)
+            raw_file = item.get("File")
+            if not isinstance(raw_file, str) or not raw_file:
+                continue
+            rule_raw = item.get("RuleID") or item.get("Rule") or "unknown"
+            rule_id = str(rule_raw)
+            line_no = _parse_int_line(item.get("StartLine", item.get("Line", 0)))
+            secret_raw = item.get("Secret") or item.get("Match") or ""
+            secret_val = secret_raw if isinstance(secret_raw, str) else str(secret_raw)
+            results.append(_ExternalFinding(raw_file, line_no, f"gitleaks:{rule_id}", secret_val))
+        return results, None
+
+
+def _run_trufflehog(
+    binary: str,
+    root: Path,
+    exec_fn: ToolRunner,
+    timeout: int,
+) -> tuple[list[_ExternalFinding], str | None]:
+    argv = [
+        binary,
+        "filesystem",
+        "--no-verification",
+        "--no-update",
+        "--json",
+        str(root),
+    ]
+    try:
+        completed = exec_fn(argv, cwd=root, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return [], f"trufflehog timed out after {timeout}s"
+    except OSError as exc:
+        return [], f"trufflehog failed to execute ({type(exc).__name__}: {exc})"
+
+    if completed.returncode != 0:
+        return [], f"trufflehog exited with code {completed.returncode}"
+
+    results: list[_ExternalFinding] = []
+    for raw_line in completed.stdout.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        try:
+            loaded: object = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            return [], f"trufflehog produced invalid NDJSON ({exc.msg})"
+        if not isinstance(loaded, dict):
+            return [], "trufflehog NDJSON entry must be an object"
+        entry = cast(dict[str, object], loaded)
+        if "DetectorName" not in entry and "SourceMetadata" not in entry:
+            continue
+        detector_raw = entry.get("DetectorName") or entry.get("DetectorType") or "unknown"
+        detector = str(detector_raw)
+
+        source_meta = entry.get("SourceMetadata")
+        data_obj = (
+            cast(dict[str, object], source_meta).get("Data")
+            if isinstance(source_meta, dict)
+            else None
+        )
+        fs_obj = (
+            cast(dict[str, object], data_obj).get("Filesystem")
+            if isinstance(data_obj, dict)
+            else None
+        )
+        raw_file = cast(dict[str, object], fs_obj).get("file") if isinstance(fs_obj, dict) else None
+        raw_line_no = (
+            cast(dict[str, object], fs_obj).get("line", 0) if isinstance(fs_obj, dict) else 0
+        )
+        if not isinstance(raw_file, str) or not raw_file:
+            continue
+        line_no = _parse_int_line(raw_line_no)
+        secret_raw = entry.get("Raw") or entry.get("RawV2") or ""
+        secret_val = secret_raw if isinstance(secret_raw, str) else str(secret_raw)
+        results.append(_ExternalFinding(raw_file, line_no, f"trufflehog:{detector}", secret_val))
+    return results, None
+
+
+def _is_external_secret_safe(
+    secret_val: str,
+    rel_path: str,
+    safe_values: Sequence[str],
+    safe_patterns: Sequence[re.Pattern[str]],
+) -> bool:
+    if secret_val in safe_values:
+        return True
+    if any(pattern.fullmatch(secret_val) for pattern in safe_patterns):
+        return True
+    return _is_safe_match(
+        "generic-secret-assignment", secret_val, safe_values, safe_patterns, rel_path
+    )
+
+
+def _filter_external_findings(
+    raw_findings: Sequence[_ExternalFinding],
+    root: Path,
+    target_paths: dict[str, Path],
+    safe_values: Sequence[str],
+    safe_patterns: Sequence[re.Pattern[str]],
+    seen_locations: set[tuple[str, int]],
+) -> list[Finding]:
+    try:
+        resolved_root = root.resolve()
+    except OSError:
+        resolved_root = root
+    line_cache: dict[str, list[str]] = {}
+    filtered: list[Finding] = []
+    for item in raw_findings:
+        rel = _normalize_external_path(item.raw_path, root, resolved_root)
+        target_path = target_paths.get(rel)
+        if target_path is None:
+            continue
+        if item.line >= 1:
+            file_lines = line_cache.get(rel)
+            if file_lines is None:
+                text = read_text_file(target_path)
+                file_lines = text.splitlines() if text is not None else []
+                line_cache[rel] = file_lines
+            if item.line <= len(file_lines) and ALLOW_MARKER in file_lines[item.line - 1]:
+                continue
+        if item.secret and _is_external_secret_safe(item.secret, rel, safe_values, safe_patterns):
+            continue
+        loc = (rel, item.line)
+        if loc in seen_locations:
+            continue
+        seen_locations.add(loc)
+        filtered.append(Finding(rel, item.line, item.rule))
+    return filtered
+
+
+def run_external_secret_scanners(
+    root: Path,
+    target_paths: dict[str, Path],
+    safe_values: Sequence[str],
+    safe_patterns: Sequence[re.Pattern[str]],
+    existing_findings: Sequence[Finding],
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: ToolRunner | None = None,
+    timeout: int = EXTERNAL_TOOL_TIMEOUT,
+) -> tuple[list[Finding], list[str]]:
+    """Run optional offline `gitleaks`/`trufflehog` binaries and apply `[secrets]` filters."""
+    exec_fn = run_tool if runner is None else runner
+    seen_locations: set[tuple[str, int]] = {(f.path, f.line) for f in existing_findings}
+    collected: list[Finding] = []
+    errors: list[str] = []
+
+    gitleaks_bin = resolve_native_binary("gitleaks", which=which)
+    if gitleaks_bin is not None:
+        raw_gl, err_gl = _run_gitleaks(gitleaks_bin, root, exec_fn, timeout)
+        if err_gl is not None:
+            errors.append(err_gl)
+        else:
+            collected.extend(
+                _filter_external_findings(
+                    raw_gl, root, target_paths, safe_values, safe_patterns, seen_locations
+                )
+            )
+
+    trufflehog_bin = resolve_native_binary("trufflehog", which=which)
+    if trufflehog_bin is not None:
+        raw_th, err_th = _run_trufflehog(trufflehog_bin, root, exec_fn, timeout)
+        if err_th is not None:
+            errors.append(err_th)
+        else:
+            collected.extend(
+                _filter_external_findings(
+                    raw_th, root, target_paths, safe_values, safe_patterns, seen_locations
+                )
+            )
+
+    return collected, errors
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Scan repository or git diff for secrets.")
     parser.add_argument("paths", nargs="*", help="files or directories to scan")
@@ -999,6 +1333,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--repo-root", type=Path, default=None, help="target repository root")
     parser.add_argument("--config", type=Path, default=None, help="harness.toml path")
+    parser.add_argument(
+        "--no-external-tools",
+        action="store_true",
+        help="skip optional gitleaks/trufflehog external scanners (stdlib-only)",
+    )
     return parser
 
 
@@ -1006,6 +1345,9 @@ def main(
     argv: Sequence[str] | None = None,
     root: Path = REPO_ROOT,
     config_path: Path | None = None,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: ToolRunner | None = None,
 ) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
     parsed = _build_parser().parse_args(raw_args)
@@ -1061,7 +1403,7 @@ def main(
                     return None
 
                 tracked_fn = _unknown_tracked
-        findings = scan_files(
+        findings, target_paths = _scan_files_with_targets(
             files,
             effective_root,
             exempt,
@@ -1071,6 +1413,22 @@ def main(
             explicit=bool(parsed.paths),
             safe_patterns=safe_patterns,
         )
+        if not parsed.paths and not parsed.no_external_tools:
+            ext_findings, ext_errors = run_external_secret_scanners(
+                effective_root,
+                target_paths,
+                safe_values,
+                safe_patterns,
+                findings,
+                which=which,
+                runner=runner,
+                timeout=EXTERNAL_TOOL_TIMEOUT,
+            )
+            if ext_errors:
+                for err in ext_errors:
+                    print(f"SECRET SCAN FAILED: {err}")
+                return 1
+            findings.extend(ext_findings)
     if not findings:
         print("SECRET SCAN PASSED")
         return 0
