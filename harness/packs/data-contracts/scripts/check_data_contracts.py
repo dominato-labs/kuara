@@ -17,6 +17,7 @@ contracts exist.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib
 import importlib.util
@@ -31,46 +32,87 @@ from pathlib import Path
 from typing import cast
 
 
-def _is_authorized_runtime_dir(base_dir: Path, module_file: str = "check_secrets.py") -> bool:
+def _is_authorized_runtime_dir(
+    base_dir: Path,
+    module_file: str = "check_secrets.py",
+    *,
+    anchor_root: Path | None = None,
+) -> bool:
+    if base_dir.is_symlink() or os.path.islink(base_dir):
+        return False
     candidate = base_dir / module_file
     if candidate.is_symlink() or os.path.islink(candidate) or not candidate.is_file():
         return False
     try:
-        return candidate.resolve().is_relative_to(base_dir.resolve())
+        resolved_base = base_dir.resolve()
+        resolved_candidate = candidate.resolve()
+        if not resolved_candidate.is_relative_to(resolved_base):
+            return False
+        if anchor_root is not None:
+            resolved_anchor = anchor_root.resolve()
+            if not resolved_base.is_relative_to(resolved_anchor):
+                return False
+            if not resolved_candidate.is_relative_to(resolved_anchor):
+                return False
     except OSError:
         return False
+    return True
 
 
 def _iter_venv_kit_dirs(venv_root: Path) -> list[Path]:
     found: list[Path] = []
+    if venv_root.is_symlink() or os.path.islink(venv_root):
+        return found
     win_kit = venv_root / "Lib" / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
-    if win_kit.is_dir():
+    if win_kit.is_dir() and not win_kit.is_symlink():
         found.append(win_kit)
     posix_lib = venv_root / "lib"
-    if posix_lib.is_dir():
+    if posix_lib.is_dir() and not posix_lib.is_symlink():
         for py_dir in sorted(posix_lib.glob("python*")):
             posix_kit = py_dir / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
-            if posix_kit.is_dir():
+            if posix_kit.is_dir() and not posix_kit.is_symlink():
                 found.append(posix_kit)
     return found
 
 
-def _iter_kuara_tool_runtime_dirs() -> list[Path]:
+def _is_under_any(path: Path, roots: Sequence[Path]) -> bool:
+    for root in roots:
+        try:
+            if path.is_relative_to(root):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _iter_kuara_tool_runtime_dirs(repo_root: Path | None = None) -> list[Path]:
     venv_roots: list[Path] = []
+    untrusted_roots: list[Path] = []
+    with contextlib.suppress(OSError):
+        untrusted_roots.append(Path.cwd().resolve())
+    if repo_root is not None:
+        with contextlib.suppress(OSError):
+            untrusted_roots.append(repo_root.resolve())
     which_kuara = shutil.which("kuara")
     if which_kuara:
-        exe = Path(which_kuara).resolve()
-        venv_roots.append(exe.parent.parent)
         try:
-            with exe.open("rb") as fh:
-                first_line = fh.readline(512)
-            if first_line.startswith(b"#!"):
-                shebang = first_line[2:].decode("utf-8", errors="ignore").strip().split()
-                if shebang:
-                    py_exe = Path(shebang[-1] if shebang[0].endswith("env") else shebang[0])
-                    venv_roots.append(py_exe.resolve().parent.parent)
+            exe = Path(which_kuara).resolve()
         except OSError:
-            pass
+            exe = None
+        if exe is not None and not _is_under_any(exe, untrusted_roots):
+            venv_roots.append(exe.parent.parent)
+            try:
+                with exe.open("rb") as fh:
+                    first_line = fh.readline(512)
+                if first_line.startswith(b"#!"):
+                    shebang = first_line[2:].decode("utf-8", errors="ignore").strip().split()
+                    if shebang:
+                        py_exe = Path(shebang[-1] if shebang[0].endswith("env") else shebang[0])
+                        resolved_py = py_exe.resolve()
+                        if not _is_under_any(resolved_py, untrusted_roots):
+                            venv_roots.append(resolved_py.parent.parent)
+            except OSError:
+                pass
     uv_tool_dir = os.environ.get("UV_TOOL_DIR")
     if uv_tool_dir:
         venv_roots.append(Path(uv_tool_dir) / "kuara")
@@ -95,35 +137,38 @@ def _iter_kuara_tool_runtime_dirs() -> list[Path]:
     return kit_dirs
 
 
-def _resolve_harness_dir() -> Path:
+def _resolve_harness_dir() -> Path | None:
     here = Path(__file__).resolve()
-    candidates: list[Path] = []
+    candidates: list[tuple[Path, Path | None]] = []
+    repo_anchor: Path | None = here.parents[4] if len(here.parents) > 4 else None
     if len(here.parents) > 3:
-        candidates.append(here.parents[3] / "runtime")
+        candidates.append((here.parents[3] / "runtime", here.parents[3]))
     if len(here.parents) > 4:
-        candidates.append(here.parents[4] / "scripts" / "harness")
-    env_root = os.environ.get("KUARA_HARNESS_ROOT")
-    if env_root:
-        env_path = Path(env_root)
-        candidates.append(env_path / "scripts" / "harness")
-        candidates.append(env_path)
+        candidates.append((here.parents[4] / "scripts" / "harness", here.parents[4]))
     try:
         kuara_cli = importlib.import_module("kuara.cli")
         src_root = cast(Path, kuara_cli.resolve_source_root())
-        candidates.append(src_root / "scripts" / "harness")
+        candidates.append((src_root / "scripts" / "harness", src_root))
     except (ImportError, FileNotFoundError, OSError):
         spec = importlib.util.find_spec("kuara")
         if spec is not None and spec.origin:
-            candidates.append(Path(spec.origin).resolve().parent / "_kit" / "scripts" / "harness")
-        candidates.extend(_iter_kuara_tool_runtime_dirs())
-    for candidate in candidates:
-        if _is_authorized_runtime_dir(candidate):
+            pkg_root = Path(spec.origin).resolve().parent
+            candidates.append((pkg_root / "_kit" / "scripts" / "harness", pkg_root))
+        for tool_dir in _iter_kuara_tool_runtime_dirs(repo_anchor):
+            candidates.append((tool_dir, None))
+    env_root = os.environ.get("KUARA_HARNESS_ROOT")
+    if env_root:
+        env_path = Path(env_root)
+        candidates.append((env_path / "scripts" / "harness", env_path))
+        candidates.append((env_path, env_path))
+    for candidate, anchor in candidates:
+        if _is_authorized_runtime_dir(candidate, anchor_root=anchor):
             return candidate
-    return here.parents[4] / "scripts" / "harness"
+    return None
 
 
 HARNESS_DIR = _resolve_harness_dir()
-if str(HARNESS_DIR) not in sys.path:
+if HARNESS_DIR is not None and str(HARNESS_DIR) not in sys.path:
     sys.path.insert(0, str(HARNESS_DIR))
 
 ROOT_MARKERS = (".harness/config.toml", "harness.toml", ".git")
@@ -214,7 +259,7 @@ def _runtime_found() -> bool:
         return True
     except ImportError:
         resolved = _resolve_harness_dir()
-        if str(resolved) not in sys.path and _is_authorized_runtime_dir(resolved):
+        if resolved is not None and str(resolved) not in sys.path:
             sys.path.insert(0, str(resolved))
             try:
                 importlib.import_module("check_secrets")

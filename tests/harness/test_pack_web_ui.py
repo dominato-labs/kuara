@@ -579,6 +579,10 @@ def test_collect_target_files_ignores_test_and_docs_files_but_keeps_axe_specs(
 ) -> None:
     mod = _load_module()
     prod_tsx = _write(tmp_path / "src" / "App.tsx", 'export const App = () => <img src="a.png" />;')
+    prod_docs_route = _write(
+        tmp_path / "src" / "pages" / "docs" / "index.tsx",
+        'export const DocsPage = () => <img src="b.png" />;',
+    )
     prod_html = _write(tmp_path / "index.html", "<html><body>Hi</body></html>")
     _write(
         tmp_path / "src" / "test" / "aboutSectionCarousel.test.tsx",
@@ -600,7 +604,7 @@ def test_collect_target_files_ignores_test_and_docs_files_but_keeps_axe_specs(
 
     ui_files, token_files, axe_specs = mod.collect_target_files(tmp_path)
 
-    assert set(ui_files) == {prod_tsx.resolve(), prod_html.resolve()}
+    assert set(ui_files) == {prod_tsx.resolve(), prod_docs_route.resolve(), prod_html.resolve()}
     assert token_files == []
     assert axe_specs == [axe_spec.resolve()]
 

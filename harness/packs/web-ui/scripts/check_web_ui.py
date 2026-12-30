@@ -61,7 +61,8 @@ IGNORE_DIRS = frozenset(
         "venv",
     }
 )
-STATIC_EXCLUDED_DIRS = frozenset({"docs", "test", "tests", "__tests__", "e2e", "fixtures"})
+STATIC_EXCLUDED_DIRS = frozenset({"test", "tests", "__tests__", "e2e", "fixtures"})
+ROOT_EXCLUDED_DIRS = frozenset({"docs"})
 VALID_DTCG_TYPES = frozenset(
     {
         "border",
@@ -194,11 +195,13 @@ def _is_axe_spec(path: Path) -> bool:
 
 
 def _is_excluded_static_path(path: Path, resolved_root: Path) -> bool:
-    """Exclude test files, test directories, fixtures, and static docs from UI/token linting."""
+    """Exclude test files, test directories, fixtures, and top-level docs from UI/token linting."""
     try:
         rel_parts = path.relative_to(resolved_root).parts
     except ValueError:
         return False
+    if len(rel_parts) > 1 and rel_parts[0].lower() in ROOT_EXCLUDED_DIRS:
+        return True
     if any(part.lower() in STATIC_EXCLUDED_DIRS for part in rel_parts[:-1]):
         return True
     name_lower = path.name.lower()

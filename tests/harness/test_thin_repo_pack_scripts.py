@@ -10,18 +10,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import check_structure
+import config
 import pytest
+import verify
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from kuara import cli
+
+REPO_ROOT = config.REPO_ROOT
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "harness"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-
-import check_structure  # noqa: E402
-import config  # noqa: E402
-import verify  # noqa: E402
-
-from kuara import cli  # noqa: E402
 
 
 def _write(path: Path, text: str) -> Path:
@@ -246,3 +243,86 @@ def test_thin_repo_fix_hints_mention_kuara_instead_of_missing_runtime(
     out = capsys.readouterr().out
     assert rc == 1
     assert "kuara" in out.lower()
+
+
+def test_thin_repo_kuara_harness_root_env_resolves_without_uv_tool_dir(
+    tmp_path: Path,
+) -> None:
+    consumer = tmp_path / "thin_env_root"
+    _bootstrap_thin_repo(consumer)
+
+    fake_root = tmp_path / "custom_harness_root"
+    kit_harness = fake_root / "scripts" / "harness"
+    kit_harness.mkdir(parents=True)
+    for mod_name in ("check_secrets.py", "_shell_tokens.py", "config.py"):
+        shutil.copy2(SCRIPTS_DIR / mod_name, kit_harness / mod_name)
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"PYTHONPATH", "UV_TOOL_DIR", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME"}
+    }
+    env["KUARA_HARNESS_ROOT"] = str(fake_root)
+    env["PYTHONUTF8"] = "1"
+    env["HOME"] = str(tmp_path / "empty_home")
+    env["USERPROFILE"] = str(tmp_path / "empty_home")
+    env["PATH"] = ""
+
+    for script in (
+        consumer / ".harness" / "packs" / "api-contracts" / "scripts" / "check_contract_hashes.py",
+        consumer / ".harness" / "packs" / "github" / "scripts" / "check_github_workflows.py",
+    ):
+        proc = subprocess.run(
+            [sys.executable, "-S", str(script)],
+            cwd=consumer,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        assert proc.returncode == 0, f"{script.name}: {proc.stdout}\n{proc.stderr}"
+
+
+def test_thin_repo_pack_scripts_fail_closed_when_runtime_absent(
+    tmp_path: Path,
+) -> None:
+    consumer = tmp_path / "thin_no_runtime"
+    _bootstrap_thin_repo(consumer)
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in {
+            "PYTHONPATH",
+            "KUARA_HARNESS_ROOT",
+            "UV_TOOL_DIR",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "XDG_DATA_HOME",
+        }
+    }
+    env["PYTHONUTF8"] = "1"
+    env["HOME"] = str(tmp_path / "empty_home")
+    env["USERPROFILE"] = str(tmp_path / "empty_home")
+    env["PATH"] = ""
+
+    script = (
+        consumer / ".harness" / "packs" / "api-contracts" / "scripts" / "check_contract_hashes.py"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-S", str(script)],
+        cwd=consumer,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "harness runtime not found" in (proc.stdout + proc.stderr)
