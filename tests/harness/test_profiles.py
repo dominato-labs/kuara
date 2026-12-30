@@ -56,7 +56,7 @@ EXPECTED_GATES = {
     "bi-pbip": ("pbip-sanity", "pbip-bpa"),
     "terraform": ("terraform-sanity",),
     "azure-cloud": (),
-    "ai-agents": (),
+    "ai-agents": ("ai-agents-sanity",),
     "github": ("github-workflows-lint",),
 }
 POLICY_GATES = {
@@ -81,6 +81,7 @@ FAST_GATES = {
     "openapi-lint",
     "pbip-sanity",
     "terraform-sanity",
+    "ai-agents-sanity",
     "github-workflows-lint",
     "changelog-sanity",
 }
@@ -221,6 +222,7 @@ def test_pack_rules_folder_matches_declared_rules(name: str) -> None:
         "api-contracts",
         "bi-pbip",
         "terraform",
+        "ai-agents",
         "github",
     ],
 )

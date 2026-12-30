@@ -12,3 +12,12 @@ skills = [
   "chatbot-evals-llmops",
 ]
 recommended_mcps = ["google-developer-knowledge"]
+
+[[gates]]
+name = "ai-agents-sanity"
+command = ["python", "harness/packs/ai-agents/scripts/check_ai_agents.py"]
+hint = "Corrija as violacoes de schema, comandos inseguros ou segredos nos artefatos de ai-agents."
+group = "stack"
+fast = true
+timeout = 300
+requires_glob = "**/promptfooconfig.*, **/tools*.json, **/*.tools.json, **/*.agent.json"
