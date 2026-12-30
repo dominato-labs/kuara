@@ -34,7 +34,7 @@ spark_mod = _load_script(
     "check_spark_antipatterns",
 )
 pbip_mod = _load_script(
-    "harness/packs/bi-pbip/scripts/check_pbip_sanity.py",
+    "harness/packs-contrib/bi-pbip/scripts/check_pbip_sanity.py",
     "check_pbip_sanity",
 )
 contract_hashes_mod = _load_script(
@@ -157,9 +157,9 @@ def test_domain_pack_rules_cover_required_directives() -> None:
     assert "count(entrada) == count(limpos) + count(quarentena)" in de_rule
     assert "IS DISTINCT FROM" in de_rule
 
-    bi_rule = (REPO_ROOT / "harness" / "packs" / "bi-pbip" / "rules" / "bi-pbip.md").read_text(
-        encoding="utf-8"
-    )
+    bi_rule = (
+        REPO_ROOT / "harness" / "packs-contrib" / "bi-pbip" / "rules" / "bi-pbip.md"
+    ).read_text(encoding="utf-8")
     assert ".tmdl" in bi_rule
     assert '"filter"' in bi_rule
 
@@ -242,7 +242,7 @@ PACK_SCRIPTS = [
 def test_pack_scanner_fails_without_harness_runtime(tmp_path: Path, pack: str, script: str) -> None:
     target = tmp_path / "harness" / "packs" / pack / "scripts" / script
     target.parent.mkdir(parents=True)
-    shutil.copyfile(REPO_ROOT / "harness" / "packs" / pack / "scripts" / script, target)
+    shutil.copyfile(config.resolve_pack_dir(REPO_ROOT, pack) / "scripts" / script, target)
 
     result = subprocess.run(
         [sys.executable, "-B", str(target), "--root", str(tmp_path)],
@@ -291,7 +291,7 @@ def test_pack_scanner_runs_with_projected_harness_runtime(
     # Subprocess in an `init`-like layout: proves the pack resolves `<root>/scripts/harness` (D10).
     target = tmp_path / "harness" / "packs" / pack / "scripts" / script
     target.parent.mkdir(parents=True)
-    shutil.copyfile(REPO_ROOT / "harness" / "packs" / pack / "scripts" / script, target)
+    shutil.copyfile(config.resolve_pack_dir(REPO_ROOT, pack) / "scripts" / script, target)
     runtime = tmp_path / "scripts" / "harness"
     runtime.mkdir(parents=True)
     shutil.copyfile(
@@ -963,7 +963,7 @@ def test_pbip_utf8_output_with_accented_path_under_cp1252(tmp_path: Path) -> Non
     proc = subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "harness/packs/bi-pbip/scripts/check_pbip_sanity.py"),
+            str(REPO_ROOT / "harness/packs-contrib/bi-pbip/scripts/check_pbip_sanity.py"),
             "--root",
             str(tmp_path),
         ],
@@ -1065,7 +1065,7 @@ def test_pack_scanner_runs_with_dotdir_harness_runtime(
 ) -> None:
     target = tmp_path / ".harness" / "packs" / pack / "scripts" / script
     target.parent.mkdir(parents=True)
-    shutil.copyfile(REPO_ROOT / "harness" / "packs" / pack / "scripts" / script, target)
+    shutil.copyfile(config.resolve_pack_dir(REPO_ROOT, pack) / "scripts" / script, target)
     runtime = tmp_path / ".harness" / "runtime"
     runtime.mkdir(parents=True)
     shutil.copyfile(

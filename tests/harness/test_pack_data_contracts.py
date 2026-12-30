@@ -57,7 +57,7 @@ def test_data_contracts_pack_manifest_and_gate_metadata() -> None:
     assert pack.name == "data-contracts"
     assert pack.rules == ("rules/data-contracts.md",)
     assert pack.skills == ("data-contracts-odcs", "schema-drift-gatekeeper")
-    assert pack.recommended_mcps == ("databricks-devhub-docs", "databricks-unity-gateway")
+    assert pack.recommended_mcps == ()
 
     assert len(pack.gates) == 1
     gate = pack.gates[0]

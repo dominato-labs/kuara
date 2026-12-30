@@ -1,17 +1,17 @@
-# Pack release-craft: padronizacao de commits, PRs, CHANGELOG e Patch Notes factuais.
+# Policy release: padronizacao de commits, PRs, CHANGELOG e Patch Notes factuais.
 #
-# Habilite com `[packs] enabled = ["release-craft"]` em harness.toml
-# (ou `cli.py init --packs release-craft`).
+# Habilite com `[policies.release] enabled = true` em .harness/config.toml
+# (ou alias legado `--packs release-craft`).
 
-[pack]
-name = "release-craft"
+[policy]
+name = "release"
 description = "Padronizacao de commits (Conventional Commits), Pull Requests estruturados, CHANGELOG (Keep a Changelog + SemVer) e Patch Notes factuais."
 rules = ["rules/release-craft.md"]
 skills = ["conventional-commits-pr", "changelog-patch-notes"]
 
 [[gates]]
 name = "changelog-sanity"
-command = ["python", "harness/packs/release-craft/scripts/check_changelog.py", "--check-version-sync"]
+command = ["python", "harness/policies/release/scripts/check_changelog.py", "--check-version-sync"]
 hint = "Corrija `CHANGELOG.md` (Keep a Changelog + SemVer) e sincronize a versao do topo com os manifestos do projeto."
 group = "stack"
 fast = true
@@ -20,7 +20,7 @@ requires_glob = "CHANGELOG.md"
 
 [[gates]]
 name = "version-bump"
-command = ["python", "harness/packs/release-craft/scripts/check_changelog.py", "--check-version-sync", "--require-bump"]
+command = ["python", "harness/policies/release/scripts/check_changelog.py", "--check-version-sync", "--require-bump"]
 hint = "Atualize a versao (MINOR em feat/nova capacidade; PATCH em fix de produto/patch notes), `CHANGELOG.md` e os manifestos."
 group = "stack"
 fast = false

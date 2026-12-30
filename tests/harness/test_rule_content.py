@@ -1171,16 +1171,16 @@ def test_agents_template_stays_within_150_lines() -> None:
     assert len(lines) <= AGENTS_TEMPLATE_MAX_LINES
 
 
-def test_agents_template_lists_16_packs_and_local_specialists() -> None:
-    """Requisito 7.3: template lista os 16 packs e .agents/agents/ sem especialistas globais."""
+def test_agents_template_lists_13_packs_and_local_specialists() -> None:
+    """Template lista os 13 packs (Core + Contrib) e .agents/agents/ sem especialistas globais."""
     text = AGENTS_TEMPLATE_PATH.read_text(encoding="utf-8")
     assert len(text.splitlines()) <= 200
-    assert "16 disponíveis" in text
+    assert "13 disponíveis" in text
     for pack_name in sorted(config.SUPPORTED_PACKS):
         assert f"`{pack_name}`" in text, f"template AGENTS.md missing pack `{pack_name}`"
     assert "api-contracts" in text
     assert "databricks" in text
-    assert "release-craft" in text
+    assert "ai-agents" in text
     assert ".agents/agents/" in text
     assert "5 subagentes core" in text
     assert "especialistas locais" in text
@@ -1204,7 +1204,7 @@ def test_harness_setup_and_adocao_reflect_retired_specialists_and_migration() ->
         "azure-terraform-waf",
         "anthropic-claude-api",
         "azure-cloud.md",
-        "ai-engineering.md",
+        "ai-agents.md",
         "github.md",
         "data-contracts.md",
     ):
@@ -2967,7 +2967,7 @@ def test_2026_mcp_governance_secure_rag_and_harness_setup() -> None:
 
     setup_text = (HARNESS_SETUP / "SKILL.md").read_text(encoding="utf-8")
     setup_required = (
-        "16",
+        "13",
         "databricks",
         "dabs-sanity",
         "data-contracts-sanity",
@@ -2978,7 +2978,7 @@ def test_2026_mcp_governance_secure_rag_and_harness_setup() -> None:
     assert missing_terms(setup_text, setup_required) == []
 
     adocao_text = ADOPTION_PATH.read_text(encoding="utf-8")
-    assert missing_terms(adocao_text, ("16", "databricks")) == []
+    assert missing_terms(adocao_text, ("13", "databricks")) == []
 
 
 def test_2026_coupled_rules_data_engineering_and_data_contracts() -> None:
@@ -3020,15 +3020,15 @@ def test_2026_coupled_rules_data_engineering_and_data_contracts() -> None:
 
 
 def test_2026_harness_principles_pack_sync() -> None:
-    """Requisito 7.1: harness-principles.md sincroniza os 16 packs."""
+    """Requisito 7.1: harness-principles.md sincroniza os 13 packs e 2 políticas."""
     principles_text = (ROOT / "docs" / "harness-principles.md").read_text(encoding="utf-8")
     packs_section = markdown_section(principles_text, "Segurança Mecânica e Packs Opt-In")
     assert packs_section, "docs/harness-principles.md missing `Segurança Mecânica e Packs Opt-In`"
 
     expected_packs = sorted(config.SUPPORTED_PACKS)
-    assert len(expected_packs) == 16
+    assert len(expected_packs) == 13
     assert "databricks" in expected_packs
-    assert "release-craft" in expected_packs
+    assert "ai-agents" in expected_packs
     missing_packs = [pack for pack in expected_packs if f"`{pack}`" not in packs_section]
     assert not missing_packs, f"docs/harness-principles.md missing packs: {missing_packs}"
 

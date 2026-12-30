@@ -571,8 +571,8 @@ def test_recommend_release_craft_from_changelog_keeps_profile_one(tmp_path: Path
     rec = catalog.inspect_target(REPO_ROOT, target)
 
     assert rec.profile == 1
-    assert "release-craft" in rec.packs
-    assert "CHANGELOG.md" in rec.reasons["release-craft"]
+    assert "release-craft" not in rec.packs
+    assert "release" not in rec.packs
 
 
 def test_recommend_product_video_tutorial_from_video_harness_dir(tmp_path: Path) -> None:
@@ -714,3 +714,295 @@ def test_recommend_ignores_harness_runtime_python_files(tmp_path: Path) -> None:
 
     assert "node" in rec.packs
     assert "python" not in rec.packs
+
+
+def test_recommend_python_ignores_loose_py_without_manifest(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "loose-py-only")
+    write_files(target, {"scripts/helper.py": "print('hello')\n"})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "python" not in rec.packs
+
+
+@pytest.mark.parametrize(
+    ("manifest_rel", "content"),
+    [
+        ("poetry.lock", "[[package]]\nname = 'click'\n"),
+        ("Pipfile", "[packages]\nclick = '*'\n"),
+        ("pyproject.toml", '[project]\nname = "demo"\nversion = "0.1.0"\n'),
+        ("requirements.txt", "click==8.1.7\n"),
+        ("requirements-dev.txt", "pytest==8.3.0\n"),
+        ("setup.py", "from setuptools import setup\nsetup(name='demo')\n"),
+        ("setup.cfg", "[metadata]\nname = demo\n"),
+    ],
+)
+def test_recommend_python_detects_poetry_lock_and_pipfile(
+    tmp_path: Path, manifest_rel: str, content: str
+) -> None:
+    target = make_target(tmp_path, f"py-{manifest_rel.replace('.', '-')}")
+    write_files(target, {manifest_rel: content})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "python" in rec.packs
+    assert rec.reasons.get("python")
+
+
+@pytest.mark.parametrize(
+    ("lockfiles", "expected_manager"),
+    [
+        (["pnpm-lock.yaml"], "pnpm"),
+        (["yarn.lock"], "yarn"),
+        (["bun.lock"], "bun"),
+        (["bun.lockb"], "bun"),
+        (["package-lock.json"], "npm"),
+        ([], "npm"),
+        (["package-lock.json", "pnpm-lock.yaml"], "pnpm"),
+        (["bun.lock", "yarn.lock"], "yarn"),
+    ],
+)
+def test_detect_node_package_manager_lockfiles(
+    tmp_path: Path, lockfiles: list[str], expected_manager: str
+) -> None:
+    target = make_target(tmp_path, "node-lockfiles")
+    write_files(target, {"package.json": '{"name": "app"}\n'})
+    for lockfile in lockfiles:
+        write_files(target, {lockfile: "{}\n"})
+
+    assert catalog.detect_node_package_manager(target) == expected_manager
+
+
+@pytest.mark.parametrize(
+    ("case_name", "files"),
+    [
+        ("angular-dep", {"package.json": '{"dependencies": {"@angular/core": "19.0.0"}}\n'}),
+        ("angular-json", {"package.json": '{"name": "ng-app"}\n', "angular.json": "{}\n"}),
+        ("external-html", {"pages/index.html": "<html><body>Hi</body></html>\n"}),
+        ("external-jsx", {"widgets/Card.jsx": "export function Card() { return <div />; }\n"}),
+    ],
+)
+def test_recommend_web_ui_angular_and_external_html_jsx(
+    tmp_path: Path, case_name: str, files: dict[str, str]
+) -> None:
+    target = make_target(tmp_path, f"webui-{case_name}")
+    write_files(target, files)
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "web-ui" in rec.packs
+    assert rec.reasons.get("web-ui")
+
+
+@pytest.mark.parametrize(
+    ("case_name", "files"),
+    [
+        (
+            "bff-dir-fastapi",
+            {
+                "pyproject.toml": '[project]\nname = "svc"\ndependencies = ["fastapi"]\n',
+                "bff/routes.py": "# bff\n",
+            },
+        ),
+        (
+            "routes-dir-express",
+            {
+                "package.json": '{"dependencies": {"express": "4.21.0"}}\n',
+                "routes/session.js": "// routes\n",
+            },
+        ),
+        (
+            "app-api-fastapi",
+            {
+                "pyproject.toml": '[project]\nname = "svc"\ndependencies = ["fastapi"]\n',
+                "app/api/auth.py": "# api\n",
+            },
+        ),
+        (
+            "next-auth-only",
+            {"package.json": '{"dependencies": {"next-auth": "5.0.0"}}\n'},
+        ),
+        (
+            "authlib-only",
+            {"pyproject.toml": '[project]\nname = "svc"\ndependencies = ["authlib"]\n'},
+        ),
+        (
+            "python-jose-only",
+            {"requirements.txt": "python-jose==3.3.0\n"},
+        ),
+    ],
+)
+def test_recommend_web_bff_standalone_backend(
+    tmp_path: Path, case_name: str, files: dict[str, str]
+) -> None:
+    target = make_target(tmp_path, f"bff-{case_name}")
+    write_files(target, files)
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "web-ui" not in rec.packs
+    assert "web-bff" in rec.packs
+    assert rec.reasons.get("web-bff")
+
+
+def test_recommend_terraform_detects_tofu_files(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "opentofu-only")
+    write_files(target, {"main.tofu": 'terraform {\n  required_version = ">= 1.8.0"\n}\n'})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "terraform" in rec.packs
+    assert rec.reasons.get("terraform")
+
+
+@pytest.mark.parametrize(
+    ("case_name", "files"),
+    [
+        ("databricks-yml", {"databricks.yml": "bundle:\n  name: analytics\n"}),
+        ("databricks-sdk", {"pyproject.toml": '[project]\ndependencies = ["databricks-sdk"]\n'}),
+        ("databricks-connect", {"requirements.txt": "databricks-connect==15.4.0\n"}),
+        ("dbt-databricks", {"pyproject.toml": '[project]\ndependencies = ["dbt-databricks"]\n'}),
+    ],
+)
+def test_recommend_data_engineering_ignores_databricks_only(
+    tmp_path: Path, case_name: str, files: dict[str, str]
+) -> None:
+    target = make_target(tmp_path, f"dbx-only-{case_name}")
+    write_files(target, files)
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "databricks" in rec.packs
+    assert "data-engineering" not in rec.packs
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "content"),
+    [
+        ("schemas/deploy.yaml", "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n"),
+        ("contracts/service.yml", "apiVersion: v1\nkind: Service\nmetadata:\n  name: svc\n"),
+        ("schemas/Chart.yaml", "apiVersion: v2\nname: mychart\nversion: 0.1.0\n"),
+    ],
+)
+def test_recommend_data_contracts_ignores_k8s_yaml_without_odcs(
+    tmp_path: Path, rel_path: str, content: str
+) -> None:
+    target = make_target(tmp_path, "k8s-yaml")
+    write_files(target, {rel_path: content})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "data-contracts" not in rec.packs
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "content"),
+    [
+        ("schemas/orders.yaml", "apiVersion: v3.0.0\nkind: DataContract\nid: orders\n"),
+        ("contracts/users.yml", "dataContractSpecification: 1.1.0\nid: users\n"),
+    ],
+)
+def test_recommend_data_contracts_detects_odcs_markers(
+    tmp_path: Path, rel_path: str, content: str
+) -> None:
+    target = make_target(tmp_path, "odcs-yaml")
+    write_files(target, {rel_path: content})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "data-contracts" in rec.packs
+    assert rec.reasons.get("data-contracts")
+
+
+@pytest.mark.parametrize(
+    ("manifest_rel", "content"),
+    [
+        ("pyproject.toml", '[project]\nname = "agent"\ndependencies = ["openai"]\n'),
+        ("pyproject.toml", '[project]\nname = "agent"\ndependencies = ["google-genai"]\n'),
+        ("package.json", '{"dependencies": {"@google/genai": "0.8.0"}}\n'),
+        ("requirements.txt", "litellm==1.60.0\n"),
+        ("pyproject.toml", '[project]\nname = "agent"\ndependencies = ["pydantic-ai"]\n'),
+        ("pyproject.toml", '[project]\nname = "agent"\ndependencies = ["smolagents"]\n'),
+        ("package.json", '{"dependencies": {"mastra": "0.4.0"}}\n'),
+        ("package.json", '{"dependencies": {"@ai-sdk/openai": "1.1.0"}}\n'),
+    ],
+)
+def test_recommend_ai_agents_new_sdks(tmp_path: Path, manifest_rel: str, content: str) -> None:
+    target = make_target(tmp_path, "ai-sdk")
+    write_files(target, {manifest_rel: content})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "ai-agents" in rec.packs
+    assert rec.reasons.get("ai-agents")
+
+
+def test_recommend_does_not_auto_enable_research_or_release_policies(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "policies-signals")
+    write_files(
+        target,
+        {
+            "docs/links.txt": "https://example.dev/spec\n",
+            "CHANGELOG.md": "# Changelog\n\n## [0.1.0] - 2026-12-30\n",
+        },
+    )
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "research" not in rec.packs
+    assert "research-guard" not in rec.packs
+    assert "release" not in rec.packs
+    assert "release-craft" not in rec.packs
+
+
+@pytest.mark.parametrize(
+    ("manifest_rel", "content"),
+    [
+        ("package.json", '{"name": "canvas-app", "dependencies": {"fabric": "6.0.0"}}\n'),
+        ("package.json", '{"name": "canvas-app", "dependencies": {"fabric.js": "5.3.0"}}\n'),
+        (
+            "pyproject.toml",
+            '[project]\nname = "hyperledger-fabric-client"\ndescription = "Hyperledger Fabric"\n',
+        ),
+    ],
+)
+def test_recommend_azure_ignores_generic_fabric_word(
+    tmp_path: Path, manifest_rel: str, content: str
+) -> None:
+    target = make_target(tmp_path, "generic-fabric")
+    write_files(target, {manifest_rel: content})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "azure-cloud" not in rec.packs
+
+
+@pytest.mark.parametrize(
+    ("manifest_rel", "content"),
+    [
+        (
+            "main.tf",
+            "terraform {\n  required_providers {\n"
+            '    fabric = { source = "microsoft/fabric" }\n  }\n}\n',
+        ),
+        ("main.tf", 'resource "fabric_workspace" "analytics" {\n  display_name = "analytics"\n}\n'),
+        ("requirements.txt", "fabric-cicd==0.1.15\n"),
+        ("main.tf", 'provider "azurerm" {\n  features {}\n}\n'),
+        ("main.tf", 'provider "azuread" {}\n'),
+        ("main.tofu", 'provider "azapi" {}\n'),
+        (
+            ".github/workflows/deploy.yml",
+            "jobs:\n  deploy:\n    steps:\n      - uses: azure/login@v2\n",
+        ),
+    ],
+)
+def test_recommend_azure_detects_explicit_azure_and_ms_fabric(
+    tmp_path: Path, manifest_rel: str, content: str
+) -> None:
+    target = make_target(tmp_path, "azure-ms-fabric")
+    write_files(target, {manifest_rel: content})
+
+    rec = catalog.inspect_target(REPO_ROOT, target)
+
+    assert "azure-cloud" in rec.packs
+    assert rec.reasons.get("azure-cloud")

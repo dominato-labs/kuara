@@ -40,6 +40,7 @@ RETIRED_TEMPLATE_GROUPS: frozenset[str] = frozenset(
     {
         "harness-pre-invocation",
         "harness-post-invocation",
+        "pack-research-guard",
     }
 )
 RENDERED_EVENTS: dict[str, str] = {  # Antigravity hook event -> harness CLI event
@@ -57,10 +58,13 @@ TOOL_EVENTS: frozenset[str] = frozenset({"PreToolUse", "PostToolUse"})
 QUOTES_RULE_APPLIES_TO_THIRD_PARTY = True  # ADR-0004: cmd.exe mangles quotes in every hook
 
 PACK_PREFIX = "pack-"
+POLICY_PREFIX = "policy-"
 _SOURCE_RUNTIME_RE = re.compile(r"(^|\s)(\.\./)?scripts/harness/")
-_SOURCE_PACKS_RE = re.compile(r"(^|\s)(\.\./)?harness/packs/")
+_SOURCE_PACKS_RE = re.compile(r"(^|\s)(\.\./)?(?:harness/packs|harness/packs-contrib)/")
+_SOURCE_POLICIES_RE = re.compile(r"(^|\s)(\.\./)?harness/policies/")
 _DOTDIR_RUNTIME_RE = re.compile(r"(^|\s)(\.\./)?\.harness/runtime/")
 _DOTDIR_PACKS_RE = re.compile(r"(^|\s)(\.\./)?\.harness/packs/")
+_DOTDIR_POLICIES_RE = re.compile(r"(^|\s)(\.\./)?\.harness/policies/")
 
 _AG_TIER_MODELS: dict[str, str] = {
     "fast": "flash",
@@ -141,10 +145,10 @@ CLAUDE_KNOWN_EVENTS: frozenset[str] = frozenset(
 CLAUDE_HANDLER_TYPES: frozenset[str] = frozenset({"command", "http", "mcp_tool", "prompt", "agent"})
 _CLAUDE_AGENT_FLAG_SCRIPTS: frozenset[str] = frozenset({"research_guard.py"})
 PACK_HOOK_COMMANDS: dict[str, tuple[str, ...]] = {
-    "research-guard": (
+    "research": (
         'python "'
         + CLAUDE_PROJECT_DIR
-        + '/.harness/packs/research-guard/scripts/research_guard.py" --agent claude',
+        + '/.harness/policies/research/scripts/research_guard.py" --agent claude',
     ),
     "terraform": (
         'python "' + CLAUDE_PROJECT_DIR + '/.harness/packs/terraform/scripts/terraform_guard.py"',
@@ -159,7 +163,11 @@ CLAUDE_KIT_COMMANDS: frozenset[str] = frozenset(
         CLAUDE_THIN_KIT_CLI_COMMAND.replace("<event>", cli_event)
         for cli_event in CLAUDE_RENDERED_EVENTS.values()
     }
-    | {command for pack in config.SUPPORTED_PACKS for command in PACK_HOOK_COMMANDS.get(pack, ())}
+    | {
+        command
+        for pack in (config.SUPPORTED_PACKS | config.POLICY_NAMES)
+        for command in PACK_HOOK_COMMANDS.get(pack, ())
+    }
 )
 LEGACY_KIT_COMMANDS: frozenset[str] = frozenset(
     {
@@ -172,11 +180,17 @@ LEGACY_KIT_COMMANDS: frozenset[str] = frozenset(
             for cli_event in CLAUDE_RENDERED_EVENTS.values()
         ),
         "python harness/packs/research-guard/scripts/research_guard.py",
+        "python harness/policies/research/scripts/research_guard.py",
         "python harness/packs/terraform/scripts/terraform_guard.py",
         (
             'python "'
             + CLAUDE_PROJECT_DIR
             + '/.harness/packs/research-guard/scripts/research_guard.py"'
+        ),
+        (
+            'python "'
+            + CLAUDE_PROJECT_DIR
+            + '/.harness/policies/research/scripts/research_guard.py"'
         ),
     }
 )
@@ -192,12 +206,21 @@ _CLAUDE_DOTDIR_RUNTIME_CLI_RE = re.compile(
     r"(?:\.\./)?\.harness/runtime/cli\.py)(\s+.*)$"
 )
 _CLAUDE_SOURCE_PACK_CMD_RE = re.compile(
-    r'^(python3?\s+)(?:"\$\{CLAUDE_PROJECT_DIR\}/(?:\.harness/packs|harness/packs)/([^"\s]+)"|'
-    r"(?:\.\./)?(?:\.harness/packs|harness/packs)/([^\s]+))(.*)$"
+    r'^(python3?\s+)(?:"\$\{CLAUDE_PROJECT_DIR\}/'
+    r'(?:\.harness/packs|harness/packs|harness/packs-contrib)/([^"\s]+)"|'
+    r"(?:\.\./)?(?:\.harness/packs|harness/packs|harness/packs-contrib)/([^\s]+))(.*)$"
 )
 _CLAUDE_DOTDIR_PACK_CMD_RE = re.compile(
     r'^(python3?\s+)(?:"\$\{CLAUDE_PROJECT_DIR\}/\.harness/packs/([^"\s]+)"|'
     r"(?:\.\./)?\.harness/packs/([^\s]+))(.*)$"
+)
+_CLAUDE_SOURCE_POLICY_CMD_RE = re.compile(
+    r'^(python3?\s+)(?:"\$\{CLAUDE_PROJECT_DIR\}/(?:\.harness/policies|harness/policies)/([^"\s]+)"|'
+    r"(?:\.\./)?(?:\.harness/policies|harness/policies)/([^\s]+))(.*)$"
+)
+_CLAUDE_DOTDIR_POLICY_CMD_RE = re.compile(
+    r'^(python3?\s+)(?:"\$\{CLAUDE_PROJECT_DIR\}/\.harness/policies/([^"\s]+)"|'
+    r"(?:\.\./)?\.harness/policies/([^\s]+))(.*)$"
 )
 _CLAUDE_TIER_MODELS: dict[str, str] = {
     "fast": "haiku",
@@ -354,7 +377,9 @@ def _load_json_object(data: bytes, hooks_rel: str, shape_msg: str) -> dict[str, 
 def _is_kit_group(name: str) -> bool:
     if name in TEMPLATE_GROUPS or name in RETIRED_TEMPLATE_GROUPS:
         return True
-    return name.startswith(PACK_PREFIX) and name[len(PACK_PREFIX) :] in config.SUPPORTED_PACKS
+    if name.startswith(PACK_PREFIX) and name[len(PACK_PREFIX) :] in config.SUPPORTED_PACKS:
+        return True
+    return name.startswith(POLICY_PREFIX) and name[len(POLICY_PREFIX) :] in config.POLICY_NAMES
 
 
 def _commands(value: object) -> list[str]:
@@ -486,14 +511,17 @@ class AntigravityDialect:
     def rewrite_command_for_layout(
         self, command: str, layout: config.Layout = config.SOURCE_LAYOUT
     ) -> str:
-        """Rewrite kit runtime and pack paths in `command` to match `layout`."""
+        """Rewrite kit runtime, pack and policy paths in `command` to match `layout`."""
         runtime_prefix = f"{layout.runtime_rel.as_posix()}/"
         packs_prefix = f"{layout.packs_rel.as_posix()}/"
+        policies_prefix = f"{layout.policies_rel.as_posix()}/"
         if layout.name == "dotdir":
             rewritten = _SOURCE_RUNTIME_RE.sub(rf"\g<1>\g<2>{runtime_prefix}", command)
-            return _SOURCE_PACKS_RE.sub(rf"\g<1>\g<2>{packs_prefix}", rewritten)
+            rewritten = _SOURCE_PACKS_RE.sub(rf"\g<1>\g<2>{packs_prefix}", rewritten)
+            return _SOURCE_POLICIES_RE.sub(rf"\g<1>\g<2>{policies_prefix}", rewritten)
         rewritten = _DOTDIR_RUNTIME_RE.sub(rf"\g<1>\g<2>{runtime_prefix}", command)
-        return _DOTDIR_PACKS_RE.sub(rf"\g<1>\g<2>{packs_prefix}", rewritten)
+        rewritten = _DOTDIR_PACKS_RE.sub(rf"\g<1>\g<2>{packs_prefix}", rewritten)
+        return _DOTDIR_POLICIES_RE.sub(rf"\g<1>\g<2>{policies_prefix}", rewritten)
 
     def rewrite_doc_for_layout(
         self,
@@ -544,7 +572,8 @@ class AntigravityDialect:
                     else handler
                 )
                 group.setdefault(hook.event, []).append(entry)
-            doc[f"{PACK_PREFIX}{pack.name}"] = group
+            prefix = POLICY_PREFIX if pack.name in config.POLICY_NAMES else PACK_PREFIX
+            doc[f"{prefix}{pack.name}"] = group
 
     def dump(self, doc: dict[str, object]) -> bytes:
         """Same serialization as init.render_hooks."""
@@ -1111,9 +1140,10 @@ class ClaudeDialect:
     def rewrite_command_for_layout(
         self, command: str, layout: config.Layout = config.SOURCE_LAYOUT
     ) -> str:
-        """Rewrite kit runtime and pack paths in `command` to match `layout`."""
+        """Rewrite kit runtime, pack and policy paths in `command` to match `layout`."""
         runtime_cli = f"{layout.runtime_rel.as_posix()}/cli.py"
         packs_prefix = layout.packs_rel.as_posix()
+        policies_prefix = layout.policies_rel.as_posix()
         if layout.name == "dotdir":
             match = _CLAUDE_SOURCE_RUNTIME_CLI_RE.match(command)
             if match is not None:
@@ -1123,6 +1153,11 @@ class ClaudeDialect:
                 pack_sub = pack_match.group(2) or pack_match.group(3)
                 prefix, suffix = pack_match.group(1), pack_match.group(4)
                 return f'{prefix}"{CLAUDE_PROJECT_DIR}/{packs_prefix}/{pack_sub}"{suffix}'
+            pol_match = _CLAUDE_SOURCE_POLICY_CMD_RE.match(command)
+            if pol_match is not None:
+                pol_sub = pol_match.group(2) or pol_match.group(3)
+                prefix, suffix = pol_match.group(1), pol_match.group(4)
+                return f'{prefix}"{CLAUDE_PROJECT_DIR}/{policies_prefix}/{pol_sub}"{suffix}'
             return command
         match = _CLAUDE_DOTDIR_RUNTIME_CLI_RE.match(command)
         if match is not None:
@@ -1131,6 +1166,10 @@ class ClaudeDialect:
         if pack_match is not None:
             pack_sub = pack_match.group(2) or pack_match.group(3)
             return f"{pack_match.group(1)}{packs_prefix}/{pack_sub}{pack_match.group(4)}"
+        pol_match = _CLAUDE_DOTDIR_POLICY_CMD_RE.match(command)
+        if pol_match is not None:
+            pol_sub = pol_match.group(2) or pol_match.group(3)
+            return f"{pol_match.group(1)}{policies_prefix}/{pol_sub}{pol_match.group(4)}"
         return command
 
     def rewrite_doc_for_layout(

@@ -334,13 +334,15 @@ def test_pack_gate_name_collision_is_rejected(
 
 
 def test_pack_hooks_are_parsed_with_defaults(tmp_path: Path) -> None:
-    write_pack(
-        tmp_path,
-        "research-guard",
+    pol_dir = tmp_path / "harness" / "policies" / "research"
+    pol_dir.mkdir(parents=True)
+    (pol_dir / "policy.toml").write_text(
+        '[policy]\nname = "research"\ndescription = "Research."\n'
         '[[hooks]]\nevent = "PreToolUse"\ncommand = "python ../x.py"\n',
+        encoding="utf-8",
     )
 
-    pack = config.load_pack(tmp_path, "research-guard")
+    pack = config.load_policy(tmp_path, "research")
 
     assert pack.hooks == (config.PackHook("PreToolUse", "python ../x.py", 30, ""),)
 
@@ -638,18 +640,15 @@ def test_new_packs_ai_engineering_and_github() -> None:
             "node",
             "web-ui",
             "web-bff",
-            "research-guard",
             "data-engineering",
             "databricks",
             "data-contracts",
             "bi-pbip",
             "terraform",
             "azure-cloud",
-            "ai-engineering",
+            "ai-agents",
             "github",
-            "chatbot-agents",
             "api-contracts",
-            "release-craft",
         }
     )
     expected_core_agents = frozenset(
@@ -662,23 +661,28 @@ def test_new_packs_ai_engineering_and_github() -> None:
     assert supported_packs == expected_packs
     assert core_agent_names == expected_core_agents
 
-    ai_pack = config.load_pack(config.REPO_ROOT, "ai-engineering")
+    ai_pack = config.load_pack(config.REPO_ROOT, "ai-agents")
     github_pack = config.load_pack(config.REPO_ROOT, "github")
-    chatbot_pack = config.load_pack(config.REPO_ROOT, "chatbot-agents")
+    ai_legacy = config.load_pack(config.REPO_ROOT, "ai-engineering")
+    chatbot_legacy = config.load_pack(config.REPO_ROOT, "chatbot-agents")
 
-    assert ai_pack.agents == ()
-    assert ai_pack.skills == ("anthropic-claude-api", "mcp-governance", "secure-rag-design")
-    assert github_pack.agents == ()
-    assert github_pack.skills == ("pipeline-ci-cd",)
-    assert chatbot_pack.rules == ("rules/chatbot-agents.md",)
-    assert chatbot_pack.skills == (
+    expected_ai_skills = (
+        "anthropic-claude-api",
+        "mcp-governance",
+        "secure-rag-design",
         "chatbot-context-memory",
         "chatbot-agent-loop",
         "chatbot-protocols-hitl",
         "chatbot-evals-llmops",
-        "mcp-governance",
-        "secure-rag-design",
     )
+    assert ai_pack.name == "ai-agents"
+    assert ai_pack.agents == ()
+    assert ai_pack.rules == ("rules/ai-agents.md",)
+    assert ai_pack.skills == expected_ai_skills
+    assert ai_legacy == ai_pack
+    assert chatbot_legacy == ai_pack
+    assert github_pack.agents == ()
+    assert github_pack.skills == ("pipeline-ci-cd",)
 
 
 def test_safe_value_patterns_are_compiled(tmp_path: Path) -> None:
@@ -871,7 +875,7 @@ def test_load_catalog_validates_canonical_manifest() -> None:
         "pr-impact-analysis",
         "create-specialist",
     )
-    assert len(config.SUPPORTED_PACKS) == 16
+    assert len(config.SUPPORTED_PACKS) == 13
     assert "databricks" in config.SUPPORTED_PACKS
     assert set(catalog.packs) == config.SUPPORTED_PACKS
 
@@ -956,7 +960,7 @@ def test_catalog_has_50_skills_and_24_constellation() -> None:
     claude_skill = catalog.skills["anthropic-claude-api"]
     assert claude_skill.regime == "constellation"
     assert claude_skill.min_profile == 2
-    assert claude_skill.group == "ai-engineering"
+    assert claude_skill.group == "ai-agents"
 
     assert check_structure.check_catalog(config.REPO_ROOT) == []
 
@@ -1198,27 +1202,26 @@ def test_config_load_dotdir_resolves_config_root_without_doubling(tmp_path: Path
 
 def test_load_pack_dotdir_allows_missing_rules_dir_but_enforces_traversal(tmp_path: Path) -> None:
     dotdir = tmp_path / ".harness"
-    pack_dir = dotdir / "packs" / "chatbot-agents"
+    pack_dir = dotdir / "packs" / "ai-agents"
     pack_dir.mkdir(parents=True)
     (dotdir / "core.toml").write_text("", encoding="utf-8")
     (pack_dir / "pack.toml").write_text(
-        '[pack]\nname = "chatbot-agents"\ndescription = "Chatbot"\n'
-        'rules = ["rules/chatbot-agents.md"]\n',
+        '[pack]\nname = "ai-agents"\ndescription = "AI Agents"\nrules = ["rules/ai-agents.md"]\n',
         encoding="utf-8",
     )
 
-    pack = config.load_pack(tmp_path, "chatbot-agents")
-    assert pack.rules == ("rules/chatbot-agents.md",)
+    pack = config.load_pack(tmp_path, "ai-agents")
+    assert pack.rules == ("rules/ai-agents.md",)
 
-    pack_explicit = config.load_pack(tmp_path, "chatbot-agents", layout=config.DOTDIR_LAYOUT)
-    assert pack_explicit.rules == ("rules/chatbot-agents.md",)
+    pack_explicit = config.load_pack(tmp_path, "ai-agents", layout=config.DOTDIR_LAYOUT)
+    assert pack_explicit.rules == ("rules/ai-agents.md",)
 
     (pack_dir / "pack.toml").write_text(
-        '[pack]\nname = "chatbot-agents"\ndescription = "Chatbot"\nrules = ["../escape.md"]\n',
+        '[pack]\nname = "ai-agents"\ndescription = "AI Agents"\nrules = ["../escape.md"]\n',
         encoding="utf-8",
     )
     with pytest.raises(ConfigError, match="escapes the pack folder"):
-        config.load_pack(tmp_path, "chatbot-agents")
+        config.load_pack(tmp_path, "ai-agents")
 
 
 def test_load_pack_requires_rule_file_only_when_plugin_manifest_exists(tmp_path: Path) -> None:
@@ -1227,12 +1230,12 @@ def test_load_pack_requires_rule_file_only_when_plugin_manifest_exists(tmp_path:
     plugin_manifest.write_text("{}", encoding="utf-8")
     write_pack(
         tmp_path,
-        "chatbot-agents",
+        "ai-agents",
         'rules = ["rules/missing.md"]\n',
     )
 
     with pytest.raises(ConfigError, match="does not exist"):
-        config.load_pack(tmp_path, "chatbot-agents")
+        config.load_pack(tmp_path, "ai-agents")
 
 
 def test_load_catalog_and_agent_overrides_support_dotdir(tmp_path: Path) -> None:
@@ -1461,9 +1464,8 @@ def test_init_usage_lists_all_supported_packs() -> None:
     match = re.search(r"\[--packs ([^\]]+)\]", init.USAGE)
     assert match is not None
     listed_packs = [item.strip() for item in match.group(1).split(",") if item.strip()]
-    assert len(listed_packs) == len(config.SUPPORTED_PACKS) == 16
-    assert set(listed_packs) == config.SUPPORTED_PACKS
-    assert "release-craft" in listed_packs
+    assert set(listed_packs) >= config.SUPPORTED_PACKS
+    assert "ai-agents" in listed_packs
     assert "databricks" in listed_packs
 
 
@@ -2446,3 +2448,24 @@ def test_resolve_repo_root_precedence_and_agents_cwd(
     (baseline_only / ".harness").mkdir(parents=True)
     (baseline_only / ".harness" / "baseline.json").write_text("{}", encoding="utf-8")
     assert config.detect_layout(baseline_only) == config.DOTDIR_LAYOUT
+
+
+def test_legacy_ai_pack_aliases_deduplicate_to_ai_agents(tmp_path: Path) -> None:
+    write_core(tmp_path)
+    write_pack(tmp_path, "ai-agents")
+    cfg_path = tmp_path / "harness.toml"
+    cfg_path.write_text(
+        '[project]\nname = "demo"\n\n[packs]\nenabled = ["ai-engineering", "chatbot-agents"]\n',
+        encoding="utf-8",
+    )
+
+    cfg = config.load(cfg_path)
+    assert cfg.packs == ("ai-agents",)
+
+    cfg_path.write_text(
+        '[project]\nname = "demo"\n\n'
+        '[packs]\nenabled = ["ai-engineering", "ai-agents", "chatbot-agents"]\n',
+        encoding="utf-8",
+    )
+    cfg2 = config.load(cfg_path)
+    assert cfg2.packs == ("ai-agents",)

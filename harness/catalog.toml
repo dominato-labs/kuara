@@ -30,16 +30,7 @@ category = "stack"
 [packs.terraform]
 category = "stack"
 
-[packs.azure-cloud]
-category = "stack"
-
-[packs.research-guard]
-category = "security"
-
 [packs.data-engineering]
-category = "domain"
-
-[packs.databricks]
 category = "domain"
 
 [packs.data-contracts]
@@ -48,20 +39,20 @@ category = "domain"
 [packs.api-contracts]
 category = "domain"
 
-[packs.bi-pbip]
-category = "domain"
-
-[packs.ai-engineering]
-category = "domain"
-
-[packs.chatbot-agents]
+[packs.ai-agents]
 category = "domain"
 
 [packs.github]
 category = "ci"
 
-[packs.release-craft]
-category = "ci"
+[packs.azure-cloud]
+category = "contrib"
+
+[packs.databricks]
+category = "contrib"
+
+[packs.bi-pbip]
+category = "contrib"
 
 # --- Core Skills (6 universais) ---
 
@@ -223,21 +214,21 @@ tags = ["powerbi", "pbip", "tmdl", "dax"]
 [skills.chatbot-context-memory]
 regime = "constellation"
 min_profile = 2
-group = "chatbot-agents"
+group = "ai-agents"
 composes_with = ["chatbot-agent-loop", "secure-rag-design"]
 tags = ["chatbot", "context-engineering", "memory"]
 
 [skills.chatbot-agent-loop]
 regime = "constellation"
 min_profile = 2
-group = "chatbot-agents"
+group = "ai-agents"
 composes_with = ["chatbot-context-memory", "chatbot-protocols-hitl", "resilience-patterns"]
 tags = ["chatbot", "agent-loop", "routing", "orchestration"]
 
 [skills.chatbot-protocols-hitl]
 regime = "constellation"
 min_profile = 2
-group = "chatbot-agents"
+group = "ai-agents"
 requires_skills = ["mcp-governance"]
 composes_with = ["chatbot-agent-loop", "chatbot-evals-llmops"]
 tags = ["chatbot", "mcp", "ag-ui", "hitl", "owasp-asi"]
@@ -245,7 +236,7 @@ tags = ["chatbot", "mcp", "ag-ui", "hitl", "owasp-asi"]
 [skills.chatbot-evals-llmops]
 regime = "constellation"
 min_profile = 2
-group = "chatbot-agents"
+group = "ai-agents"
 composes_with = ["chatbot-agent-loop", "write-tests"]
 tags = ["chatbot", "evals", "llmops", "opentelemetry"]
 
@@ -259,14 +250,14 @@ tags = ["ci-cd", "github-actions", "oidc", "dataops"]
 [skills.conventional-commits-pr]
 regime = "constellation"
 min_profile = 1
-group = "release-craft"
+group = "release"
 composes_with = ["git-worktree-flow", "pr-impact-analysis", "changelog-patch-notes"]
 tags = ["git", "commits", "conventional-commits", "pull-request"]
 
 [skills.changelog-patch-notes]
 regime = "constellation"
 min_profile = 1
-group = "release-craft"
+group = "release"
 composes_with = ["conventional-commits-pr", "pr-impact-analysis", "product-video-tutorial"]
 tags = ["changelog", "semver", "patch-notes", "release"]
 
@@ -301,7 +292,7 @@ tags = ["multi-repo", "handoff", "context-budget", "contracts"]
 [skills.anthropic-claude-api]
 regime = "constellation"
 min_profile = 2
-group = "ai-engineering"
+group = "ai-agents"
 composes_with = ["mcp-governance", "secure-rag-design", "resilience-patterns"]
 tags = ["anthropic", "claude", "messages-api", "prompt-caching", "thinking", "tool-use"]
 

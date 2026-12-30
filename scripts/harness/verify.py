@@ -120,24 +120,57 @@ def _stale_shim_hint(layout: config.Layout) -> str:
     )
 
 
+def _safe_harness_file(harness_root: Path, rel_path: str) -> str | None:
+    if ".." in Path(rel_path).parts:
+        return None
+    candidate = harness_root / rel_path
+    try:
+        resolved = candidate.resolve()
+        if resolved.is_relative_to(harness_root.resolve()) and resolved.exists():
+            return str(candidate)
+    except OSError:
+        return None
+    return None
+
+
 def _resolve_external_token(
     norm: str, repo_root: Path, harness_root: Path, harness_layout: config.Layout
 ) -> str | None:
     prefix_groups = (
-        (("scripts/harness/", ".harness/runtime/"), harness_layout.runtime_rel.as_posix() + "/"),
-        (("harness/packs/", ".harness/packs/"), harness_layout.packs_rel.as_posix() + "/"),
+        (("scripts/harness/", ".harness/runtime/"), (harness_layout.runtime_rel.as_posix() + "/",)),
+        (
+            ("harness/packs/", ".harness/packs/"),
+            (
+                harness_layout.packs_rel.as_posix() + "/",
+                harness_layout.packs_contrib_rel.as_posix() + "/",
+            ),
+        ),
+        (
+            ("harness/packs-contrib/",),
+            (
+                harness_layout.packs_contrib_rel.as_posix() + "/",
+                harness_layout.packs_rel.as_posix() + "/",
+            ),
+        ),
+        (
+            ("harness/policies/", ".harness/policies/"),
+            (harness_layout.policies_rel.as_posix() + "/",),
+        ),
     )
-    for prefixes, target_prefix in prefix_groups:
+    for prefixes, target_prefixes in prefix_groups:
         matched = next((prefix for prefix in prefixes if norm.startswith(prefix)), None)
         if matched is None:
             continue
         if (repo_root / norm).exists():
             return None
-        if (harness_root / norm).exists():
-            return str(harness_root / norm)
-        mapped_rel = target_prefix + norm[len(matched) :]
-        if (harness_root / mapped_rel).exists():
-            return str(harness_root / mapped_rel)
+        direct = _safe_harness_file(harness_root, norm)
+        if direct is not None:
+            return direct
+        tail = norm[len(matched) :]
+        for target_prefix in target_prefixes:
+            mapped = _safe_harness_file(harness_root, target_prefix + tail)
+            if mapped is not None:
+                return mapped
         return None
     return None
 

@@ -13,7 +13,7 @@ import research_guard
 from research_guard import Entry, is_listed, load_allowlist, parse_links
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "harness" / "packs" / "research-guard" / "scripts" / "research_guard.py"
+SCRIPT = REPO_ROOT / "harness" / "policies" / "research" / "scripts" / "research_guard.py"
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "payloads" / "antigravity"
 LINKS = "https://docs.example.dev/; https://kb.example.org/guide\n# https://evil.test/\npypi.org\n"
 

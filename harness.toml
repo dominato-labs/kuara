@@ -20,6 +20,8 @@ include = [
     "src/**",
     "scripts/**",
     "harness/packs/**",
+    "harness/packs-contrib/**",
+    "harness/policies/**",
     "tools/**",
 ]
 exempt_paths = []
@@ -29,6 +31,8 @@ include = [
     "src/**",
     "scripts/**",
     "harness/packs/**",
+    "harness/packs-contrib/**",
+    "harness/policies/**",
     "tests/**",
 ]
 exempt_paths = [
@@ -82,7 +86,7 @@ timeout = 120
 
 [[gates]]
 name = "changelog-version-sync"
-command = ["python", "harness/packs/release-craft/scripts/check_changelog.py", "--check-version-sync"]
+command = ["python", "harness/policies/release/scripts/check_changelog.py", "--check-version-sync"]
 hint = "Sincronize a versao no topo do `CHANGELOG.md` com `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `doctor.py` e `README.md`."
 group = "harness"
 fast = true
@@ -90,7 +94,7 @@ timeout = 60
 
 [[gates]]
 name = "release-version-bump"
-command = ["python", "harness/packs/release-craft/scripts/check_changelog.py", "--check-version-sync", "--require-bump"]
+command = ["python", "harness/policies/release/scripts/check_changelog.py", "--check-version-sync", "--require-bump"]
 hint = "Esta branch alterou funcionalidades (`feat`/pack/skill) ou correcoes/patch notes sem incrementar a versao: atualize SemVer, `CHANGELOG.md` e manifestos."
 group = "harness"
 fast = false

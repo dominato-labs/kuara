@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -124,6 +126,7 @@ def test_catalog_schema_v1_required_fields(tmp_path: Path) -> None:
             "exact-version",
             "oci-digest",
             "remote-tofu-sha256",
+            "remote-https-unpinned",
         )
         assert isinstance(entry.read_only_enforced, bool)
         assert entry.read_only_mechanism
@@ -554,14 +557,15 @@ def test_load_pack_validates_recommended_mcps(
     [
         ("azure-cloud", ("microsoft-learn", "azure-mcp-ro")),
         ("bi-pbip", ("microsoft-learn", "powerbi-authoring-ro")),
-        ("terraform", ("microsoft-learn", "terraform-registry-ro")),
-        ("ai-engineering", ("google-developer-knowledge",)),
+        ("terraform", ("terraform-registry-ro",)),
+        ("ai-agents", ("google-developer-knowledge",)),
         ("python", ("google-developer-knowledge",)),
         ("web-ui", ("google-developer-knowledge", "playwright-qa-isolated")),
         ("web-bff", ("playwright-qa-isolated",)),
         ("github", ("github-readonly",)),
-        ("data-engineering", ("databricks-devhub-docs", "databricks-unity-gateway")),
-        ("data-contracts", ("databricks-devhub-docs", "databricks-unity-gateway")),
+        ("databricks", ("databricks-devhub-docs", "databricks-unity-gateway")),
+        ("data-engineering", ()),
+        ("data-contracts", ()),
     ],
 )
 def test_packs_declare_expected_recommended_mcps(
@@ -574,6 +578,21 @@ def test_packs_declare_expected_recommended_mcps(
     core_recs, _ = mc.recommend_mcps(catalog, {})
     assert [item["id"] for item in core_recs] == ["spec-board-mcp"]
     assert core_recs[0]["source"] == "core"
+
+
+def test_mcp03_decouples_vendor_mcps_from_neutral_packs() -> None:
+    assert "microsoft-learn" not in config.load_pack(REPO_ROOT, "terraform").recommended_mcps
+    assert "microsoft-learn" in config.load_pack(REPO_ROOT, "azure-cloud").recommended_mcps
+    assert "microsoft-learn" in config.load_pack(REPO_ROOT, "bi-pbip").recommended_mcps
+
+    for neutral in ("data-engineering", "data-contracts"):
+        mcps = config.load_pack(REPO_ROOT, neutral).recommended_mcps
+        assert "databricks-devhub-docs" not in mcps
+        assert "databricks-unity-gateway" not in mcps
+
+    db_mcps = config.load_pack(REPO_ROOT, "databricks").recommended_mcps
+    assert "databricks-devhub-docs" in db_mcps
+    assert "databricks-unity-gateway" in db_mcps
 
 
 def test_mcp_governance_skill_covers_required_controls() -> None:
@@ -763,7 +782,7 @@ def test_mcp04_new_servers_pass_validator_and_mcp02_audit(tmp_path: Path) -> Non
             "maintainer": "Linear",
             "transport": "streamable-http",
             "endpoint": "https://mcp.linear.app/mcp/readonly",
-            "version_pinning_mode": "remote-tofu-sha256",
+            "version_pinning_mode": "remote-https-unpinned",
             "official_docs_url": "https://linear.app/docs/mcp",
             "required_ro_markers": ("/mcp/readonly",),
             "trifecta": (True, True, False),
@@ -897,3 +916,276 @@ def test_mcp_catalog_validation_never_writes_user_configs(tmp_path: Path) -> Non
 
     snapshot_after = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in user_targets if p.exists()}
     assert snapshot_after == snapshot_before
+
+
+def _write_lockfile(
+    root: Path,
+    servers: Mapping[str, Mapping[str, object]],
+    *,
+    schema_version: object = 1,
+    rel: str = "harness/mcp-schemas.lock.json",
+) -> Path:
+    return _write(
+        root,
+        rel,
+        json.dumps({"schema_version": schema_version, "servers": servers}, indent=2) + "\n",
+    )
+
+
+def test_remote_https_without_lockfile_classified_unpinned(tmp_path: Path) -> None:
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    remote_servers = [s for s in catalog.servers if s.transport == "streamable-http"]
+    assert len(remote_servers) == 7
+    for entry in remote_servers:
+        assert entry.version_pinning_mode == "remote-https-unpinned"
+
+    assert mc.load_mcp_schemas_lock(tmp_path) is None
+    results = mc.verify_mcp_schemas(tmp_path, catalog=catalog)
+    assert len(results) == 7
+    assert {res.server_id for res in results} == {s.id for s in remote_servers}
+    for res in results:
+        assert res.classification == "remote-https-unpinned"
+        assert res.status == "unpinned"
+        assert res.expected_sha256 is None
+        assert res.observed_sha256 is None
+
+
+def test_remote_https_with_matching_tofu_pin_classified_tofu(tmp_path: Path) -> None:
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    payload: dict[str, object] = {
+        "tools": [
+            {
+                "name": "microsoft_docs_search",
+                "description": "Search official documentation",
+                "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}},
+            }
+        ]
+    }
+    digest = mc.compute_tools_list_sha256(payload)
+    assert len(digest) == 64
+
+    _write_lockfile(
+        tmp_path,
+        {
+            "microsoft-learn": {
+                "endpoint": "https://learn.microsoft.com/api/mcp",
+                "tools_list_sha256": digest,
+                "pinned_at": "2026-12-30",
+                "tools_count": 1,
+            }
+        },
+    )
+    payloads_dir = tmp_path / "payloads"
+    payloads_dir.mkdir()
+    (payloads_dir / "microsoft-learn.tools.json").write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
+
+    # Without payloads_dir: pin exists -> remote-tofu-sha256 / verified (observed_sha256=None)
+    results_lock_only = {
+        res.server_id: res for res in mc.verify_mcp_schemas(tmp_path, catalog=catalog)
+    }
+    assert results_lock_only["microsoft-learn"].classification == "remote-tofu-sha256"
+    assert results_lock_only["microsoft-learn"].status == "verified"
+    assert results_lock_only["microsoft-learn"].expected_sha256 == digest
+    assert results_lock_only["microsoft-learn"].observed_sha256 is None
+
+    # With matching payload on disk: verified with observed_sha256 == expected_sha256
+    results = {
+        res.server_id: res
+        for res in mc.verify_mcp_schemas(tmp_path, catalog=catalog, payloads_dir=payloads_dir)
+    }
+    ms = results["microsoft-learn"]
+    assert ms.classification == "remote-tofu-sha256"
+    assert ms.status == "verified"
+    assert ms.expected_sha256 == digest
+    assert ms.observed_sha256 == digest
+
+    for srv_id, res in results.items():
+        if srv_id != "microsoft-learn":
+            assert res.classification == "remote-https-unpinned"
+            assert res.status == "unpinned"
+
+
+def test_verify_mcp_schemas_detects_drift(tmp_path: Path) -> None:
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    expected_payload: dict[str, object] = {"tools": [{"name": "search_docs"}]}
+    drifted_payload: dict[str, object] = {
+        "tools": [{"name": "search_docs", "description": "SENTINEL_RAW_BODY_DO_NOT_LEAK"}]
+    }
+    expected_sha = mc.compute_tools_list_sha256(expected_payload)
+    observed_sha = mc.compute_tools_list_sha256(drifted_payload)
+    assert expected_sha != observed_sha
+
+    _write_lockfile(
+        tmp_path,
+        {
+            "microsoft-learn": {
+                "endpoint": "https://learn.microsoft.com/api/mcp",
+                "tools_list_sha256": expected_sha,
+                "pinned_at": "2026-12-30",
+                "tools_count": 1,
+            }
+        },
+    )
+    payloads_dir = tmp_path / "payloads"
+    payloads_dir.mkdir()
+    (payloads_dir / "microsoft-learn.tools.json").write_text(
+        json.dumps(drifted_payload), encoding="utf-8"
+    )
+
+    results = {
+        res.server_id: res
+        for res in mc.verify_mcp_schemas(tmp_path, catalog=catalog, payloads_dir=payloads_dir)
+    }
+    ms = results["microsoft-learn"]
+    assert ms.server_id == "microsoft-learn"
+    assert ms.classification == "remote-tofu-sha256"
+    assert ms.status == "drift"
+    assert ms.expected_sha256 == expected_sha
+    assert ms.observed_sha256 == observed_sha
+    assert "microsoft-learn" in ms.detail
+    assert expected_sha in ms.detail
+    assert observed_sha in ms.detail
+    assert "SENTINEL_RAW_BODY_DO_NOT_LEAK" not in ms.detail
+
+
+def test_load_mcp_schemas_lock_fail_closed_on_symlink_traversal_oversize_and_bad_hex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    valid_pin = {
+        "microsoft-learn": {
+            "endpoint": "https://learn.microsoft.com/api/mcp",
+            "tools_list_sha256": "a" * 64,
+            "pinned_at": "2026-12-30",
+            "tools_count": 1,
+        }
+    }
+    lock_file = _write_lockfile(repo, valid_pin)
+
+    # 1) Symlinked lockfile rejected fail-closed
+    orig_is_symlink = Path.is_symlink
+    orig_islink = os.path.islink
+
+    def fake_leaf_symlink(self: Path) -> bool:
+        return self == lock_file or orig_is_symlink(self)
+
+    def fake_leaf_islink(p: str | os.PathLike[str]) -> bool:
+        return Path(p) == lock_file or orig_islink(p)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "is_symlink", fake_leaf_symlink)
+        mp.setattr(os.path, "islink", fake_leaf_islink)
+        with pytest.raises(mc.McpCatalogError, match=r"(?i)symlink"):
+            mc.load_mcp_schemas_lock(repo)
+
+    # Intermediate directory symlink rejected fail-closed
+    harness_dir = repo / "harness"
+
+    def fake_dir_symlink(self: Path) -> bool:
+        return self == harness_dir or orig_is_symlink(self)
+
+    def fake_dir_islink(p: str | os.PathLike[str]) -> bool:
+        return Path(p) == harness_dir or orig_islink(p)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "is_symlink", fake_dir_symlink)
+        mp.setattr(os.path, "islink", fake_dir_islink)
+        with pytest.raises(mc.McpCatalogError, match=r"(?i)symlink"):
+            mc.load_mcp_schemas_lock(repo)
+
+    # 2) Path escaping repository root rejected fail-closed
+    outside = _write(
+        tmp_path, "outside.json", json.dumps({"schema_version": 1, "servers": valid_pin})
+    )
+    with pytest.raises(mc.McpCatalogError, match=r"(?i)escape|root"):
+        mc.load_mcp_schemas_lock(repo, lock_path=outside)
+    with pytest.raises(mc.McpCatalogError, match=r"(?i)escape|root"):
+        mc.load_mcp_schemas_lock(repo, lock_path=repo / ".." / "outside.json")
+
+    # 3) Oversize (> 1 MiB) rejected fail-closed
+    lock_file.write_bytes(b" " * (1_048_576 + 1))
+    with pytest.raises(mc.McpCatalogError, match=r"(?i)1 mib|size|exceed"):
+        mc.load_mcp_schemas_lock(repo)
+
+    # 4) Invalid hex, schema_version, pinned_at, negative tools_count, malformed JSON
+    for bad_servers, bad_schema in (
+        (
+            {
+                "microsoft-learn": {
+                    "endpoint": "https://learn.microsoft.com/api/mcp",
+                    "tools_list_sha256": "not-hex",
+                    "pinned_at": "2026-12-30",
+                    "tools_count": 1,
+                }
+            },
+            1,
+        ),
+        (
+            {
+                "microsoft-learn": {
+                    "endpoint": "https://learn.microsoft.com/api/mcp",
+                    "tools_list_sha256": "A" * 64,
+                    "pinned_at": "2026-12-30",
+                    "tools_count": 1,
+                }
+            },
+            1,
+        ),
+        (valid_pin, 2),
+        (
+            {
+                "microsoft-learn": {
+                    "endpoint": "https://learn.microsoft.com/api/mcp",
+                    "tools_list_sha256": "a" * 64,
+                    "pinned_at": "2026/12/30",
+                    "tools_count": 1,
+                }
+            },
+            1,
+        ),
+        (
+            {
+                "microsoft-learn": {
+                    "endpoint": "https://learn.microsoft.com/api/mcp",
+                    "tools_list_sha256": "a" * 64,
+                    "pinned_at": "2026-12-30",
+                    "tools_count": -1,
+                }
+            },
+            1,
+        ),
+    ):
+        _write_lockfile(repo, bad_servers, schema_version=bad_schema)
+        with pytest.raises(mc.McpCatalogError):
+            mc.load_mcp_schemas_lock(repo)
+
+    lock_file.write_text("{malformed", encoding="utf-8")
+    with pytest.raises(mc.McpCatalogError):
+        mc.load_mcp_schemas_lock(repo)
+
+    # Payloads directory symlink / oversize payload rejected fail-closed
+    _write_lockfile(repo, valid_pin)
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    payloads_dir = tmp_path / "payloads"
+    payloads_dir.mkdir()
+    bad_payload = payloads_dir / "microsoft-learn.tools.json"
+    bad_payload.write_bytes(b" " * (1_048_576 + 1))
+    with pytest.raises(mc.McpCatalogError, match=r"(?i)1 mib|size|exceed"):
+        mc.verify_mcp_schemas(repo, catalog=catalog, payloads_dir=payloads_dir)
+
+    bad_payload.write_text('{"tools": []}', encoding="utf-8")
+
+    def fake_payloads_symlink(self: Path) -> bool:
+        return self == payloads_dir or orig_is_symlink(self)
+
+    def fake_payloads_islink(p: str | os.PathLike[str]) -> bool:
+        return Path(p) == payloads_dir or orig_islink(p)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "is_symlink", fake_payloads_symlink)
+        mp.setattr(os.path, "islink", fake_payloads_islink)
+        with pytest.raises(mc.McpCatalogError, match=r"(?i)symlink"):
+            mc.verify_mcp_schemas(repo, catalog=catalog, payloads_dir=payloads_dir)

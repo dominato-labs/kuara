@@ -360,6 +360,14 @@ def test_repo_packs_and_rules_validate_cleanly() -> None:
     assert cs.check_packs(config.REPO_ROOT) == []
 
 
+def test_terraform_rule_globs_include_tofu() -> None:
+    rule_path = config.REPO_ROOT / "harness" / "packs" / "terraform" / "rules" / "terraform.md"
+    meta = cs.parse_front_matter(rule_path.read_text(encoding="utf-8"))
+
+    assert meta is not None
+    assert "**/*.tofu" in meta.get("globs", "")
+
+
 def test_plugin_checks_only_run_when_the_manifest_exists(tmp_path: Path) -> None:
     write(tmp_path, "plugin/mcp_config.json", "{}")
 
@@ -879,7 +887,7 @@ def test_agents_template_is_self_sufficient() -> None:
     assert ".agents/rules/" in text
     assert ".agents/agents/" in text
     assert ".agents/skills/" in text
-    assert "ai-engineering" in text
+    assert "ai-agents" in text
     assert "github" in text
     assert cs.check_agents_template(cs.REPO_ROOT) == []
 
@@ -1681,7 +1689,7 @@ def test_check_claude_hooks_and_disable_all_hooks(tmp_path: Path) -> None:
     pack_root = tmp_path / "pack"
     write(
         pack_root,
-        ".harness/packs/research-guard/scripts/research_guard.py",
+        ".harness/policies/research/scripts/research_guard.py",
         "# stub\n",
     )
     _write_claude_hooks_dotdir(
@@ -1708,7 +1716,7 @@ def test_check_claude_hooks_and_disable_all_hooks(tmp_path: Path) -> None:
                             "type": "command",
                             "command": (
                                 'python "${CLAUDE_PROJECT_DIR}/'
-                                '.harness/packs/research-guard/scripts/research_guard.py" '
+                                '.harness/policies/research/scripts/research_guard.py" '
                                 "--agent claude"
                             ),
                             "timeout": 30,
@@ -1983,7 +1991,7 @@ def _has_mcp_servers_key(obj: object) -> bool:
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
     expected_url = "https://github.com/MatheusR0drigues/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.4.0"
+    expected_version = "0.5.0"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
@@ -2249,7 +2257,7 @@ def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) 
         ".harness/config.toml",
         '[project]\nname = "cl-thin"\nproviders = ["claude"]\n',
     )
-    write(cl_thin, ".harness/packs/research-guard/scripts/research_guard.py", "# stub\n")
+    write(cl_thin, ".harness/policies/research/scripts/research_guard.py", "# stub\n")
     _write_cl_hooks(
         cl_thin,
         "kuara hook {cli_event} --agent claude",
@@ -2260,7 +2268,7 @@ def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) 
                     "type": "command",
                     "command": (
                         'python "${CLAUDE_PROJECT_DIR}/'
-                        '.harness/packs/research-guard/scripts/research_guard.py" --agent claude'
+                        '.harness/policies/research/scripts/research_guard.py" --agent claude'
                     ),
                     "timeout": 30,
                 }
@@ -2323,3 +2331,65 @@ def test_check_project_rules_parity_detects_mirror_drift(tmp_path: Path) -> None
         ".harness/project/product.md (sync both files)"
     ]
     assert any(".harness/project/product.md" in e for e in cs.check_all(synced))
+
+
+def test_catalog_doc_lists_all_9_python_gates() -> None:
+    import tomllib
+
+    python_pack = config.load_pack(cs.REPO_ROOT, "python")
+    expected_gates = [gate.name for gate in python_pack.gates]
+    assert len(expected_gates) == 9
+    assert "py-alembic" in expected_gates
+
+    catalog_text = (cs.REPO_ROOT / "docs" / "CATALOG.md").read_text(encoding="utf-8")
+    python_row = next(
+        (line for line in catalog_text.splitlines() if line.startswith("| `python` |")),
+        "",
+    )
+    assert python_row, "docs/CATALOG.md must contain a row for `python`"
+    cells = [cell.strip() for cell in python_row.strip("|").split("|")]
+    assert len(cells) >= 5
+    listed_gates = re.findall(r"`([a-z0-9-]+)`", cells[4])
+    assert len(listed_gates) == 9
+    assert set(listed_gates) == set(expected_gates)
+    assert "py-alembic" in listed_gates
+
+    # Verify tomllib still parses pack.toml cleanly for gate count consistency
+    raw_pack = tomllib.loads(
+        (cs.REPO_ROOT / "harness" / "packs" / "python" / "pack.toml").read_text(encoding="utf-8")
+    )
+    assert len(cast(list[object], raw_pack["gates"])) == 9
+
+
+def test_readme_references_rules_github_md() -> None:
+    readme_text = (cs.REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "rules/github.md" in readme_text
+    assert "github-ci.md" not in readme_text
+
+
+def test_adr_0007_exists_and_invariants_preserved() -> None:
+    import tomllib
+
+    adr_matches = sorted((cs.REPO_ROOT / "docs" / "adr").glob("0007-*.md"))
+    assert len(adr_matches) == 1, f"Expected a single docs/adr/0007-*.md, found: {adr_matches}"
+    adr_text = adr_matches[0].read_text(encoding="utf-8")
+    assert "# ADR-0007" in adr_text
+    assert "Status: Accepted" in adr_text
+
+    skills = sorted((cs.REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
+    assert len(skills) == 52
+
+    core_toml = tomllib.loads((cs.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8"))
+    controls = cast(dict[str, object], core_toml["controls"])
+    required_guards = cast(list[str], controls["required_guards"])
+    assert len(required_guards) == 10
+
+    hooks_doc = cast(
+        dict[str, object],
+        json.loads((cs.REPO_ROOT / ".agents" / "hooks.json").read_text(encoding="utf-8")),
+    )
+    assert len(hooks_doc) == 4
+
+    pyproject = tomllib.loads((cs.REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project = cast(dict[str, object], pyproject["project"])
+    assert project["dependencies"] == []

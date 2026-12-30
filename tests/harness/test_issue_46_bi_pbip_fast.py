@@ -18,7 +18,7 @@ def _load_pbip_sanity() -> ModuleType:
     module_name = "check_pbip_sanity_issue_46"
     if module_name in sys.modules:
         return sys.modules[module_name]
-    path = REPO_ROOT / "harness" / "packs" / "bi-pbip" / "scripts" / "check_pbip_sanity.py"
+    path = REPO_ROOT / "harness" / "packs-contrib" / "bi-pbip" / "scripts" / "check_pbip_sanity.py"
     spec = importlib.util.spec_from_file_location(module_name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

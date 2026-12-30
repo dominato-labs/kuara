@@ -112,8 +112,10 @@ _PRIVILEGED_PARENTS = (
     ".claude/rules",
     ".claude/rules/core",
     ".claude/rules/packs",
+    ".claude/rules/policies",
     ".harness",
     ".harness/packs",
+    ".harness/policies",
     "harness",
 )
 _PROTECTED_PARENTS = (".harness", ".harness/runtime", "scripts", "scripts/harness")
@@ -162,7 +164,8 @@ _PRIVILEGED_CATEGORY_LABELS = {
     "core": "harness baseline (`core.toml`)",
     "baseline": "harness tamper baseline (`baseline.json`)",
     "packs": "harness pack manifest/scripts (`.harness/packs/`)",
-    "rules": "kit-owned rules (`.claude/rules/{core,packs}/`)",
+    "policies": "harness policy manifest/scripts (`.harness/policies/`)",
+    "rules": "kit-owned rules (`.claude/rules/{core,packs,policies}/`)",
     "global": ("global configuration (`~/.gemini/config/`, `~/.claude/`, `$CLAUDE_CONFIG_DIR`)"),
 }
 
@@ -300,7 +303,11 @@ def _check_repo_privileged_target(lower: str) -> str | None:
         return "baseline"
     if _matches_dir_prefix(lower, (".harness/packs",)):
         return "packs"
-    if _matches_dir_prefix(lower, (".claude/rules/core", ".claude/rules/packs")):
+    if _matches_dir_prefix(lower, (".harness/policies",)):
+        return "policies"
+    if _matches_dir_prefix(
+        lower, (".claude/rules/core", ".claude/rules/packs", ".claude/rules/policies")
+    ):
         return "rules"
     name = lower.rsplit("/", 1)[-1]
     if name.endswith(".json") and "mcp" in name:  # .mcp.json, mcp_config.json, settings/mcp.json
@@ -815,25 +822,49 @@ _STATIC_GUARDED_FILES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+def _append_dynamic_subpath_files(
+    root: Path,
+    folders: Sequence[str],
+    base: str,
+    rel_root: str,
+    sentinel_name: str,
+    candidates: list[str],
+    *,
+    recursive: bool,
+) -> None:
+    if f"{base}/{rel_root}" not in folders:
+        return
+    candidates.append(f"{base}/{rel_root}/{sentinel_name}")
+    target_dir = root / rel_root
+    if not target_dir.is_dir() or target_dir.is_symlink():
+        return
+    if not recursive:
+        for entry in sorted(target_dir.iterdir()):
+            if entry.is_file() and not entry.is_symlink():
+                candidates.append(f"{base}/{rel_root}/{_norm_case(entry.name)}")
+        return
+    for dirpath, dirnames, filenames in os.walk(target_dir, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not (Path(dirpath) / d).is_symlink())
+        rel_dir = Path(dirpath).relative_to(root).as_posix()
+        for fname in sorted(filenames):
+            candidates.append(f"{base}/{_norm_case(rel_dir)}/{_norm_case(fname)}")
+
+
 def _append_dynamic_guarded_files(
     root: Path, folders: Sequence[str], base: str, candidates: list[str]
 ) -> None:
-    if f"{base}/.claude/rules/packs" in folders:
-        candidates.append(f"{base}/.claude/rules/packs/rule.md")
-        pack_rules_dir = root / ".claude" / "rules" / "packs"
-        if pack_rules_dir.is_dir() and not pack_rules_dir.is_symlink():
-            for entry in sorted(pack_rules_dir.iterdir()):
-                if entry.is_file() and not entry.is_symlink():
-                    candidates.append(f"{base}/.claude/rules/packs/{_norm_case(entry.name)}")
-    if f"{base}/.harness/packs" in folders:
-        candidates.append(f"{base}/.harness/packs/pack.toml")
-        packs_dir = root / ".harness" / "packs"
-        if packs_dir.is_dir() and not packs_dir.is_symlink():
-            for dirpath, dirnames, filenames in os.walk(packs_dir, followlinks=False):
-                dirnames[:] = sorted(d for d in dirnames if not (Path(dirpath) / d).is_symlink())
-                rel_dir = Path(dirpath).relative_to(root).as_posix()
-                for fname in sorted(filenames):
-                    candidates.append(f"{base}/{_norm_case(rel_dir)}/{_norm_case(fname)}")
+    _append_dynamic_subpath_files(
+        root, folders, base, ".claude/rules/packs", "rule.md", candidates, recursive=False
+    )
+    _append_dynamic_subpath_files(
+        root, folders, base, ".claude/rules/policies", "rule.md", candidates, recursive=False
+    )
+    _append_dynamic_subpath_files(
+        root, folders, base, ".harness/packs", "pack.toml", candidates, recursive=True
+    )
+    _append_dynamic_subpath_files(
+        root, folders, base, ".harness/policies", "policy.toml", candidates, recursive=True
+    )
 
 
 def _guarded_files_under(root: Path, folders: Sequence[str]) -> tuple[str, ...]:
@@ -875,6 +906,7 @@ def _filter_hits_protected(
         f"{base}/.claude/rules",
         f"{base}/.claude/rules/core",
         f"{base}/.claude/rules/packs",
+        f"{base}/.claude/rules/policies",
     )
     return target in claude_kit_roots and any(
         p.endswith(".md")

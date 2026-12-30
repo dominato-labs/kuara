@@ -111,7 +111,7 @@ CLAUDE_WRITE_OR_SHELL_TOOLS = frozenset(
 CLAUDE_READ_ONLY_AGENTS = frozenset({"researcher", "planner"})
 MCP_TOOL_PATTERN = re.compile(r"^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$")
 CLAUDE_PACK_HOOK_COMMAND_RE = re.compile(
-    r'python3? "\$\{CLAUDE_PROJECT_DIR\}/\.harness/packs/[a-z0-9-]+/scripts/'
+    r'python3? "\$\{CLAUDE_PROJECT_DIR\}/(?:\.harness/packs|\.harness/policies)/[a-z0-9-]+/scripts/'
     r'[A-Za-z0-9_.-]+\.py"(?: --agent claude)?',
     re.ASCII,
 )
@@ -757,7 +757,9 @@ def _is_standalone_kit_guidance(path: Path, root: Path) -> bool:
     rel_path = rel(path, root)
     if rel_path.startswith((".agents/skills/", ".claude/skills/")):
         return True
-    if rel_path.startswith((".claude/rules/core/", ".claude/rules/packs/")):
+    if rel_path.startswith(
+        (".claude/rules/core/", ".claude/rules/packs/", ".claude/rules/policies/")
+    ):
         return True
     if rel_path.startswith(".claude/rules/project/"):
         return False
@@ -1223,37 +1225,89 @@ def check_hooks(root: Path) -> list[str]:
     return errors
 
 
-def check_packs(root: Path, *, _packs_tree: _TreeSnapshot | None = None) -> list[str]:
-    """Each installed `<packs_rel>/<name>/pack.toml` loads with the config schema."""
-    layout = config.detect_layout(root)
-    packs_dir = root / layout.packs_rel
-    if not packs_dir.is_dir():
+def _check_manifest_group(
+    root: Path,
+    base_dir: Path,
+    manifest_name: str,
+    *,
+    layout: config.Layout,
+    is_policy: bool,
+    tree: _TreeSnapshot | None = None,
+) -> list[str]:
+    if not base_dir.is_dir():
         return []
     manifests = (
-        sorted(
-            p
-            for p in _packs_tree.files
-            if p.name == config.PACK_FILE and p.parent.parent == packs_dir
-        )
-        if _packs_tree is not None
-        else sorted(packs_dir.glob(f"*/{config.PACK_FILE}"))
+        sorted(p for p in tree.files if p.name == manifest_name and p.parent.parent == base_dir)
+        if tree is not None
+        else sorted(base_dir.glob(f"*/{manifest_name}"))
     )
     errors: list[str] = []
     for manifest in manifests:
+        where = rel(manifest, root)
         try:
-            config.load_pack(root, manifest.parent.name, layout=layout)
+            if is_policy:
+                config.load_policy(root, manifest.parent.name, layout=layout)
+            else:
+                config.load_pack(root, manifest.parent.name, layout=layout)
         except config.ConfigError as exc:
-            errors.append(f"{rel(manifest, root)}: {exc}")
+            errors.append(f"{where}: {exc}")
+        try:
+            raw_table = cast(dict[str, object], tomllib.loads(read(manifest)))
+        except (OSError, tomllib.TOMLDecodeError):
+            raw_table = {}
+        section_key = "policy" if (is_policy and "policy" in raw_table) else "pack"
+        meta_obj = raw_table.get(section_key)
+        if isinstance(meta_obj, dict):
+            raw_skills = cast(dict[str, object], meta_obj).get("skills")
+            if isinstance(raw_skills, list):
+                skill_strs = [
+                    item for item in cast(list[object], raw_skills) if isinstance(item, str)
+                ]
+                if len(skill_strs) != len(set(skill_strs)):
+                    errors.append(f"{where}: duplicate skill(s) in `skills`")
         rules_dir = manifest.parent / "rules"
         rule_files = (
-            sorted(p for p in _packs_tree.files if p.parent == rules_dir and p.suffix == ".md")
-            if _packs_tree is not None
+            sorted(p for p in tree.files if p.parent == rules_dir and p.suffix == ".md")
+            if tree is not None
             else sorted(rules_dir.glob("*.md"))
             if rules_dir.is_dir()
             else []
         )
         for rule_path in rule_files:
             errors.extend(check_rule_file(rule_path, root))
+    return errors
+
+
+def check_packs(root: Path, *, _packs_tree: _TreeSnapshot | None = None) -> list[str]:
+    """Each installed pack/policy manifest loads with the config schema."""
+    layout = config.detect_layout(root)
+    errors = _check_manifest_group(
+        root,
+        root / layout.packs_rel,
+        config.PACK_FILE,
+        layout=layout,
+        is_policy=False,
+        tree=_packs_tree,
+    )
+    if layout.packs_contrib_rel != layout.packs_rel:
+        errors.extend(
+            _check_manifest_group(
+                root,
+                root / layout.packs_contrib_rel,
+                config.PACK_FILE,
+                layout=layout,
+                is_policy=False,
+            )
+        )
+    errors.extend(
+        _check_manifest_group(
+            root,
+            root / layout.policies_rel,
+            config.POLICY_FILE,
+            layout=layout,
+            is_policy=True,
+        )
+    )
     return errors
 
 
@@ -1361,23 +1415,31 @@ def check_catalog(
                     f"{catalog_rel}: skill `{slug}` has no {PLUGIN}/skills/{slug}/SKILL.md"
                 )
 
-    packs_dir = root / layout.packs_rel
-    if packs_dir.is_dir():
+    manifest_groups: list[tuple[Path, str, _TreeSnapshot | None]] = [
+        (root / layout.packs_rel, config.PACK_FILE, _packs_tree),
+        (root / layout.policies_rel, config.POLICY_FILE, None),
+    ]
+    if layout.packs_contrib_rel != layout.packs_rel:
+        manifest_groups.append((root / layout.packs_contrib_rel, config.PACK_FILE, None))
+    for base_dir, manifest_name, tree in manifest_groups:
+        if not base_dir.is_dir():
+            continue
         pack_manifests = (
-            sorted(
-                p
-                for p in _packs_tree.files
-                if p.name == config.PACK_FILE and p.parent.parent == packs_dir
-            )
-            if _packs_tree is not None
-            else sorted(packs_dir.glob(f"*/{config.PACK_FILE}"))
+            sorted(p for p in tree.files if p.name == manifest_name and p.parent.parent == base_dir)
+            if tree is not None
+            else sorted(base_dir.glob(f"*/{manifest_name}"))
         )
         for pack_manifest in pack_manifests:
             try:
                 raw_table = cast(dict[str, object], tomllib.loads(read(pack_manifest)))
             except (OSError, tomllib.TOMLDecodeError):
                 continue
-            pack_obj = raw_table.get("pack")
+            section_key = (
+                "policy"
+                if (manifest_name == config.POLICY_FILE and "policy" in raw_table)
+                else "pack"
+            )
+            pack_obj = raw_table.get(section_key)
             if not isinstance(pack_obj, dict):
                 continue
             pack_table = cast(dict[str, object], pack_obj)
@@ -1387,7 +1449,9 @@ def check_catalog(
             where = rel(pack_manifest, root)
             for item in cast(list[object], skills_obj):
                 if isinstance(item, str) and item not in catalog.skills:
-                    errors.append(f"{where}: pack.skills references unknown catalog skill `{item}`")
+                    errors.append(
+                        f"{where}: {section_key}.skills references unknown catalog skill `{item}`"
+                    )
 
     return errors
 
@@ -1890,6 +1954,11 @@ def leak_files(
         found += sorted(p for p in _packs_tree.files if p.suffix in (".md", ".toml"))
     elif packs.is_dir():
         found += sorted(p for p in packs.rglob("*") if p.suffix in (".md", ".toml") and p.is_file())
+    for extra_dir in (root / "harness" / "packs-contrib", root / "harness" / "policies"):
+        if extra_dir.is_dir():
+            found += sorted(
+                p for p in extra_dir.rglob("*") if p.suffix in (".md", ".toml") and p.is_file()
+            )
     return found
 
 
@@ -1948,6 +2017,8 @@ def _kit_agents(root: Path) -> frozenset[str]:
     allowed = set(config.CORE_AGENT_NAMES)
     for pack_name in _enabled_pack_names(root):
         manifest = root / layout.packs_rel / pack_name / config.PACK_FILE
+        if not manifest.is_file() and pack_name in config.CONTRIB_PACKS:
+            manifest = root / layout.packs_contrib_rel / pack_name / config.PACK_FILE
         try:
             data = tomllib.loads(manifest.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):

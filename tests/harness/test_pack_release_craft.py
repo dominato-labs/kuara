@@ -13,7 +13,7 @@ import config
 import pytest
 
 REPO_ROOT = config.REPO_ROOT
-SCRIPT_PATH = REPO_ROOT / "harness" / "packs" / "release-craft" / "scripts" / "check_changelog.py"
+SCRIPT_PATH = REPO_ROOT / "harness" / "policies" / "release" / "scripts" / "check_changelog.py"
 
 
 def _load_changelog_module() -> ModuleType:
@@ -27,8 +27,8 @@ def _load_changelog_module() -> ModuleType:
 
 
 def test_release_craft_pack_and_skills_load_cleanly() -> None:
-    pack = config.load_pack(REPO_ROOT, "release-craft")
-    assert pack.name == "release-craft"
+    pack = config.load_policy(REPO_ROOT, "release")
+    assert pack.name == "release"
     assert pack.rules == ("rules/release-craft.md",)
     assert pack.skills == ("conventional-commits-pr", "changelog-patch-notes")
     assert len(pack.gates) == 2
@@ -37,13 +37,47 @@ def test_release_craft_pack_and_skills_load_cleanly() -> None:
     assert sanity.group == "stack"
     assert sanity.fast is True
     assert sanity.requires_glob == "CHANGELOG.md"
-    assert "--check-version-sync" in sanity.command
+    assert sanity.command == (
+        "python",
+        "harness/policies/release/scripts/check_changelog.py",
+        "--check-version-sync",
+    )
     assert bump.name == "version-bump"
     assert bump.group == "stack"
     assert bump.fast is False
     assert bump.requires_glob == "CHANGELOG.md"
-    assert "--check-version-sync" in bump.command
-    assert "--require-bump" in bump.command
+    assert bump.command == (
+        "python",
+        "harness/policies/release/scripts/check_changelog.py",
+        "--check-version-sync",
+        "--require-bump",
+    )
+
+    alias_pack = config.load_pack(REPO_ROOT, "release-craft")
+    assert alias_pack == pack
+
+
+def test_check_changelog_covers_packs_contrib_and_policies_prefixes(tmp_path: Path) -> None:
+    mod = _load_changelog_module()
+    for prefix in ("harness/packs/", "harness/packs-contrib/", "harness/policies/"):
+        assert prefix in mod._MINOR_ADDED_PREFIXES
+        assert prefix in mod._PRODUCT_SURFACE_PREFIXES
+
+    _write_versioned_repo(tmp_path, "0.4.0")
+    for added in (
+        "harness/packs-contrib/databricks/pack.toml",
+        "harness/policies/release/policy.toml",
+    ):
+        runner = _fake_git(
+            diff_files=added,
+            added_files=added,
+            base_changelog="## [0.4.0] - 2026-12-15\n\n### Added\n\n- Init.\n",
+        )
+        code, msg = mod.check_repo(
+            tmp_path, check_version_sync=True, require_bump=True, git_runner=runner
+        )
+        assert code == 1
+        assert "MINOR" in msg
 
 
 def test_check_changelog_passes_when_changelog_is_missing(
