@@ -57,7 +57,7 @@ def files_under(root: Path) -> set[str]:
 def test_init_projects_the_complete_local_kit(tmp_path: Path) -> None:
     target = make_target(tmp_path)
 
-    assert run_init(target) == 0
+    assert run_init(target, "--vendored") == 0
 
     for name in KIT_SCRIPTS:
         copied = target / ".harness" / "runtime" / name
@@ -67,7 +67,9 @@ def test_init_projects_the_complete_local_kit(tmp_path: Path) -> None:
     core_text = (target / ".harness" / "core.toml").read_text(encoding="utf-8")
     assert ".harness/runtime/" in core_text
     assert "scripts/harness/" not in core_text
-    assert (target / ".agents" / "hooks.json").read_bytes() == init.render_hooks(SOURCE, ())
+    assert (target / ".agents" / "hooks.json").read_bytes() == init.render_hooks(
+        SOURCE, (), vendored=True
+    )
     for relative in PROJECT_OWNED:
         assert (target / relative).is_file(), relative
     assert not (target / ".harness" / "packs").exists()
@@ -80,7 +82,7 @@ def test_init_projects_exactly_the_kit_and_no_repository_history(tmp_path: Path)
     """Requisito 1.3: ADRs 0001+, research and local [untrusted] exemptions stay in ai-harness."""
     target = make_target(tmp_path)
 
-    assert run_init(target) == 0
+    assert run_init(target, "--vendored") == 0
 
     expected = {f".harness/runtime/{name}" for name in KIT_SCRIPTS}
     expected |= {
@@ -88,6 +90,7 @@ def test_init_projects_exactly_the_kit_and_no_repository_history(tmp_path: Path)
         ".harness/baseline.json",
         ".harness/catalog.toml",
         ".agents/hooks.json",
+        *(f".harness/project/{name}" for name in PROJECT_RULE_FILES),
         *PROJECT_OWNED,
     }
     if (SOURCE / "harness" / "mcp-catalog.toml").is_file():
@@ -132,7 +135,7 @@ def test_rendered_harness_toml_names_the_project_and_enables_the_packs(tmp_path:
 
     assert run_init(target, "--packs", "python,web-ui") == 0
 
-    cfg = config.load(target / ".harness" / "config.toml")
+    cfg = config.load(target / ".harness" / "config.toml", harness_root=SOURCE)
     assert cfg.project_name == "meu-servico"
     assert cfg.packs == ("python", "web-ui")
     assert any(gate.name == "py-lint" for gate in cfg.gates)
@@ -220,7 +223,7 @@ def test_projected_repository_passes_check_structure(tmp_path: Path, packs: tupl
 
 def test_projected_repository_passes_its_core_gates(tmp_path: Path) -> None:
     target = make_target(tmp_path)
-    assert run_init(target, "--packs", "python,research-guard") == 0
+    assert run_init(target, "--vendored", "--packs", "python,research-guard") == 0
 
     completed = subprocess.run(
         [sys.executable, str(target / ".harness" / "runtime" / "verify.py"), "--group", "core"],
@@ -242,7 +245,7 @@ def test_dry_run_reports_the_plan_and_writes_nothing(
 ) -> None:
     target = make_target(tmp_path)
 
-    assert run_init(target, "--packs", "node", "--dry-run") == 0
+    assert run_init(target, "--vendored", "--packs", "node", "--dry-run") == 0
 
     out = capsys.readouterr().out
     assert "dry-run" in out
@@ -268,13 +271,13 @@ def test_changed_kit_file_is_a_conflict_and_nothing_is_written(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     target = make_target(tmp_path)
-    assert run_init(target) == 0
+    assert run_init(target, "--vendored") == 0
     guards = target / ".harness" / "runtime" / "guards.py"
     guards.write_text("# local edit\n", encoding="utf-8")
     (target / ".harness" / "core.toml").unlink()
     capsys.readouterr()
 
-    assert run_init(target) == 1
+    assert run_init(target, "--vendored") == 1
 
     out = capsys.readouterr().out
     assert "conflict: .harness/runtime/guards.py" in out
@@ -285,13 +288,13 @@ def test_changed_kit_file_is_a_conflict_and_nothing_is_written(
 
 def test_force_overwrites_kit_files_but_keeps_project_files(tmp_path: Path) -> None:
     target = make_target(tmp_path)
-    assert run_init(target) == 0
+    assert run_init(target, "--vendored") == 0
     guards = target / ".harness" / "runtime" / "guards.py"
     guards.write_text("# local edit\n", encoding="utf-8")
     agents = target / "AGENTS.md"
     agents.write_text("# Contrato do projeto\n", encoding="utf-8")
 
-    assert run_init(target, "--force") == 0
+    assert run_init(target, "--vendored", "--force") == 0
 
     assert guards.read_bytes() == (SOURCE / "scripts" / "harness" / "guards.py").read_bytes()
     assert agents.read_text(encoding="utf-8") == "# Contrato do projeto\n"
@@ -540,7 +543,7 @@ def test_init_reports_conflict_when_kit_entry_differs(
     doc = with_third_party(template_hooks())
     change(doc)
     write_hooks(target, doc)
-    (target / ".harness" / "core.toml").unlink()
+    (target / ".harness" / "catalog.toml").unlink()
     before = snapshot(target)
     capsys.readouterr()
 
@@ -1139,17 +1142,17 @@ def test_init_profile_two_and_three_project_profile_skills_and_write_config(
     for skill in (*CORE_SKILL_DIRS, "repo-map", "pr-impact-analysis"):
         assert (target / ".agents" / "skills" / skill / "SKILL.md").is_file()
     assert not (target / ".agents" / "skills" / "create-specialist").exists()
-    assert config.load(target / ".harness" / "config.toml").profile == 2
+    assert config.load(target / ".harness" / "config.toml", harness_root=SOURCE).profile == 2
     assert "profile = 2" in (target / ".harness" / "config.toml").read_text(encoding="utf-8")
     assert check_tamper.verify(target) == []
-    assert doctor.main([], root=target) == 0
+    assert doctor.main([], root=target, harness_root=SOURCE) == 0
 
     target = make_target(tmp_path, "app-p3")
     assert run_init(target, "--profile", "3") == 0
 
     for skill in (*CORE_SKILL_DIRS, "repo-map", "pr-impact-analysis", "create-specialist"):
         assert (target / ".agents" / "skills" / skill / "SKILL.md").is_file()
-    assert config.load(target / ".harness" / "config.toml").profile == 3
+    assert config.load(target / ".harness" / "config.toml", harness_root=SOURCE).profile == 3
     assert "profile = 3" in (target / ".harness" / "config.toml").read_text(encoding="utf-8")
 
 
@@ -1161,7 +1164,9 @@ def test_init_skills_resolves_transitive_requires_skills_and_exclude_skills(
 
     assert (target / ".agents" / "skills" / "schema-drift-gatekeeper" / "SKILL.md").is_file()
     assert (target / ".agents" / "skills" / "data-contracts-odcs" / "SKILL.md").is_file()
-    assert config.load(target / ".harness" / "config.toml").skills == ("schema-drift-gatekeeper",)
+    assert config.load(target / ".harness" / "config.toml", harness_root=SOURCE).skills == (
+        "schema-drift-gatekeeper",
+    )
     assert check_tamper.verify(target) == []
 
     target = make_target(tmp_path, "app-exclude")
@@ -1229,7 +1234,7 @@ def test_init_upgrade_preserves_existing_harness_toml_selection_when_flags_omitt
         (SOURCE / "plugin" / "skills" / "verify-app" / "SKILL.md").read_bytes(),
         ".agents/skills/verify-app/SKILL.md",
     )
-    cfg = config.load(target / ".harness" / "config.toml")
+    cfg = config.load(target / ".harness" / "config.toml", harness_root=SOURCE)
     assert cfg.profile == 2
     assert cfg.packs == ("python",)
     assert cfg.skills == ("verify-app",)
@@ -1290,7 +1295,7 @@ def test_init_sync_config_patches_existing_harness_toml_preserving_comments(
     synced_text = harness_toml.read_text(encoding="utf-8")
     assert "# comentario-do-projeto" in synced_text
     assert 'name = "custom-check"' in synced_text
-    cfg = config.load(harness_toml)
+    cfg = config.load(harness_toml, harness_root=SOURCE)
     assert cfg.profile == 2
     assert cfg.packs == ("python", "node")
     assert cfg.skills == ("verify-app",)
@@ -1309,7 +1314,7 @@ def test_harness_toml_template_declares_determinism_section_with_lf() -> None:
 def test_init_dotdir_creates_harness_motor_artifacts(tmp_path: Path) -> None:
     target = make_target(tmp_path, "motor-dotdir")
 
-    assert run_init(target, "--packs", "python") == 0
+    assert run_init(target, "--vendored", "--packs", "python") == 0
 
     assert (target / ".harness" / "config.toml").is_file()
     assert (target / ".harness" / "core.toml").is_file()
@@ -1335,7 +1340,7 @@ def test_init_dotdir_projects_catalog_toml(tmp_path: Path) -> None:
 def test_init_dotdir_omits_init_and_catalog_from_runtime(tmp_path: Path) -> None:
     target = make_target(tmp_path)
 
-    assert run_init(target) == 0
+    assert run_init(target, "--vendored") == 0
 
     runtime_dir = target / ".harness" / "runtime"
     assert not (runtime_dir / "init.py").exists()
@@ -1538,7 +1543,7 @@ def test_init_migrates_harness_toml_byte_for_byte_with_comments(tmp_path: Path) 
 
     assert (target / ".harness" / "config.toml").read_bytes() == expected_bytes
     assert not (target / "harness.toml").exists()
-    assert config.load(target / ".harness" / "config.toml").profile == 2
+    assert config.load(target / ".harness" / "config.toml", harness_root=SOURCE).profile == 2
 
 
 def test_init_never_overwrites_existing_dotdir_config_even_with_force(
@@ -1569,7 +1574,7 @@ def test_init_migration_preserves_third_party_hooks_and_upgrades_kit_hooks(
     assert (target / "harness.toml").is_file()
 
     # With --force, kit/pack hooks upgrade to ../.harness/ and third-party hooks stay intact.
-    assert run_init(target, "--packs", "research-guard", "--force") == 0
+    assert run_init(target, "--vendored", "--packs", "research-guard", "--force") == 0
     doc = read_hooks(target)
     assert doc["meu-grupo"] == THIRD_PARTY_GROUP
     pre_cmd = doc["harness-guards"]["PreToolUse"][0]["hooks"][0]["command"]
@@ -1639,7 +1644,7 @@ def test_init_migration_with_sync_config_migrates_and_patches_dotdir_config(
     assert not (target / "harness.toml").exists()
     text = (target / ".harness" / "config.toml").read_text(encoding="utf-8")
     assert "# comentario preservado" in text
-    cfg = config.load(target / ".harness" / "config.toml")
+    cfg = config.load(target / ".harness" / "config.toml", harness_root=SOURCE)
     assert cfg.profile == 2
     assert cfg.packs == ("python",)
 
@@ -1647,7 +1652,7 @@ def test_init_migration_with_sync_config_migrates_and_patches_dotdir_config(
 def test_init_antigravity_dotdir_tree_structure(tmp_path: Path) -> None:
     target = make_target(tmp_path)
 
-    assert run_init(target, "--packs", "python") == 0
+    assert run_init(target, "--vendored", "--packs", "python") == 0
 
     assert (target / "AGENTS.md").is_file()
     assert (target / ".agents" / "hooks.json").is_file()
@@ -2048,7 +2053,9 @@ def test_template_includes_gardening_comment_block() -> None:
 def test_init_agent_claude_projects_single_dotdir_and_claude_layout(tmp_path: Path) -> None:
     target = make_target(tmp_path, "proj-claude")
 
-    assert run_init(target, "--agent", "claude", "--packs", "python,research-guard") == 0
+    assert (
+        run_init(target, "--vendored", "--agent", "claude", "--packs", "python,research-guard") == 0
+    )
 
     assert (target / ".harness" / "runtime" / "cli.py").is_file()
     assert (target / ".harness" / "core.toml").is_file()
@@ -2087,7 +2094,7 @@ def test_init_agent_claude_projects_single_dotdir_and_claude_layout(tmp_path: Pa
 def test_init_agent_all_shares_single_dotdir_and_projects_both_providers(tmp_path: Path) -> None:
     target = make_target(tmp_path, "proj-all")
 
-    assert run_init(target, "--agent=all", "--packs", "python,research-guard") == 0
+    assert run_init(target, "--vendored", "--agent=all", "--packs", "python,research-guard") == 0
 
     assert (target / ".harness" / "runtime" / "cli.py").is_file()
     assert (target / ".harness" / "packs" / "python" / "pack.toml").is_file()
@@ -2119,7 +2126,9 @@ def test_init_agent_all_shares_single_dotdir_and_projects_both_providers(tmp_pat
 def test_init_claude_transforms_rules_agents_and_pack_hooks(tmp_path: Path) -> None:
     target = make_target(tmp_path, "proj-claude-transform")
 
-    assert run_init(target, "--agent", "claude", "--packs", "python,research-guard") == 0
+    assert (
+        run_init(target, "--vendored", "--agent", "claude", "--packs", "python,research-guard") == 0
+    )
 
     sec = (target / ".claude" / "rules" / "core" / "security.md").read_text(encoding="utf-8")
     assert "trigger:" not in sec
@@ -2212,7 +2221,7 @@ def test_init_claude_settings_merge_and_conflict_without_force(
     }
     settings_path.write_text(json.dumps(initial_doc, indent=2) + "\n", encoding="utf-8")
 
-    assert run_init(target, "--agent", "claude") == 0
+    assert run_init(target, "--vendored", "--agent", "claude") == 0
     out = capsys.readouterr().out
     assert "merge: .claude/settings.json" in out
     merged = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -2233,14 +2242,14 @@ def test_init_claude_settings_merge_and_conflict_without_force(
     before = snapshot(target)
     capsys.readouterr()
 
-    assert run_init(target, "--agent", "claude") == 1
+    assert run_init(target, "--vendored", "--agent", "claude") == 1
     conflict_out = capsys.readouterr().out
     assert "conflict: .claude/settings.json" in conflict_out
     assert "nothing was written" in conflict_out
     assert snapshot(target) == before
 
     # With --force, only the kit handler is reset; third-party entries remain intact.
-    assert run_init(target, "--agent", "claude", "--force") == 0
+    assert run_init(target, "--vendored", "--agent", "claude", "--force") == 0
     fixed = json.loads(settings_path.read_text(encoding="utf-8"))
     assert fixed["permissions"] == {"allow": ["Read"]}
     all_cmds = [h["command"] for g in fixed["hooks"]["PreToolUse"] for h in g["hooks"]]
@@ -2271,12 +2280,12 @@ def test_init_omitted_agent_preserves_existing_claude_and_all_on_sync_config(
     assert (target_claude / ".claude" / "settings.json").is_file()
     text = cfg_path.read_text(encoding="utf-8")
     assert "# comentario-preservado" in text
-    assert config.load(cfg_path).providers == ("claude",)
+    assert config.load(cfg_path, harness_root=SOURCE).providers == ("claude",)
 
     target_all = make_target(tmp_path, "keep-all")
     assert run_init(target_all, "--agent", "all") == 0
     assert run_init(target_all, "--profile", "2", "--sync-config", "--force") == 0
-    cfg_all = config.load(target_all / ".harness" / "config.toml")
+    cfg_all = config.load(target_all / ".harness" / "config.toml", harness_root=SOURCE)
     assert cfg_all.providers == ("antigravity", "claude")
     assert cfg_all.profile == 2
 
@@ -2286,7 +2295,9 @@ def test_init_omitted_agent_preserves_existing_claude_and_all_on_sync_config(
     assert run_init(target_dir_only) == 0
     assert not (target_dir_only / ".agents").exists()
     assert (target_dir_only / ".claude" / "settings.json").is_file()
-    assert config.load(target_dir_only / ".harness" / "config.toml").providers == ("claude",)
+    assert config.load(
+        target_dir_only / ".harness" / "config.toml", harness_root=SOURCE
+    ).providers == ("claude",)
 
     target_auto_both = make_target(tmp_path, "detect-auto-both")
     (target_auto_both / ".agents").mkdir()
@@ -2294,7 +2305,9 @@ def test_init_omitted_agent_preserves_existing_claude_and_all_on_sync_config(
     assert run_init(target_auto_both, "--agent", "auto") == 0
     assert (target_auto_both / ".agents" / "hooks.json").is_file()
     assert (target_auto_both / ".claude" / "settings.json").is_file()
-    assert config.load(target_auto_both / ".harness" / "config.toml").providers == (
+    assert config.load(
+        target_auto_both / ".harness" / "config.toml", harness_root=SOURCE
+    ).providers == (
         "antigravity",
         "claude",
     )
@@ -2312,7 +2325,7 @@ def test_init_sync_config_updates_providers_preserving_comments(tmp_path: Path) 
     assert run_init(target, "--agent", "all", "--sync-config", "--force") == 0
     text = cfg_path.read_text(encoding="utf-8")
     assert "# header-comentario" in text
-    assert config.load(cfg_path).providers == ("antigravity", "claude")
+    assert config.load(cfg_path, harness_root=SOURCE).providers == ("antigravity", "claude")
     assert (target / ".claude" / "settings.json").is_file()
     assert (target / "CLAUDE.md").read_text(encoding="utf-8") == "@AGENTS.md\n"
 
@@ -2482,3 +2495,204 @@ def test_init_all_packs_and_skills_claude_and_all_no_legacy_refs_and_idempotent(
         "0 remove",
     ):
         assert zero_bucket in summary, second_out
+
+
+# --- Fatia 5: Thin-Repo padrão, --vendored e fonte canônica .harness/project/ (P1.2 + ARCH-01) ---
+
+
+def test_init_default_thin_repo_skips_runtime_and_writes_kuara_hooks(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "thin-ag")
+
+    assert run_init(target, "--packs", "research-guard") == 0
+
+    assert not (target / ".harness" / "runtime").exists()
+    assert not (target / ".harness" / "core.toml").exists()
+    assert (target / ".harness" / "config.toml").is_file()
+    assert (target / ".harness" / "baseline.json").is_file()
+    assert (target / ".harness" / "catalog.toml").is_file()
+    assert (
+        target / ".harness" / "packs" / "research-guard" / "scripts" / "research_guard.py"
+    ).is_file()
+    assert not (target / ".harness" / "packs" / "python").exists()
+    for stem in ("anti-patterns", "product", "structure", "tech"):
+        assert (target / ".harness" / "project" / f"{stem}.md").is_file()
+
+    hooks_raw = (target / ".agents" / "hooks.json").read_text(encoding="utf-8")
+    ag_hooks = json.loads(hooks_raw)
+    assert (
+        ag_hooks["harness-guards"]["PreToolUse"][0]["hooks"][0]["command"]
+        == "kuara hook pre --agent antigravity"
+    )
+    assert (
+        ag_hooks["harness-post"]["PostToolUse"][0]["hooks"][0]["command"]
+        == "kuara hook post --agent antigravity"
+    )
+    assert (
+        ag_hooks["harness-session-start"]["SessionStart"][0]["command"]
+        == "kuara hook session-start --agent antigravity"
+    )
+    assert ag_hooks["harness-stop"]["Stop"][0]["command"] == "kuara hook stop --agent antigravity"
+    assert (
+        ag_hooks["pack-research-guard"]["PreToolUse"][0]["hooks"][0]["command"]
+        == "python ../.harness/packs/research-guard/scripts/research_guard.py"
+    )
+    assert check_structure.check_all(target) == []
+    assert check_tamper.verify(target) == []
+
+    target_cl = make_target(tmp_path, "thin-cl")
+    assert run_init(target_cl, "--agent", "claude", "--packs", "research-guard") == 0
+    assert not (target_cl / ".harness" / "runtime").exists()
+    assert not (target_cl / ".harness" / "core.toml").exists()
+    settings = json.loads((target_cl / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    for event_name, cli_event in (
+        ("PreToolUse", "pre"),
+        ("PostToolUse", "post"),
+        ("SessionStart", "session-start"),
+        ("Stop", "stop"),
+    ):
+        cmds = [h["command"] for g in settings["hooks"][event_name] for h in g["hooks"]]
+        assert f"kuara hook {cli_event} --agent claude" in cmds
+    assert check_structure.check_all(target_cl) == []
+    assert check_tamper.verify(target_cl) == []
+
+
+def test_init_vendored_copies_runtime_and_wires_runtime_cli_hooks(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "vendored-all")
+
+    assert run_init(target, "--vendored", "--agent", "all", "--packs", "research-guard") == 0
+
+    for name in KIT_SCRIPTS:
+        assert (target / ".harness" / "runtime" / name).read_bytes() == (
+            SOURCE / "scripts" / "harness" / name
+        ).read_bytes()
+    assert (target / ".harness" / "core.toml").is_file()
+    assert (
+        target / ".harness" / "packs" / "research-guard" / "scripts" / "research_guard.py"
+    ).is_file()
+
+    ag_hooks = json.loads((target / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+    assert (
+        ag_hooks["harness-guards"]["PreToolUse"][0]["hooks"][0]["command"]
+        == "python ../.harness/runtime/cli.py hook pre --agent antigravity"
+    )
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    pre_cmds = [h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]]
+    assert (
+        'python "${CLAUDE_PROJECT_DIR}/.harness/runtime/cli.py" hook pre --agent claude' in pre_cmds
+    )
+    assert check_structure.check_all(target) == []
+    assert check_tamper.verify(target) == []
+
+
+def test_init_creates_canonical_project_rules_and_never_overwrites_on_force(
+    tmp_path: Path,
+) -> None:
+    target = make_target(tmp_path, "canonical-rules")
+
+    assert run_init(target) == 0
+
+    for stem in ("anti-patterns", "product", "structure", "tech"):
+        canon_path = target / ".harness" / "project" / f"{stem}.md"
+        mirror_path = target / ".agents" / "rules" / f"{stem}.md"
+        assert canon_path.is_file()
+        assert mirror_path.is_file()
+        canon_text = canon_path.read_text(encoding="utf-8")
+        assert not canon_text.lstrip().startswith("---")
+        assert check_structure.parse_front_matter(canon_text) is None
+        assert "scripts/harness/" not in canon_text
+        mirror_text = mirror_path.read_text(encoding="utf-8")
+        assert check_structure.parse_front_matter(mirror_text) is not None
+        assert check_structure.body_of(mirror_text).strip() == canon_text.strip()
+
+    custom_canon = "# Produto Customizado\n\nEscopo definido pelo time.\n"
+    custom_mirror = "---\ntrigger: always_on\ndescription: Custom\n---\n\n" + custom_canon
+    (target / ".harness" / "project" / "product.md").write_text(custom_canon, encoding="utf-8")
+    (target / ".agents" / "rules" / "product.md").write_text(custom_mirror, encoding="utf-8")
+
+    assert run_init(target, "--force") == 0
+    assert (target / ".harness" / "project" / "product.md").read_text(
+        encoding="utf-8"
+    ) == custom_canon
+    assert (target / ".agents" / "rules" / "product.md").read_text(
+        encoding="utf-8"
+    ) == custom_mirror
+
+    # If canonical exists first (e.g. Claude init + user edit) and Antigravity is added later,
+    # the new Antigravity mirror is initialized from canonical .harness/project/*.md.
+    target_late = make_target(tmp_path, "canonical-late-ag")
+    assert run_init(target_late, "--agent", "claude") == 0
+    edited = "# Produto Editado Antes do AG\n\nTexto canonico.\n"
+    (target_late / ".harness" / "project" / "product.md").write_text(edited, encoding="utf-8")
+
+    assert run_init(target_late, "--agent", "all", "--sync-config", "--force") == 0
+    late_mirror = (target_late / ".agents" / "rules" / "product.md").read_text(encoding="utf-8")
+    assert check_structure.body_of(late_mirror).strip() == edited.strip()
+    assert check_structure.check_project_rules_parity(target_late) == []
+    assert check_structure.check_all(target_late) == []
+
+
+def test_init_claude_project_rules_use_at_imports_and_pass_structure(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "claude-at-imports")
+
+    assert run_init(target, "--agent", "claude") == 0
+
+    for stem in ("product", "tech", "structure"):
+        ptr_path = target / ".claude" / "rules" / "project" / f"{stem}.md"
+        assert ptr_path.read_text(encoding="utf-8") == f"@../../../.harness/project/{stem}.md\n"
+    anti_path = target / ".claude" / "rules" / "project" / "anti-patterns.md"
+    assert anti_path.read_text(encoding="utf-8") == (
+        '---\npaths:\n  - ".claude/rules/project/anti-patterns.md"\n---\n\n'
+        "@../../../.harness/project/anti-patterns.md\n"
+    )
+    assert check_structure.check_claude_rules(target) == []
+    assert check_structure.check_references(target) == []
+    assert check_structure.check_all(target) == []
+
+    # Never overwritten on --force
+    custom_ptr = "@../../../.harness/project/product.md\n# Nota local\n"
+    (target / ".claude" / "rules" / "project" / "product.md").write_text(
+        custom_ptr, encoding="utf-8"
+    )
+    assert run_init(target, "--agent", "claude", "--force") == 0
+    assert (target / ".claude" / "rules" / "project" / "product.md").read_text(
+        encoding="utf-8"
+    ) == custom_ptr
+
+
+def test_init_skip_templates_and_legacy_layout_backward_compat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = make_target(tmp_path, "skip-all")
+    (target / ".harness").mkdir()
+    (target / ".harness" / "config.toml").write_text(
+        '[project]\nname = "skip-all"\nproviders = ["antigravity", "claude"]\n\n'
+        '[init]\nskip_templates = ["product", "tech"]\n',
+        encoding="utf-8",
+    )
+
+    assert run_init(target, "--agent", "all") == 0
+    out = capsys.readouterr().out
+    for skipped_stem in ("product", "tech"):
+        assert not (target / ".harness" / "project" / f"{skipped_stem}.md").exists()
+        assert not (target / ".agents" / "rules" / f"{skipped_stem}.md").exists()
+        assert not (target / ".claude" / "rules" / "project" / f"{skipped_stem}.md").exists()
+        assert f"skipped: .harness/project/{skipped_stem}.md" in out
+    assert (target / ".harness" / "project" / "structure.md").is_file()
+    assert (target / ".harness" / "project" / "anti-patterns.md").is_file()
+    assert check_structure.check_rules(target) == []
+    assert check_structure.check_claude_rules(target) == []
+    assert check_structure.check_project_rules_parity(target) == []
+    assert check_structure.check_hooks(target) == []
+
+    # Legacy isolated layout without .harness/project/ remains valid and preserves project rules.
+    legacy = make_target(tmp_path, "legacy-no-project-dir")
+    (legacy / ".agents" / "rules").mkdir(parents=True)
+    custom_legacy_product = "---\ntrigger: always_on\n---\n\n# Produto Legado\n"
+    (legacy / ".agents" / "rules" / "product.md").write_text(
+        custom_legacy_product, encoding="utf-8"
+    )
+    assert check_structure.check_project_rules_parity(legacy) == []
+    assert run_init(legacy) == 0
+    assert (legacy / ".agents" / "rules" / "product.md").read_text(
+        encoding="utf-8"
+    ) == custom_legacy_product

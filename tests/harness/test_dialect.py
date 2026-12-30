@@ -999,7 +999,10 @@ def test_claude_kit_commands_are_template_and_pack_commands() -> None:
     dotdir_rendered = cl.rewrite_doc_for_layout(
         copy.deepcopy(_claude_template_doc()), config.DOTDIR_LAYOUT
     )
-    template_commands = set(_claude_hook_commands(dotdir_rendered))
+    thin_rendered = cl.rewrite_doc_for_thin_repo(copy.deepcopy(_claude_template_doc()))
+    template_commands = set(_claude_hook_commands(dotdir_rendered)) | set(
+        _claude_hook_commands(thin_rendered)
+    )
 
     assert set(dialect.CLAUDE_KIT_COMMANDS) == template_commands | {
         CLAUDE_RESEARCH_GUARD,

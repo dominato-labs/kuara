@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sys
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -1296,11 +1297,16 @@ def test_risk_tier_hotl_preserves_security_and_review_gates(
     assert "Segurança" in capsys.readouterr().out
 
 
-def test_validate_spec_plugin_byte_identical_and_stdlib_only() -> None:
+def test_validate_spec_plugin_byte_identical_and_stdlib_only(tmp_path: Path) -> None:
+    from kuara import _build_backend
+
     harness_copy = REPO_ROOT / "scripts" / "harness" / "validate_spec.py"
     plugin_copy = REPO_ROOT / "plugin" / "scripts" / "validate_spec.py"
 
-    assert harness_copy.read_bytes() == plugin_copy.read_bytes()
+    assert not plugin_copy.exists()
+    wheel_path = tmp_path / _build_backend.build_wheel(str(tmp_path))
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        assert zf.read("kuara/_kit/plugin/scripts/validate_spec.py") == harness_copy.read_bytes()
 
     tree = ast.parse(harness_copy.read_text(encoding="utf-8"))
     imported = {

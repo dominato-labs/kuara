@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import time
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -847,11 +848,15 @@ def test_safe_value_patterns_release_the_unquoted_assignment_too() -> None:
     assert check_secrets.scan_text(line, "run.sh", safe_patterns=VAULT_PATTERNS) == []
 
 
-def test_plugin_copy_is_byte_identical() -> None:
-    source = (check_secrets.REPO_ROOT / "scripts" / "harness" / "check_secrets.py").read_bytes()
-    plugin = (check_secrets.REPO_ROOT / "plugin" / "scripts" / "check_secrets.py").read_bytes()
+def test_plugin_copy_is_byte_identical(tmp_path: Path) -> None:
+    from kuara import _build_backend
 
-    assert plugin == source
+    source = (check_secrets.REPO_ROOT / "scripts" / "harness" / "check_secrets.py").read_bytes()
+    assert not (check_secrets.REPO_ROOT / "plugin" / "scripts" / "check_secrets.py").exists()
+
+    wheel_path = tmp_path / _build_backend.build_wheel(str(tmp_path))
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        assert zf.read("kuara/_kit/plugin/scripts/check_secrets.py") == source
 
 
 def test_collect_git_inventory_runs_single_git_ls_files(

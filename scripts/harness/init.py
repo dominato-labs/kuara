@@ -85,6 +85,13 @@ HOOKS_TEMPLATE = "hooks.antigravity.json"
 HARNESS_TEMPLATE = "harness.toml"
 ADR_TEMPLATE = "docs/adr/0000-template.md"
 CLAUDE_MD_CONTENT = b"@AGENTS.md\n"
+CANONICAL_PROJECT_DIR = ".harness/project"
+CANONICAL_PROJECT_TEMPLATES = (
+    (".harness/project/anti-patterns.md", "anti-patterns.md"),
+    (".harness/project/product.md", "product.md"),
+    (".harness/project/structure.md", "structure.md"),
+    (".harness/project/tech.md", "tech.md"),
+)
 PROJECT_TEMPLATES = (
     ("AGENTS.md", "AGENTS.md"),
     (".agents/rules/anti-patterns.md", "anti-patterns.md"),
@@ -112,7 +119,7 @@ USAGE = (
     "data-contracts,api-contracts,bi-pbip,terraform,azure-cloud,ai-engineering,github,"
     "chatbot-agents,release-craft] "
     "[--skills CSV] [--exclude-skills CSV] [--sync-config] "
-    "[--catalog | --recommend] [--json] [--dry-run] [--force]"
+    "[--catalog | --recommend] [--json] [--vendored] [--dry-run] [--force]"
 )
 WRITE_STATUSES = frozenset({"create", "overwrite", "merge", "migrate"})
 MUTATION_STATUSES = WRITE_STATUSES | frozenset({"remove"})
@@ -151,6 +158,7 @@ class Options:
     skills_explicit: bool = False
     agent: str = "antigravity"
     agent_explicit: bool = False
+    vendored: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +192,7 @@ def parse_args(argv: Sequence[str], cwd: Path) -> Options:
     """Manual parsing on purpose: usage errors must exit 1, not argparse's 2."""
     target = cwd
     packs: tuple[str, ...] = ()
-    dry_run = force = sync_config = show_catalog = recommend = as_json = False
+    dry_run = force = sync_config = show_catalog = recommend = as_json = vendored = False
     packs_explicit = profile_explicit = skills_explicit = agent_explicit = False
     profile: int | None = None
     agent = "antigravity"
@@ -244,6 +252,8 @@ def parse_args(argv: Sequence[str], cwd: Path) -> Options:
             recommend = True
         elif arg == "--json":
             as_json = True
+        elif arg == "--vendored":
+            vendored = True
         else:
             raise InitError(f"unknown argument `{arg}`")
         index += 1
@@ -251,6 +261,7 @@ def parse_args(argv: Sequence[str], cwd: Path) -> Options:
         raise InitError("--catalog and --recommend are mutually exclusive")
     if (show_catalog or recommend) and (
         force
+        or vendored
         or sync_config
         or dry_run
         or agent_explicit
@@ -285,6 +296,7 @@ def parse_args(argv: Sequence[str], cwd: Path) -> Options:
         skills_explicit=skills_explicit,
         agent=agent,
         agent_explicit=agent_explicit,
+        vendored=vendored,
     )
 
 
@@ -504,20 +516,21 @@ def _rewrite_pack_toml(data: bytes, pack_name: str) -> bytes:
 
 
 def kit_files(
-    source: Path, *, providers: Sequence[str] = ("antigravity",)
+    source: Path, *, providers: Sequence[str] = ("antigravity",), vendored: bool = False
 ) -> Iterator[tuple[str, bytes]]:
-    """Kit-owned runtime: .harness/runtime/*.py, .harness/core.toml, catalog, Core Bundle."""
-    scripts = sorted((source / KIT_SCRIPTS).glob("*.py"))
-    if not scripts:
-        raise InitError(f"kit source `{source.as_posix()}` has no {KIT_SCRIPTS.as_posix()}/")
-    for path in scripts:
-        if path.name in OMITTED_CONSUMER_SCRIPTS:
-            continue
-        yield f"{TARGET_RUNTIME}/{path.name}", _read_bytes(path, source)
-    yield (
-        TARGET_CORE,
-        _rewrite_core_toml(_read_bytes(source / config.CORE_RELATIVE, source)),
-    )
+    """Kit-owned assets: optional vendored runtime/core.toml, catalogs, Core Bundle."""
+    if vendored:
+        scripts = sorted((source / KIT_SCRIPTS).glob("*.py"))
+        if not scripts:
+            raise InitError(f"kit source `{source.as_posix()}` has no {KIT_SCRIPTS.as_posix()}/")
+        for path in scripts:
+            if path.name in OMITTED_CONSUMER_SCRIPTS:
+                continue
+            yield f"{TARGET_RUNTIME}/{path.name}", _read_bytes(path, source)
+        yield (
+            TARGET_CORE,
+            _rewrite_core_toml(_read_bytes(source / config.CORE_RELATIVE, source)),
+        )
     catalog_path = source / config.CATALOG_RELATIVE
     if catalog_path.is_file() or catalog_path.is_symlink():
         yield TARGET_CATALOG, _read_bytes(catalog_path, source)
@@ -644,8 +657,14 @@ def extra_skill_files(
                 yield dest, _transform_claude_skill_asset(path, plugin_root, dest)
 
 
-def render_hooks(source: Path, packs: Sequence[Pack], *, provider: str = "antigravity") -> bytes:
-    """The hooks template rewritten for `.harness/`, plus the hooks of every pack declaring them."""
+def render_hooks(
+    source: Path,
+    packs: Sequence[Pack],
+    *,
+    provider: str = "antigravity",
+    vendored: bool = False,
+) -> bytes:
+    """Render hooks for Thin-Repo (`kuara hook`) or `--vendored` (`.harness/runtime/cli.py`)."""
     adapter = dialect.get_dialect(provider)
     template_name = adapter.hooks_template
     template = _read_bytes(source / TEMPLATES / template_name)
@@ -655,7 +674,12 @@ def render_hooks(source: Path, packs: Sequence[Pack], *, provider: str = "antigr
         raise InitError(f"{template_name} template is not valid JSON ({exc})") from exc
     if not isinstance(loaded, dict):
         raise InitError(f"{template_name} template must be a JSON object")
-    data = adapter.rewrite_doc_for_layout(cast(dict[str, object], loaded), TARGET_LAYOUT)
+    raw_doc = cast(dict[str, object], loaded)
+    data = (
+        adapter.rewrite_doc_for_layout(raw_doc, TARGET_LAYOUT)
+        if vendored
+        else adapter.rewrite_doc_for_thin_repo(raw_doc)
+    )
     with_hooks = [pack for pack in packs if pack.hooks]
     if with_hooks:
         try:
@@ -867,6 +891,47 @@ def _render_project_template(data: bytes) -> bytes:
     return text.encode("utf-8")
 
 
+def _split_frontmatter_and_body(text: str) -> tuple[str | None, str]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None, text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return "\n".join(lines[: idx + 1]), "\n".join(lines[idx + 1 :])
+    return None, text
+
+
+def _render_canonical_project_rule(raw: bytes) -> bytes:
+    rendered = _render_project_template(raw).decode("utf-8-sig")
+    _, body = _split_frontmatter_and_body(rendered)
+    return (body.strip() + "\n").encode("utf-8")
+
+
+def _render_claude_project_pointer(stem: str) -> bytes:
+    import_line = f"@../../../{CANONICAL_PROJECT_DIR}/{stem}.md\n"
+    if stem == "anti-patterns":
+        return (
+            '---\npaths:\n  - ".claude/rules/project/anti-patterns.md"\n---\n\n' + import_line
+        ).encode("utf-8")
+    return import_line.encode("utf-8")
+
+
+def _render_antigravity_project_mirror(raw: bytes, target: Path, canonical_rel: str) -> bytes:
+    canonical_path = target / canonical_rel
+    if (
+        not _has_symlink_component(target, canonical_rel)
+        and _is_within(canonical_path.resolve(), target.resolve())
+        and canonical_path.is_file()
+    ):
+        canonical_body = canonical_path.read_text(encoding="utf-8-sig").strip()
+        rendered_tpl = _render_project_template(raw).decode("utf-8-sig")
+        frontmatter, _ = _split_frontmatter_and_body(rendered_tpl)
+        if frontmatter is not None:
+            return f"{frontmatter}\n\n{canonical_body}\n".encode()
+        return f"{canonical_body}\n".encode()
+    return _render_project_template(raw)
+
+
 def project_files(
     source: Path,
     target: Path,
@@ -883,15 +948,23 @@ def project_files(
             agents_md_bytes.decode("utf-8"), "AGENTS.md"
         ).encode("utf-8")
     yield "AGENTS.md", agents_md_bytes
+    for destination, template in CANONICAL_PROJECT_TEMPLATES:
+        canonical_bytes = _render_canonical_project_rule(_read_bytes(source / TEMPLATES / template))
+        yield destination, canonical_bytes
     if "antigravity" in providers:
         for destination, template in PROJECT_TEMPLATES:
             if destination == "AGENTS.md":
                 continue
-            yield destination, _render_project_template(_read_bytes(source / TEMPLATES / template))
+            canonical_rel = f"{CANONICAL_PROJECT_DIR}/{template}"
+            yield (
+                destination,
+                _render_antigravity_project_mirror(
+                    _read_bytes(source / TEMPLATES / template), target, canonical_rel
+                ),
+            )
     if "claude" in providers:
         for destination, template in CLAUDE_PROJECT_TEMPLATES:
-            raw = _read_bytes(source / TEMPLATES / template)
-            yield destination, _transform_claude_rule(raw, destination, is_project=True)
+            yield destination, _render_claude_project_pointer(Path(template).stem)
         yield "CLAUDE.md", CLAUDE_MD_CONTENT
     for pack in packs:
         for destination, template in PACK_PROJECT_TEMPLATES.get(pack, ()):
@@ -1334,7 +1407,9 @@ def plan(source: Path, options: Options) -> list[Action]:
     target = check_target(source, options.target)
     providers = _resolve_providers(target, options)
     names = skip_names(target)
-    skipped: set[str] = set()
+    skipped: set[str] = {
+        path for path, _ in CANONICAL_PROJECT_TEMPLATES if Path(path).stem in names
+    }
     if "antigravity" in providers:
         skipped |= {path for path, _ in PROJECT_TEMPLATES if Path(path).stem in names}
     if "claude" in providers:
@@ -1343,7 +1418,9 @@ def plan(source: Path, options: Options) -> list[Action]:
     packs = selection.loaded_packs
     entries: dict[str, tuple[bytes, bool]] = {}
     kit_map: dict[str, bytes] = {}
-    raw_kit: list[tuple[str, bytes]] = [*kit_files(source, providers=providers)]
+    raw_kit: list[tuple[str, bytes]] = [
+        *kit_files(source, providers=providers, vendored=options.vendored)
+    ]
     skill_prefixes = tuple(f"{dialect.get_dialect(p).agent_dir}/skills/" for p in providers)
     for pack in packs:
         for relative, data in pack_files(source, pack, providers=providers):
@@ -1357,7 +1434,12 @@ def plan(source: Path, options: Options) -> list[Action]:
     for provider in providers:
         adapter = dialect.get_dialect(provider)
         hooks_providers[adapter.hooks_rel] = provider
-        raw_kit.append((adapter.hooks_rel, render_hooks(source, packs, provider=provider)))
+        raw_kit.append(
+            (
+                adapter.hooks_rel,
+                render_hooks(source, packs, provider=provider, vendored=options.vendored),
+            )
+        )
     for relative, data in raw_kit:
         if relative in kit_map and kit_map[relative] != data:
             raise InitError(f"two kit sources want to write `{relative}` with different content")
@@ -1622,10 +1704,11 @@ NEXT_STEPS = (
 )
 
 
-def _next_steps_for_actions(actions: Sequence[Action]) -> str:
+def _next_steps_for_actions(actions: Sequence[Action], *, vendored: bool = False) -> str:
     paths = {action.path for action in actions}
     has_ag = ".agents/hooks.json" in paths
     has_cl = ".claude/settings.json" in paths
+    verify_cmd = "python .harness/runtime/verify.py" if vendored else "kuara verify"
     if has_ag and has_cl:
         rules_hint = (
             "`.agents/rules/{product,tech,structure}.md` and "
@@ -1634,9 +1717,9 @@ def _next_steps_for_actions(actions: Sequence[Action]) -> str:
     elif has_cl:
         rules_hint = "`.claude/rules/project/{product,tech,structure}.md`"
     else:
-        return NEXT_STEPS
+        rules_hint = "`.agents/rules/{product,tech,structure}.md`"
     return (
-        f"Next steps: run `python .harness/runtime/verify.py` in the target, fill "
+        f"Next steps: run `{verify_cmd}` in the target, fill "
         f"{rules_hint} with the `harness-setup` skill and review `git diff --stat` "
         "before committing."
     )
@@ -1689,7 +1772,7 @@ def main(
         return 1
     written = sum(1 for action in actions if action.status in WRITE_STATUSES)
     print(f"HARNESS INIT DONE: {written} file(s) written")
-    print(_next_steps_for_actions(actions))
+    print(_next_steps_for_actions(actions, vendored=options.vendored))
     return 0
 
 

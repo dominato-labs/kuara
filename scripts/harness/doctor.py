@@ -39,7 +39,7 @@ from config import ConfigError, HarnessConfig
 from verify import RunResult
 
 REPO_ROOT = config.REPO_ROOT
-KIT_VERSION = "0.2.0"
+KIT_VERSION = "0.3.0"
 MIN_PYTHON = (3, 11)
 PROBE_TIMEOUT = 10
 HARNESS_TOOLS = frozenset({"ruff", "pyright", "pytest"})
@@ -634,6 +634,7 @@ def check_selected_skills(
     external: bool = False,
     provider: str | None = None,
     name: str = "selected-skills",
+    harness_root: Path | None = None,
 ) -> Check:
     """Verify skills declared by [project].profile and [skills].enabled (with requires_skills)."""
     if external:
@@ -650,9 +651,19 @@ def check_selected_skills(
     cli_rel = (layout.runtime_rel / "cli.py").as_posix()
     catalog_rel = layout.catalog_rel.as_posix()
     catalog_path = root / layout.catalog_rel
-    if catalog_path.is_file():
+    harness_layout = config.detect_layout(harness_root) if harness_root is not None else None
+    harness_catalog_path = (
+        (harness_root / harness_layout.catalog_rel)
+        if (harness_root is not None and harness_layout is not None)
+        else None
+    )
+    if catalog_path.is_file() or (
+        harness_catalog_path is not None and harness_catalog_path.is_file()
+    ):
+        cat_root = root if catalog_path.is_file() else cast(Path, harness_root)
+        cat_layout = layout if catalog_path.is_file() else cast(config.Layout, harness_layout)
         try:
-            cat = config.load_catalog(root, layout=layout)
+            cat = config.load_catalog(cat_root, layout=cat_layout)
         except ConfigError as exc:
             return Check(
                 name,
@@ -777,17 +788,19 @@ def check_mcp_configs(
     *,
     include_user: bool = False,
     home_dir: Path | None = None,
+    harness_root: Path | None = None,
 ) -> tuple[Check, ...]:
     """Passive, offline, read-only audit of existing MCP configs (never writes disk)."""
     if not mcp_catalog.has_mcp_configs(root, include_user=include_user, home_dir=home_dir):
         return ()
 
     layout = config.detect_layout(root)
-    repo_layout = config.detect_layout(REPO_ROOT)
+    fallback_root = REPO_ROOT if harness_root is None else harness_root
+    repo_layout = config.detect_layout(fallback_root)
     if (root / layout.mcp_catalog_rel).is_file():
         catalog_root, catalog_layout = root, layout
-    elif (REPO_ROOT / repo_layout.mcp_catalog_rel).is_file():
-        catalog_root, catalog_layout = REPO_ROOT, repo_layout
+    elif (fallback_root / repo_layout.mcp_catalog_rel).is_file():
+        catalog_root, catalog_layout = fallback_root, repo_layout
     else:
         catalog_root, catalog_layout = root, layout
     try:
@@ -839,9 +852,11 @@ def run_checks(
     external: bool = False,
     include_user_mcp: bool = False,
     home_dir: Path | None = None,
+    harness_root: Path | None = None,
 ) -> tuple[Check, ...]:
     target = config.resolve_config_path(root) if config_path is None else config_path
-    harness_fallback = REPO_ROOT if external else None
+    effective_harness = REPO_ROOT if harness_root is None else harness_root
+    harness_fallback = effective_harness if (external or harness_root is not None) else None
     cfg, config_check = load_config(target, harness_root=harness_fallback)
     providers = _active_providers(root, cfg=cfg, target=target)
     checks: list[Check] = [
@@ -898,13 +913,21 @@ def run_checks(
                     external=external,
                     provider=prov,
                     name=_check_name("selected-skills", prov, providers),
+                    harness_root=harness_fallback,
                 )
             )
     if cfg is not None:
         if cfg.ecosystem.role:
             checks.append(check_ecosystem(root, cfg))
         checks += diagnose(cfg, runner=runner, which=which, root=root)
-    checks.extend(check_mcp_configs(root, include_user=include_user_mcp, home_dir=home_dir))
+    checks.extend(
+        check_mcp_configs(
+            root,
+            include_user=include_user_mcp,
+            home_dir=home_dir,
+            harness_root=harness_fallback,
+        )
+    )
     return tuple(checks)
 
 
@@ -926,6 +949,7 @@ def main(
     config_path: Path | None = None,
     *,
     home_dir: Path | None = None,
+    harness_root: Path | None = None,
 ) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(prog="doctor.py", add_help=False)
@@ -941,12 +965,13 @@ def main(
         print("usage: doctor.py [--repo-root DIR] [--config PATH] [--include-user-mcp]")
         return 1
     effective_root = root if parsed.repo_root is None else parsed.repo_root
+    effective_harness = REPO_ROOT if harness_root is None else harness_root
     effective_config = config_path if parsed.config is None else parsed.config
     if effective_config is None and parsed.repo_root is not None:
         effective_config = config.resolve_config_path(effective_root)
     effective_layout = _layout_for_config(effective_root, effective_config)
     external = (parsed.repo_root is not None or parsed.config is not None) and (
-        effective_root.resolve() != REPO_ROOT.resolve()
+        effective_root.resolve() != effective_harness.resolve()
         or not (effective_root / effective_layout.core_rel).is_file()
     )
     checks = run_checks(
@@ -957,6 +982,7 @@ def main(
         external=external,
         include_user_mcp=bool(parsed.include_user_mcp),
         home_dir=home_dir,
+        harness_root=harness_root,
     )
     print(render(checks))
     return 0 if all(check.ok for check in checks) else 1

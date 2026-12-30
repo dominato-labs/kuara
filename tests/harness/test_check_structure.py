@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from typing import cast
 
 import check_structure as cs
 import config
@@ -77,7 +78,6 @@ def make_plugin(root: Path) -> Path:
     write(root, "plugin/skills/spec-driven/resources/tasks.md", "# Tarefas\n")
     for name in cs.SHARED_SCRIPTS:
         write(root, f"scripts/harness/{name}", f"# canonical {name}\n")
-        write(root, f"plugin/scripts/{name}", f"# canonical {name}\n")
     for name in AGENT_TOOLS:
         write(root, f"plugin/agents/{name}.md", agent(name))
     return root
@@ -96,6 +96,7 @@ def make_repo(root: Path) -> Path:
     write_pack(root, "python")
     write_hook_configs(root)
     make_plugin(root)
+    _write_native_manifests(root, version="0.1.0")
     for slug in sorted(cs.CORE_SKILL_NAMES - {"spec-driven"}):
         write(
             root,
@@ -674,26 +675,46 @@ def test_auditor_without_verdict_vocabulary_is_reported(tmp_path: Path) -> None:
     ]
 
 
-def test_plugin_scripts_must_match_the_canonical_copies(tmp_path: Path) -> None:
-    root = make_plugin(tmp_path)
-    write(root, "plugin/scripts/check_secrets.py", "# drifted\n")
-    (root / "scripts/harness/validate_spec.py").unlink()
+def test_check_plugin_scripts_forbids_duplicates_and_resolves_skill_refs(
+    tmp_path: Path,
+) -> None:
+    root = make_plugin(tmp_path / "valid")
+    assert cs.check_plugin(root) == []
 
-    assert cs.check_plugin(root) == [
-        "plugin/scripts/check_secrets.py: differs from scripts/harness/check_secrets.py; copy the "
-        "canonical file byte for byte",
-        "scripts/harness/validate_spec.py: canonical copy is missing",
+    # Duplicated shared scripts in plugin/scripts/ must fail in source checkout
+    dup_root = make_plugin(tmp_path / "duplicate")
+    write(dup_root, "plugin/scripts/check_secrets.py", "# duplicate\n")
+    write(dup_root, "plugin/scripts/validate_spec.py", "# duplicate\n")
+    dup_errors = cs._check_plugin_scripts(dup_root / "plugin", dup_root)  # pyright: ignore[reportPrivateUsage]
+    assert len(dup_errors) == 2
+    assert any("plugin/scripts/check_secrets.py" in e for e in dup_errors)
+    assert any("plugin/scripts/validate_spec.py" in e for e in dup_errors)
+
+    # Missing canonical script in scripts/harness/ fails both _check_plugin_scripts and skill refs
+    missing_root = make_plugin(tmp_path / "missing_canonical")
+    (missing_root / "scripts/harness/validate_spec.py").unlink()
+    missing_script_errors = cs._check_plugin_scripts(  # pyright: ignore[reportPrivateUsage]
+        missing_root / "plugin", missing_root
+    )
+    assert missing_script_errors == ["scripts/harness/validate_spec.py: canonical copy is missing"]
+    missing_skill_errors = cs._check_plugin_skills(  # pyright: ignore[reportPrivateUsage]
+        missing_root / "plugin", missing_root
+    )
+    assert missing_skill_errors == [
+        "plugin/skills/spec-driven/SKILL.md: `../../scripts/validate_spec.py` does not exist"
     ]
 
-
-def test_missing_plugin_script_breaks_the_skill_reference_too(tmp_path: Path) -> None:
-    root = make_plugin(tmp_path)
-    (root / "plugin/scripts/validate_spec.py").unlink()
-
-    assert cs.check_plugin(root) == [
-        "plugin/skills/spec-driven/SKILL.md: `../../scripts/validate_spec.py` does not exist",
-        "plugin/scripts/validate_spec.py: file is missing",
-    ]
+    # Escapes outside plugin/ must stay blocked even when targeting scripts/harness/
+    escape_root = make_plugin(tmp_path / "escape")
+    skill = escape_root / "plugin/skills/spec-driven/SKILL.md"
+    skill.write_text(
+        skill.read_text(encoding="utf-8") + "\nVeja `../../../scripts/harness/validate_spec.py`.\n",
+        encoding="utf-8",
+    )
+    escape_errors = cs._check_plugin_skills(  # pyright: ignore[reportPrivateUsage]
+        escape_root / "plugin", escape_root
+    )
+    assert any("escapes plugin/" in e for e in escape_errors), escape_errors
 
 
 @pytest.mark.parametrize(
@@ -1861,3 +1882,444 @@ def test_claude_hooks_reject_legacy_scripts_harness_cli_in_dotdir_consumer(
         ".claude/settings.json" in err and "Stop" in err and ".harness/runtime/cli.py" in err
         for err in errors
     ), errors
+
+
+def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
+    write(
+        root,
+        ".claude-plugin/marketplace.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "owner": {
+                    "name": "Matheus Rodrigues",
+                    "url": "https://github.com/MatheusR0drigues",
+                },
+                "metadata": {
+                    "version": version,
+                    "description": "Harness multi-provedor Kûara.",
+                },
+                "plugins": [
+                    {
+                        "name": "kuara",
+                        "source": "./",
+                        "version": version,
+                        "description": "Plugin Kûara.",
+                        "license": "MIT",
+                        "repository": "https://github.com/MatheusR0drigues/kuara",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+    )
+    write(
+        root,
+        ".claude-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "version": version,
+                "description": "Plugin Kûara para Claude Code.",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "skills": "./plugin/skills",
+                "agents": "./plugin/agents",
+            },
+            indent=2,
+        ),
+    )
+    write(
+        root,
+        ".antigravity-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "displayName": "Kûara",
+                "version": version,
+                "description": "Plugin Kûara para Google Antigravity.",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "rules": "./plugin/rules",
+                "skills": "./plugin/skills",
+                "agents": "./plugin/agents",
+            },
+            indent=2,
+        ),
+    )
+    write(
+        root,
+        "gemini-extension.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "version": version,
+                "description": "Extensão Kûara para Gemini CLI.",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "contextFileName": "AGENTS.md",
+            },
+            indent=2,
+        ),
+    )
+
+
+def _has_mcp_servers_key(obj: object) -> bool:
+    if isinstance(obj, dict):
+        table = cast(dict[str, object], obj)
+        for key, value in table.items():
+            if key.lower() == "mcpservers" or _has_mcp_servers_key(value):
+                return True
+    elif isinstance(obj, list):
+        for item in cast(list[object], obj):
+            if _has_mcp_servers_key(item):
+                return True
+    return False
+
+
+def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
+    expected_url = "https://github.com/MatheusR0drigues/kuara"
+    expected_owner_url = "https://github.com/MatheusR0drigues"
+    expected_version = "0.3.0"
+    manifest_rels = (
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+    )
+
+    parsed: dict[str, dict[str, object]] = {}
+    for rel_path in manifest_rels:
+        path = cs.REPO_ROOT / rel_path
+        assert path.is_file(), f"missing native manifest: {rel_path}"
+        raw_text = path.read_text(encoding="utf-8")
+        assert "{{" not in raw_text and "}}" not in raw_text, f"placeholder in {rel_path}"
+        assert "mcp_config.json" not in raw_text.lower()
+        assert ".mcp.json" not in raw_text.lower()
+        data = json.loads(raw_text)
+        assert isinstance(data, dict), f"{rel_path} must be JSON object"
+        table = cast(dict[str, object], data)
+        assert not _has_mcp_servers_key(table), f"mcpServers forbidden in {rel_path}"
+        parsed[rel_path] = table
+
+    marketplace = parsed[".claude-plugin/marketplace.json"]
+    assert marketplace["name"] == "kuara"
+    owner = cast(dict[str, object], marketplace["owner"])
+    assert isinstance(owner["name"], str) and owner["name"].strip()
+    assert owner["url"] == expected_owner_url
+    metadata = cast(dict[str, object], marketplace["metadata"])
+    assert metadata["version"] == expected_version
+    assert isinstance(metadata["description"], str) and metadata["description"].strip()
+    plugins = cast(list[dict[str, object]], marketplace["plugins"])
+    assert len(plugins) >= 1
+    assert plugins[0]["name"] == "kuara"
+    assert plugins[0]["source"] == "./"
+    assert plugins[0]["version"] == expected_version
+    assert plugins[0]["license"] == "MIT"
+    assert plugins[0]["repository"] == expected_url
+
+    claude_manifest = parsed[".claude-plugin/plugin.json"]
+    assert claude_manifest["name"] == "kuara"
+    assert claude_manifest["version"] == expected_version
+    assert claude_manifest["license"] == "MIT"
+    assert claude_manifest["repository"] == expected_url
+    assert claude_manifest["homepage"] == expected_url
+    assert claude_manifest["skills"] == "./plugin/skills"
+    assert claude_manifest["agents"] == "./plugin/agents"
+
+    ag_manifest = parsed[".antigravity-plugin/plugin.json"]
+    assert ag_manifest["name"] == "kuara"
+    assert isinstance(ag_manifest["displayName"], str) and ag_manifest["displayName"].strip()
+    assert ag_manifest["version"] == expected_version
+    assert ag_manifest["license"] == "MIT"
+    assert ag_manifest["repository"] == expected_url
+    assert ag_manifest["homepage"] == expected_url
+    assert ag_manifest["rules"] == "./plugin/rules"
+    assert ag_manifest["skills"] == "./plugin/skills"
+    assert ag_manifest["agents"] == "./plugin/agents"
+
+    gemini_manifest = parsed["gemini-extension.json"]
+    assert gemini_manifest["name"] == "kuara"
+    assert gemini_manifest["version"] == expected_version
+    assert gemini_manifest["license"] == "MIT"
+    assert gemini_manifest["repository"] == expected_url
+    assert gemini_manifest["homepage"] == expected_url
+    assert gemini_manifest["contextFileName"] == "AGENTS.md"
+
+    assert cs.check_native_manifests(cs.REPO_ROOT) == []
+
+
+def test_check_native_manifests_rejects_missing_fields_mcp_and_leaks(tmp_path: Path) -> None:
+    root = make_plugin(tmp_path / "valid")
+    write(
+        root,
+        "plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "displayName": "Kûara",
+                "version": "0.2.0",
+                "description": "d",
+            }
+        ),
+    )
+    _write_native_manifests(root, version="0.2.0")
+    assert cs.check_native_manifests(root) == []
+
+    leak_rel_paths = {p.relative_to(root).as_posix() for p in cs.leak_files(root)}
+    assert {
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        "gemini-extension.json",
+    } <= leak_rel_paths
+
+    # 1) Invalid JSON
+    bad_json = make_plugin(tmp_path / "bad_json")
+    _write_native_manifests(bad_json, version="0.1.0")
+    write(bad_json, "gemini-extension.json", "{")
+    json_errors = cs.check_native_manifests(bad_json)
+    assert any("gemini-extension.json" in e and "valid JSON" in e for e in json_errors), json_errors
+
+    # 2) Missing required fields
+    missing_field = make_plugin(tmp_path / "missing_field")
+    _write_native_manifests(missing_field, version="0.1.0")
+    write(
+        missing_field,
+        ".claude-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "version": "0.1.0",
+                "description": "Plugin",
+                "license": "MIT",
+                "repository": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+            }
+        ),
+    )
+    missing_errors = cs.check_native_manifests(missing_field)
+    assert any(".claude-plugin/plugin.json" in e and "skills" in e for e in missing_errors), (
+        missing_errors
+    )
+
+    # 3) Nested mcpServers at depth
+    nested_mcp = make_plugin(tmp_path / "nested_mcp")
+    _write_native_manifests(nested_mcp, version="0.1.0")
+    mp_doc = json.loads(
+        (nested_mcp / ".claude-plugin/marketplace.json").read_text(encoding="utf-8")
+    )
+    mp_doc["plugins"][0]["mcpServers"] = {"rogue": {"command": "npx"}}
+    write(nested_mcp, ".claude-plugin/marketplace.json", json.dumps(mp_doc))
+    mcp_errors = cs.check_native_manifests(nested_mcp)
+    assert any("mcpServers" in e for e in mcp_errors), mcp_errors
+
+    # 4) Invalid canonical URL + leak detection
+    bad_url = make_plugin(tmp_path / "bad_url")
+    _write_native_manifests(bad_url, version="0.1.0")
+    write(
+        bad_url,
+        ".antigravity-plugin/plugin.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "displayName": "Kûara",
+                "version": "0.1.0",
+                "description": "Desc com {{placeholder}}",
+                "license": "MIT",
+                "repository": "https://example.com/rogue",
+                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "rules": "./plugin/rules",
+                "skills": "./plugin/skills",
+                "agents": "./plugin/agents",
+            }
+        ),
+    )
+    url_errors = cs.check_native_manifests(bad_url)
+    assert any(".antigravity-plugin/plugin.json" in e and "repository" in e for e in url_errors), (
+        url_errors
+    )
+    leak_errors = cs.check_leaks(bad_url)
+    assert any(".antigravity-plugin/plugin.json" in e for e in leak_errors), leak_errors
+
+
+# --- Fatia 5: check_hooks dual-mode e paridade .harness/project/ (P1.2 + ARCH-01) ---
+
+
+def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) -> None:
+    def _write_ag_hooks(root: Path, cmd_tpl: str) -> None:
+        doc: dict[str, object] = {}
+        for group, event, cli_event in (
+            ("harness-guards", "PreToolUse", "pre"),
+            ("harness-post", "PostToolUse", "post"),
+            ("harness-session-start", "SessionStart", "session-start"),
+            ("harness-stop", "Stop", "stop"),
+        ):
+            handler: dict[str, object] = {
+                "type": "command",
+                "command": cmd_tpl.format(cli_event=cli_event),
+                "timeout": 30,
+            }
+            entry: object = (
+                {"matcher": "", "hooks": [handler]} if event in cs.TOOL_EVENTS else handler
+            )
+            doc[group] = {event: [entry]}
+        write(root, ".agents/hooks.json", json.dumps(doc, indent=2))
+
+    def _write_cl_hooks(
+        root: Path, cmd_tpl: str, *, extra_pre: dict[str, object] | None = None
+    ) -> None:
+        hooks: dict[str, object] = {
+            "PreToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "pre"),
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ],
+            "PostToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "post"),
+                            "timeout": 60,
+                        }
+                    ],
+                }
+            ],
+            "SessionStart": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "session-start"),
+                            "timeout": 30,
+                        }
+                    ]
+                }
+            ],
+            "Stop": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "stop"),
+                            "timeout": 300,
+                        }
+                    ]
+                }
+            ],
+        }
+        if extra_pre is not None:
+            cast(list[object], hooks["PreToolUse"]).append(extra_pre)
+        write(root, ".claude/settings.json", json.dumps({"hooks": hooks}, indent=2))
+
+    # 1) Antigravity Thin-Repo
+    ag_thin = tmp_path / "ag_thin"
+    write(ag_thin, ".harness/config.toml", '[project]\nname = "ag-thin"\n')
+    _write_ag_hooks(ag_thin, "kuara hook {cli_event} --agent antigravity")
+    assert cs.check_hooks(ag_thin) == []
+
+    # 2) Antigravity rejects double quotes even on kuara hook
+    ag_quoted = tmp_path / "ag_quoted"
+    write(ag_quoted, ".harness/config.toml", '[project]\nname = "ag-quoted"\n')
+    _write_ag_hooks(ag_quoted, 'kuara hook "{cli_event}" --agent antigravity')
+    quoted_errors = cs.check_hooks(ag_quoted)
+    assert any("double quotes" in e for e in quoted_errors), quoted_errors
+
+    # 3) Antigravity --vendored
+    ag_vendored = tmp_path / "ag_vendored"
+    _write_dotdir_hooks(ag_vendored)
+    assert cs.check_hooks(ag_vendored) == []
+
+    # 4) Claude Thin-Repo + pack hook (CLAUDE_PACK_HOOK_COMMAND_RE)
+    cl_thin = tmp_path / "cl_thin"
+    write(
+        cl_thin,
+        ".harness/config.toml",
+        '[project]\nname = "cl-thin"\nproviders = ["claude"]\n',
+    )
+    write(cl_thin, ".harness/packs/research-guard/scripts/research_guard.py", "# stub\n")
+    _write_cl_hooks(
+        cl_thin,
+        "kuara hook {cli_event} --agent claude",
+        extra_pre={
+            "matcher": "WebSearch|WebFetch",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": (
+                        'python "${CLAUDE_PROJECT_DIR}/'
+                        '.harness/packs/research-guard/scripts/research_guard.py" --agent claude'
+                    ),
+                    "timeout": 30,
+                }
+            ],
+        },
+    )
+    assert cs.check_hooks(cl_thin) == []
+
+    # 5) Claude Plugin Root (${CLAUDE_PLUGIN_ROOT})
+    cl_plugin = tmp_path / "cl_plugin"
+    write(
+        cl_plugin,
+        ".harness/config.toml",
+        '[project]\nname = "cl-plugin"\nproviders = ["claude"]\n',
+    )
+    _write_cl_hooks(
+        cl_plugin,
+        'python "${CLAUDE_PLUGIN_ROOT}/scripts/harness/cli.py" hook {cli_event} --agent claude',
+    )
+    assert cs.check_hooks(cl_plugin) == []
+
+    # 6) Claude --vendored
+    cl_vendored = tmp_path / "cl_vendored"
+    _write_claude_hooks_dotdir(cl_vendored)
+    assert cs.check_hooks(cl_vendored) == []
+
+
+def test_check_project_rules_parity_detects_mirror_drift(tmp_path: Path) -> None:
+    # Backward compat: without .harness/project/ returns []
+    legacy = tmp_path / "legacy"
+    write(legacy, ".agents/rules/product.md", "---\ntrigger: always_on\n---\n\n# Legado\n")
+    assert cs.check_project_rules_parity(legacy) == []
+
+    # Matching canonical and mirror (CRLF vs LF normalized)
+    synced = tmp_path / "synced"
+    write(synced, "AGENTS.md", f"# AGENTS.md\n\n{SECTIONS}\n")
+    write(synced, ".harness/config.toml", '[project]\nname = "synced"\n')
+    write(
+        synced,
+        ".harness/project/product.md",
+        "# Produto\n\nEscopo oficial.\n",
+    )
+    write(
+        synced,
+        ".agents/rules/product.md",
+        "---\ntrigger: always_on\ndescription: Produto\n---\r\n\r\n"
+        "# Produto\r\n\r\nEscopo oficial.\r\n",
+    )
+    assert cs.check_project_rules_parity(synced) == []
+
+    # Drift detected with diagnostic mentioning both files
+    write(
+        synced,
+        ".agents/rules/product.md",
+        "---\ntrigger: always_on\ndescription: Produto\n---\n\n# Produto\n\nDivergente.\n",
+    )
+    parity_errors = cs.check_project_rules_parity(synced)
+    assert parity_errors == [
+        ".agents/rules/product.md: body differs from canonical "
+        ".harness/project/product.md (sync both files)"
+    ]
+    assert any(".harness/project/product.md" in e for e in cs.check_all(synced))

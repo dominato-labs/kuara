@@ -23,7 +23,20 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Type, cast
+from typing import (
+    Callable,
+    Dict,
+    FrozenSet,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Type,
+    Union,
+    cast,
+)
 
 MIN_VERSION = (3, 11)
 USAGE = (
@@ -42,6 +55,41 @@ def _detect_runtime_rel(script_file: Path, root: Path) -> str:
 
 RUNTIME_REL = _detect_runtime_rel(Path(__file__), REPO_ROOT)
 _NATIVE_PATH: Type[Path] = type(Path())
+
+
+def _validate_explicit_repo_root(raw: Union[str, Path], *, source_label: str) -> Path:
+    if isinstance(raw, str) and not raw.strip():
+        raise ValueError("{} must not be empty".format(source_label))
+    candidate = Path(raw)
+    if candidate.is_symlink() or os.path.islink(str(candidate)):
+        raise ValueError("{} must not be a symlink: `{}`".format(source_label, raw))
+    if not candidate.exists():
+        raise ValueError("{} does not exist: `{}`".format(source_label, raw))
+    if not candidate.is_dir():
+        raise ValueError("{} is not a directory: `{}`".format(source_label, raw))
+    return candidate.resolve()
+
+
+def resolve_repo_root(
+    explicit: Optional[Union[str, Path]] = None,
+    *,
+    cwd: Optional[Path] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Path:
+    """Resolve target repository root (`--repo-root` > CLAUDE_PROJECT_DIR > .agents > cwd)."""
+    if explicit is not None:
+        return _validate_explicit_repo_root(explicit, source_label="--repo-root")
+    effective_env = os.environ if env is None else env
+    env_dir = effective_env.get("CLAUDE_PROJECT_DIR", "").strip()
+    if env_dir:
+        return _validate_explicit_repo_root(env_dir, source_label="CLAUDE_PROJECT_DIR")
+    effective_cwd = (Path.cwd() if cwd is None else cwd).resolve()
+    if (
+        effective_cwd.name == ".agents"
+        and (effective_cwd.parent / ".agents").resolve() == effective_cwd
+    ):
+        return effective_cwd.parent
+    return effective_cwd
 
 
 def _current_uid() -> int:
@@ -119,7 +167,9 @@ _PROTECTED_FILENAMES = (
     "verify.py",
     "check_tamper.py",
 )
-PROTECTED_MODULES = tuple("{}/{}".format(RUNTIME_REL, name) for name in _PROTECTED_FILENAMES)
+PROTECTED_MODULES = tuple("{}/{}".format(RUNTIME_REL, name) for name in _PROTECTED_FILENAMES) + (
+    ("src/kuara/cli.py",) if RUNTIME_REL == "scripts/harness" else ()
+)
 
 PROTECTED_SET = frozenset(PROTECTED_MODULES)
 SESSION_SAFE = re.compile(r"[^A-Za-z0-9_.-]")
@@ -139,10 +189,28 @@ def check_version(version: Sequence[int], argv: Sequence[str]) -> Optional[Tuple
 
 
 def _agent(args: Sequence[str]) -> str:
-    if "--agent" in args:
-        index = list(args).index("--agent")
-        return args[index + 1] if index + 1 < len(args) else ""
+    for index, tok in enumerate(args):
+        if tok == "--agent":
+            return args[index + 1] if index + 1 < len(args) else ""
+        if tok.startswith("--agent="):
+            return tok.split("=", 1)[1]
     return ""
+
+
+def _repo_root_arg(args: Sequence[str]) -> Optional[str]:
+    repo_root: Optional[str] = None
+    index = 0
+    items = list(args)
+    while index < len(items):
+        tok = items[index]
+        if tok == "--repo-root":
+            repo_root = items[index + 1] if index + 1 < len(items) else ""
+            index += 2
+            continue
+        if tok.startswith("--repo-root="):
+            repo_root = tok.split("=", 1)[1]
+        index += 1
+    return repo_root
 
 
 def block_pre(args: Sequence[str], message: str) -> int:
@@ -418,7 +486,13 @@ def run_hook(rest: List[str]) -> int:
         import hook
     except BaseException as exc:  # noqa: BLE001 - import failures are the recovery trigger
         try:
-            recovered, detail = recover_integrity_snapshot(exc)
+            explicit_arg = _repo_root_arg(rest)
+            recovery_root = (
+                resolve_repo_root(explicit_arg)
+                if (explicit_arg is not None or os.environ.get("CLAUDE_PROJECT_DIR", "").strip())
+                else REPO_ROOT
+            )
+            recovered, detail = recover_integrity_snapshot(exc, root=recovery_root)
         except BaseException as recover_exc:  # noqa: BLE001 - unsafe STATE_DIR stays fail-closed
             return _crash_response(rest, recover_exc)
         if recovered:

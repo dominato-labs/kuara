@@ -3518,3 +3518,145 @@ def test_sec01_sec02_pwsh_web_delete_method_symmetry() -> None:
     )
     for cmd in allowed:
         assert guards.data_egress(_sec_shell_event(cmd)) is None, f"unexpected block: {cmd}"
+
+
+def test_harness_integrity_protects_src_kuara_cli(tmp_path: Path) -> None:
+    source_root = tmp_path / "source_repo"
+    (source_root / "scripts" / "harness").mkdir(parents=True)
+    (source_root / "scripts" / "harness" / "cli.py").write_text("x = 1\n", encoding="utf-8")
+    (source_root / "src" / "kuara").mkdir(parents=True)
+    (source_root / "src" / "kuara" / "cli.py").write_text(
+        "def main() -> int:\n    return 0\n", encoding="utf-8"
+    )
+    write_core(source_root)
+    (source_root / "harness.toml").write_text('[project]\nname = "kuara"\n', encoding="utf-8")
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(mode=0o700)
+
+    # 1. Direct guard assertions on SOURCE_LAYOUT: write and shell mutations are blocked.
+    write_ev = Event(
+        agent="antigravity",
+        event="pre",
+        tool="write_to_file",
+        kind="write",
+        paths=("src/kuara/cli.py",),
+        content="x = 2\n",
+        cwd=str(source_root),
+    )
+    assert guards.harness_integrity(write_ev, root=source_root, state_dir=state_dir) is not None
+
+    for cmd in (
+        "echo x > src/kuara/cli.py",
+        "python -c \"open('src/kuara/cli.py','w').write('x')\"",
+        "Set-Content src/kuara/cli.py 'x'",
+        "rm -r src/kuara",
+    ):
+        shell_ev = Event(
+            agent="antigravity",
+            event="pre",
+            tool="run_command",
+            kind="shell",
+            command=cmd,
+            cwd=str(source_root),
+        )
+        assert guards.harness_integrity(shell_ev, root=source_root, state_dir=state_dir) is not None
+
+    # Read-only commands stay allowed.
+    for readonly_cmd in ("cat src/kuara/cli.py", "git diff -- src/kuara/cli.py"):
+        ro_ev = Event(
+            agent="antigravity",
+            event="pre",
+            tool="run_command",
+            kind="shell",
+            command=readonly_cmd,
+            cwd=str(source_root),
+        )
+        assert guards.harness_integrity(ro_ev, root=source_root, state_dir=state_dir) is None
+
+    # 2. Dual-dialect parity through hook.run with explicit repo_root.
+    ag_write = envelope(
+        "write_to_file",
+        {"TargetFile": "src/kuara/cli.py", "CodeContent": "x = 2\n", "Overwrite": True},
+        workspace=source_root,
+    )
+    ag_write_resp = hook.run(
+        "antigravity", "pre", ag_write, repo_root=source_root, state_dir=state_dir
+    )
+    assert "src/kuara/cli.py" in denied_reason(ag_write_resp)
+
+    cl_write = json.dumps(
+        {
+            "tool_name": "Write",
+            "tool_input": {"file_path": "src/kuara/cli.py", "content": "x = 2\n"},
+            "cwd": str(source_root),
+        }
+    )
+    cl_write_resp = hook.run("claude", "pre", cl_write, repo_root=source_root, state_dir=state_dir)
+    assert cl_write_resp.code == 2
+    assert cl_write_resp.stdout == ""
+    assert "src/kuara/cli.py" in cl_write_resp.stderr
+
+    for shell_cmd in (
+        "echo x > src/kuara/cli.py",
+        "python -c \"open('src/kuara/cli.py','w').write('x')\"",
+    ):
+        ag_shell = json.dumps(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": shell_cmd, "Cwd": str(source_root)},
+                },
+                "conversationId": "c",
+                "workspacePaths": [str(source_root)],
+            }
+        )
+        ag_shell_resp = hook.run(
+            "antigravity", "pre", ag_shell, repo_root=source_root, state_dir=state_dir
+        )
+        denied_reason(ag_shell_resp)
+
+        cl_shell = json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": shell_cmd},
+                "cwd": str(source_root),
+            }
+        )
+        cl_shell_resp = hook.run(
+            "claude", "pre", cl_shell, repo_root=source_root, state_dir=state_dir
+        )
+        assert cl_shell_resp.code == 2
+        assert cl_shell_resp.stdout == ""
+        assert cl_shell_resp.stderr.strip() != ""
+
+    # 3. DOTDIR_LAYOUT consumer repos are not blocked from having their own src/kuara/cli.py.
+    dotdir_root = tmp_path / "dotdir_repo"
+    (dotdir_root / ".harness").mkdir(parents=True)
+    (dotdir_root / ".harness" / "config.toml").write_text(
+        '[project]\nname = "consumer"\n', encoding="utf-8"
+    )
+    (dotdir_root / "src" / "kuara").mkdir(parents=True)
+    (dotdir_root / "src" / "kuara" / "cli.py").write_text("x = 1\n", encoding="utf-8")
+
+    ag_dotdir_write = envelope(
+        "write_to_file",
+        {"TargetFile": "src/kuara/cli.py", "CodeContent": "x = 2\n", "Overwrite": True},
+        workspace=dotdir_root,
+    )
+    assert hook.run(
+        "antigravity", "pre", ag_dotdir_write, repo_root=dotdir_root, state_dir=state_dir
+    ) == hook.Response(0)
+    ag_dotdir_shell = json.dumps(
+        {
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "echo x > src/kuara/cli.py", "Cwd": str(dotdir_root)},
+            },
+            "conversationId": "c",
+            "workspacePaths": [str(dotdir_root)],
+        }
+    )
+    assert hook.run(
+        "antigravity", "pre", ag_dotdir_shell, repo_root=dotdir_root, state_dir=state_dir
+    ) == hook.Response(0)
