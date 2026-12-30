@@ -1,16 +1,23 @@
-"""Static sanity gate for Terraform (.tf) files (stdlib-only)."""
+"""Static sanity gate for Terraform/OpenTofu (.tf/.tofu) files (stdlib-only)."""
 
 from __future__ import annotations
 
 import argparse
 import os
 import re
+import shutil
+
+# Bandit B404: executes optional PATH linters (tflint/trivy) with explicit argv and shell=False.
+import subprocess  # nosec B404
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 IGNORE_DIRS = frozenset({".git", ".terraform"})
+TERRAFORM_SUFFIXES = frozenset({".tf", ".tofu"})
+EXTERNAL_LINTER_TIMEOUT = 60
 
 _IGNORE_MARKER_RE = re.compile(r"#\s*tf-sanity:\s*ignore\s+(?=.*\w)\S")
 
@@ -266,7 +273,7 @@ def _iter_tf_files(root: Path, *, boundary: Path | None = None) -> list[Path]:
             if name not in IGNORE_DIRS and not (current_dir / name / ".git").exists()
         )
         for filename in sorted(filenames):
-            if not filename.endswith(".tf"):
+            if Path(filename).suffix not in TERRAFORM_SUFFIXES:
                 continue
             candidate = current_dir / filename
             if not candidate.resolve().is_relative_to(boundary_resolved):
@@ -283,7 +290,7 @@ def _relative_display(path: Path, root: Path) -> str:
 
 
 def scan_root(root: Path) -> list[Finding]:
-    """Recursively scan `.tf` files under `root`, ignoring `.terraform/` and `.git/`."""
+    """Recursively scan `.tf`/`.tofu` files under `root`, ignoring `.terraform/` and `.git/`."""
     findings: list[Finding] = []
     root_resolved = root.resolve()
     for tf_path in _iter_tf_files(root_resolved, boundary=root_resolved):
@@ -304,16 +311,147 @@ def _collect_targets(root: Path, paths: Sequence[Path]) -> list[Path]:
             continue
         if any(part in IGNORE_DIRS for part in target.relative_to(root_resolved).parts):
             continue
-        if target.is_file() and target.suffix == ".tf":
+        if target.is_file() and target.suffix in TERRAFORM_SUFFIXES:
             collected.append(target)
         elif target.is_dir():
             collected.extend(_iter_tf_files(target, boundary=root_resolved))
     return collected
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    """Result from running an optional native Terraform/OpenTofu binary."""
+
+    tool: str
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+    error: str | None = None
+
+
+class ToolRunner(Protocol):
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+
+def resolve_native_binary(
+    name: str,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """Resolve an external native binary strictly via `which` (never node_modules)."""
+    return which(name)
+
+
+def run_tool(
+    argv: Sequence[str],
+    *,
+    cwd: Path,
+    timeout: int,
+) -> subprocess.CompletedProcess[str]:
+    """Execute an external tool with an argv list, shell=False, and explicit timeout."""
+    # Bandit B603: argv is built from which-resolved binary and root path; shell=False.
+    return subprocess.run(  # nosec B603
+        list(argv),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def run_external_terraform_linters(
+    root: Path,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: ToolRunner | None = None,
+    timeout: int = EXTERNAL_LINTER_TIMEOUT,
+) -> list[ToolResult]:
+    """Run optional `tflint` and `trivy` binaries when available in PATH."""
+    specs: tuple[tuple[str, list[str]], ...] = (
+        ("tflint", ["--format", "compact"]),
+        ("trivy", ["config", "--exit-code", "1", "--severity", "HIGH,CRITICAL", str(root)]),
+    )
+    exec_fn = run_tool if runner is None else runner
+    results: list[ToolResult] = []
+    for tool, tool_args in specs:
+        binary = resolve_native_binary(tool, which=which)
+        if binary is None:
+            continue
+        argv = [binary, *tool_args]
+        try:
+            completed = exec_fn(argv, cwd=root, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            results.append(
+                ToolResult(
+                    tool=tool,
+                    returncode=1,
+                    stdout="",
+                    stderr="",
+                    timed_out=True,
+                    error=f"{tool} timed out after {timeout}s",
+                )
+            )
+            continue
+        except OSError as exc:
+            results.append(
+                ToolResult(
+                    tool=tool,
+                    returncode=1,
+                    stdout="",
+                    stderr="",
+                    timed_out=False,
+                    error=f"{tool} failed to execute ({type(exc).__name__}: {exc})",
+                )
+            )
+            continue
+        results.append(
+            ToolResult(
+                tool=tool,
+                returncode=int(completed.returncode),
+                stdout=completed.stdout,
+                stderr=completed.stderr,
+            )
+        )
+    return results
+
+
+def _format_external_failures(results: Sequence[ToolResult]) -> list[str]:
+    failures: list[str] = []
+    for res in results:
+        if res.error is not None:
+            failures.append(f"[terraform-sanity] ERROR: {res.error}")
+        elif res.returncode != 0:
+            lines = [
+                line.strip() for line in f"{res.stdout}\n{res.stderr}".splitlines() if line.strip()
+            ]
+            if lines:
+                failures.extend(f"[{res.tool}] {line}" for line in lines)
+            else:
+                failures.append(f"[{res.tool}] exited with code {res.returncode}")
+    return failures
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: ToolRunner | None = None,
+) -> int:
     """CLI entrypoint for `check_terraform_sanity.py`."""
-    parser = argparse.ArgumentParser(description="Static sanity checks for Terraform (.tf) files.")
+    parser = argparse.ArgumentParser(
+        description="Static sanity checks for Terraform/OpenTofu (.tf/.tofu) files."
+    )
     parser.add_argument("paths", nargs="*", type=Path, help="Target files or directories.")
     parser.add_argument("--root", type=Path, default=None, help="Repository root directory.")
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -335,6 +473,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             had_error = True
 
+    external_failures: list[str] = []
+    if targets:
+        external_results = run_external_terraform_linters(root, which=which, runner=runner)
+        if not external_results:
+            print("[terraform-sanity] INFO: tflint/trivy not found; stdlib checks active")
+        external_failures = _format_external_failures(external_results)
+
     for finding in findings:
         print(
             f"[terraform-sanity] {finding.path}:{finding.line}: "
@@ -342,7 +487,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    if had_error or findings:
+    for failure in external_failures:
+        print(failure, file=sys.stderr)
+
+    if had_error or findings or external_failures:
         return 1
 
     print("TERRAFORM SANITY CHECK PASSED")

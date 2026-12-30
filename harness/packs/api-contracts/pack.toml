@@ -17,3 +17,12 @@ group = "stack"
 fast = true
 timeout = 120
 requires_glob = "contracts/**/*.sha256"
+
+[[gates]]
+name = "openapi-lint"
+command = ["python", "harness/packs/api-contracts/scripts/check_openapi_contracts.py"]
+hint = "Corrija as violacoes de contrato OpenAPI (chaves raiz, lint `vacuum` ou breaking changes no `oasdiff`) antes de prosseguir."
+group = "stack"
+fast = true
+timeout = 180
+requires_glob = "**/openapi*.y*ml, **/openapi*.json, contracts/**/*.y*ml"

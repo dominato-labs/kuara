@@ -18,8 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 
-# Bandit B404: runs uv with fixed argument lists (no shell).
+# Bandit B404: runs uv/osv-scanner with fixed argument lists (no shell).
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -60,6 +61,12 @@ NETWORK_MARKERS = (
     "getaddrinfo failed",
     "Temporary failure in name resolution",
     "timed out",
+    "dial tcp",
+    "no such host",
+    "connection refused",
+    "network is unreachable",
+    "context deadline exceeded",
+    "failed to fetch",
 )
 MISSING_TOOL_MARKERS = (
     "Failed to spawn",
@@ -68,6 +75,10 @@ MISSING_TOOL_MARKERS = (
 )
 OFFLINE_HINT = (
     "pip-audit could not reach the vulnerability service: re-run when online "
+    "(this gate is never skipped)."
+)
+OSV_OFFLINE_HINT = (
+    "osv-scanner could not reach the vulnerability service: re-run when online "
     "(this gate is never skipped)."
 )
 MISSING_TOOL_HINT = (
@@ -130,9 +141,11 @@ class AuditEvaluation:
 class Completed:
     returncode: int
     output: str
+    stdout: str | None = None
 
 
 Runner = Callable[[Sequence[str]], Completed]
+WhichFn = Callable[[str], str | None]
 
 
 def _resolve_config(repo: Path) -> Path | None:
@@ -301,9 +314,10 @@ def subprocess_runner(root: Path) -> Runner:
     """Real runner: argv lists only, cwd = repository root, bounded by a timeout."""
 
     def run(command: Sequence[str]) -> Completed:
-        timeout = AUDIT_TIMEOUT if "pip-audit" in command else EXPORT_TIMEOUT
+        is_export = len(command) >= 2 and command[0] == "uv" and command[1] == "export"
+        timeout = EXPORT_TIMEOUT if is_export else AUDIT_TIMEOUT
         try:
-            # Bandit B603: argv is built from constants and a temporary file path.
+            # Bandit B603: argv is built from constants, which-resolved paths, or temp files.
             done = subprocess.run(  # nosec B603
                 list(command),
                 cwd=root,
@@ -311,6 +325,7 @@ def subprocess_runner(root: Path) -> Runner:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                shell=False,
                 check=False,
                 timeout=timeout,
             )
@@ -318,9 +333,16 @@ def subprocess_runner(root: Path) -> Runner:
             return Completed(127, f"{command[0]}: program not found")
         except subprocess.TimeoutExpired:
             return Completed(124, f"{command[0]}: timed out after {timeout}s")
-        return Completed(done.returncode, done.stdout + done.stderr)
+        except OSError as exc:
+            return Completed(1, f"{command[0]}: {type(exc).__name__}: {exc}")
+        return Completed(done.returncode, done.stdout + done.stderr, stdout=done.stdout)
 
     return run
+
+
+def osv_command(lockfile: Path, osv_bin: str = "osv-scanner") -> list[str]:
+    """Fixed argv for osv-scanner JSON output against a lockfile."""
+    return [osv_bin, "scan", "--format", "json", "--lockfile", str(lockfile)]
 
 
 def export_command(target: Path) -> list[str]:
@@ -575,8 +597,141 @@ def _format_evaluation_report(evaluation: AuditEvaluation) -> tuple[bool, str]:
     return True, "\n".join(lines)
 
 
+def _extract_osv_fix_versions(
+    raw_affected: object,
+    pkg_name: str,
+    context: str,
+) -> tuple[str, ...]:
+    if raw_affected is None:
+        return ()
+    if not isinstance(raw_affected, list):
+        raise AuditReportError(f"{context}.affected must be a list")
+    norm_pkg = normalize_package(pkg_name)
+    fix_versions: list[str] = []
+    seen_fixes: set[str] = set()
+
+    for aff_idx, raw_aff in enumerate(cast(list[object], raw_affected)):
+        aff_ctx = f"{context}.affected[{aff_idx}]"
+        if not isinstance(raw_aff, dict):
+            raise AuditReportError(f"{aff_ctx} must be an object")
+        aff = cast(dict[str, object], raw_aff)
+        aff_pkg = aff.get("package")
+        if isinstance(aff_pkg, dict):
+            aff_name = cast(dict[str, object], aff_pkg).get("name")
+            if (
+                isinstance(aff_name, str)
+                and aff_name.strip()
+                and normalize_package(aff_name) != norm_pkg
+            ):
+                continue
+
+        raw_ranges = aff.get("ranges")
+        if raw_ranges is None:
+            continue
+        if not isinstance(raw_ranges, list):
+            raise AuditReportError(f"{aff_ctx}.ranges must be a list")
+        for rng_idx, raw_rng in enumerate(cast(list[object], raw_ranges)):
+            rng_ctx = f"{aff_ctx}.ranges[{rng_idx}]"
+            if not isinstance(raw_rng, dict):
+                raise AuditReportError(f"{rng_ctx} must be an object")
+            rng = cast(dict[str, object], raw_rng)
+            raw_events = rng.get("events")
+            if raw_events is None:
+                continue
+            if not isinstance(raw_events, list):
+                raise AuditReportError(f"{rng_ctx}.events must be a list")
+            for evt_idx, raw_evt in enumerate(cast(list[object], raw_events)):
+                evt_ctx = f"{rng_ctx}.events[{evt_idx}]"
+                if not isinstance(raw_evt, dict):
+                    raise AuditReportError(f"{evt_ctx} must be an object")
+                fixed = cast(dict[str, object], raw_evt).get("fixed")
+                if isinstance(fixed, str) and fixed.strip() and fixed not in seen_fixes:
+                    seen_fixes.add(fixed)
+                    fix_versions.append(fixed)
+    return tuple(fix_versions)
+
+
+def parse_osv_scanner_json(raw_text: str) -> tuple[ReportedVulnerability, ...]:
+    """Parse and strictly validate osv-scanner JSON stdout into ReportedVulnerability items."""
+    if not raw_text.strip():
+        raise AuditReportError("osv-scanner JSON output is empty")
+    try:
+        payload: object = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise AuditReportError(f"osv-scanner output is not valid JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise AuditReportError("osv-scanner JSON root must be an object")
+    root_obj = cast(dict[str, object], payload)
+    if "results" not in root_obj:
+        raise AuditReportError("osv-scanner JSON missing `results` key")
+    raw_results = root_obj["results"]
+    if raw_results is None:
+        return ()
+    if not isinstance(raw_results, list):
+        raise AuditReportError("osv-scanner `results` must be a list")
+
+    vulnerabilities: list[ReportedVulnerability] = []
+    for res_idx, raw_result in enumerate(cast(list[object], raw_results)):
+        res_ctx = f"results[{res_idx}]"
+        if not isinstance(raw_result, dict):
+            raise AuditReportError(f"{res_ctx} must be an object")
+        result_obj = cast(dict[str, object], raw_result)
+        raw_packages = result_obj.get("packages")
+        if raw_packages is None:
+            continue
+        if not isinstance(raw_packages, list):
+            raise AuditReportError(f"{res_ctx}.packages must be a list")
+        for pkg_idx, raw_pkg in enumerate(cast(list[object], raw_packages)):
+            pkg_ctx = f"{res_ctx}.packages[{pkg_idx}]"
+            if not isinstance(raw_pkg, dict):
+                raise AuditReportError(f"{pkg_ctx} must be an object")
+            pkg_entry = cast(dict[str, object], raw_pkg)
+            raw_meta = pkg_entry.get("package")
+            if not isinstance(raw_meta, dict):
+                raise AuditReportError(f"{pkg_ctx}.package must be an object")
+            meta = cast(dict[str, object], raw_meta)
+            name = meta.get("name")
+            version = meta.get("version")
+            if not isinstance(name, str) or not name.strip():
+                raise AuditReportError(f"{pkg_ctx}.package.name must be a non-empty string")
+            if not isinstance(version, str) or not version.strip():
+                raise AuditReportError(f"{pkg_ctx}.package.version must be a non-empty string")
+
+            raw_vulns = pkg_entry.get("vulnerabilities")
+            if raw_vulns is None:
+                continue
+            if not isinstance(raw_vulns, list):
+                raise AuditReportError(f"{pkg_ctx}.vulnerabilities must be a list")
+            for v_idx, raw_vuln in enumerate(cast(list[object], raw_vulns)):
+                v_ctx = f"{pkg_ctx}.vulnerabilities[{v_idx}]"
+                if not isinstance(raw_vuln, dict):
+                    raise AuditReportError(f"{v_ctx} must be an object")
+                vuln = cast(dict[str, object], raw_vuln)
+                vuln_id = vuln.get("id")
+                if not isinstance(vuln_id, str) or not vuln_id.strip():
+                    raise AuditReportError(f"{v_ctx}.id must be a non-empty string")
+                raw_aliases = vuln.get("aliases")
+                aliases = (
+                    _require_str_list(raw_aliases, f"{v_ctx}.aliases")
+                    if raw_aliases is not None
+                    else ()
+                )
+                fix_versions = _extract_osv_fix_versions(vuln.get("affected"), name, v_ctx)
+                vulnerabilities.append(
+                    ReportedVulnerability(
+                        package=name,
+                        version=version,
+                        vuln_id=vuln_id,
+                        aliases=aliases,
+                        fix_versions=fix_versions,
+                    )
+                )
+    return tuple(vulnerabilities)
+
+
 def is_network_error(output: str) -> bool:
-    return any(marker in output for marker in NETWORK_MARKERS)
+    lowered = output.casefold()
+    return any(marker.casefold() in lowered for marker in NETWORK_MARKERS)
 
 
 def is_missing_tool(output: str) -> bool:
@@ -633,14 +788,83 @@ def _audit_with_exceptions(
     return _format_evaluation_report(evaluation)
 
 
+def _audit_with_osv_scanner(
+    runner: Runner,
+    workdir: Path,
+    lockfile: Path | None,
+    osv_bin: str,
+    exceptions: Sequence[AuditException],
+    today: date | None,
+) -> tuple[bool, str]:
+    if exceptions:
+        check_date = date.today() if today is None else today
+        expired, over_limit = validate_exception_dates(exceptions, check_date)
+        if expired or over_limit:
+            return False, _format_date_failures(expired, over_limit)
+
+    if lockfile is not None:
+        scan_target = lockfile
+    else:
+        requirements = workdir / "requirements-locked.txt"
+        exported = runner(export_command(requirements))
+        if exported.returncode != 0:
+            output = exported.output.strip()
+            hint = MISSING_TOOL_HINT if is_missing_tool(output) else EXPORT_HINT
+            return False, f"{FAIL_BANNER}: {hint}\n{output[-2000:]}"
+        scan_target = requirements
+
+    result = runner(osv_command(scan_target, osv_bin))
+    output = result.output.strip()
+    if is_network_error(output):
+        return False, f"{FAIL_BANNER}: {OSV_OFFLINE_HINT}\n{output[-2000:]}"
+    if is_missing_tool(output):
+        return (
+            False,
+            f"{FAIL_BANNER}: osv-scanner is not available in PATH.\n{output[-2000:]}",
+        )
+    if result.returncode not in (0, 1):
+        detail = f"\n{output[-2000:]}" if output else ""
+        return (
+            False,
+            f"{FAIL_BANNER}: osv-scanner JSON report is missing or invalid "
+            f"(exit code {result.returncode}){detail}",
+        )
+    try:
+        json_source = result.output if result.stdout is None else result.stdout
+        vulnerabilities = parse_osv_scanner_json(json_source)
+    except AuditReportError as exc:
+        detail = f"\n{output[-2000:]}" if output else ""
+        return False, f"{FAIL_BANNER}: osv-scanner JSON report is missing or invalid: {exc}{detail}"
+
+    if result.returncode == 1 and len(vulnerabilities) == 0:
+        detail = f"\n{output[-2000:]}" if output else ""
+        return (
+            False,
+            f"{FAIL_BANNER}: osv-scanner JSON report is missing or invalid: "
+            f"exit code 1 reported no vulnerabilities{detail}",
+        )
+
+    evaluation = evaluate_vulnerabilities(vulnerabilities, exceptions)
+    return _format_evaluation_report(evaluation)
+
+
 def audit(
     runner: Runner,
     workdir: Path,
     *,
     exceptions: Sequence[AuditException] = (),
     today: date | None = None,
+    lockfile: Path | None = None,
+    which: WhichFn | None = None,
+    force_pip_audit: bool = False,
 ) -> tuple[bool, str]:
-    """Run export + audit through `runner`; return (ok, report)."""
+    """Run osv-scanner (when available) or uv export + pip-audit; return (ok, report)."""
+    if not force_pip_audit:
+        which_fn = shutil.which if which is None else which
+        osv_bin = which_fn("osv-scanner")
+        if osv_bin is not None:
+            return _audit_with_osv_scanner(runner, workdir, lockfile, osv_bin, exceptions, today)
+
     requirements = workdir / "requirements-locked.txt"
     if exceptions:
         return _audit_with_exceptions(runner, workdir, requirements, exceptions, today)
@@ -671,21 +895,37 @@ def main(
     *,
     runner: Runner | None = None,
     today: date | None = None,
+    which: WhichFn | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description="Audit the dependencies locked in uv.lock.")
-    parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+    parser.add_argument(
+        "--force-pip-audit",
+        action="store_true",
+        help="Skip osv-scanner and run pip-audit directly.",
+    )
+    args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     repo = find_root() if root is None else root
     try:
         exceptions = load_exceptions(repo)
     except AuditConfigError as exc:
         print(f"{CONFIG_INVALID_BANNER}: {exc}")
         return 2
-    if not (repo / "uv.lock").is_file():
+    lockfile = repo / "uv.lock"
+    if not lockfile.is_file():
         print(f"{FAIL_BANNER}: uv.lock not found in {repo.as_posix()}; run `uv lock`.")
         return 1
     run = subprocess_runner(repo) if runner is None else runner
+    force_pip_audit = bool(getattr(args, "force_pip_audit", False))
     with tempfile.TemporaryDirectory() as tmp:
-        ok, report = audit(run, Path(tmp), exceptions=exceptions, today=today)
+        ok, report = audit(
+            run,
+            Path(tmp),
+            exceptions=exceptions,
+            today=today,
+            lockfile=lockfile,
+            which=which,
+            force_pip_audit=force_pip_audit,
+        )
     print(report)
     return 0 if ok else 1
 

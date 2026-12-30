@@ -12,3 +12,12 @@ hint = "Mantenha indentacao TMDL com tab, use DIVIDE() e VAR/RETURN em medidas D
 group = "stack"
 fast = true
 timeout = 120
+
+[[gates]]
+name = "pbip-bpa"
+command = ["python", "harness/packs-contrib/bi-pbip/scripts/check_tabular_editor.py"]
+hint = "Corrija as violacoes de Best Practice Analyzer (BPA) apontadas pelo Tabular Editor nos modelos TMDL ou ajuste as regras em --bpa-rules."
+group = "stack"
+fast = false
+timeout = 300
+requires_glob = "**/*.tmdl, **/*.pbip"

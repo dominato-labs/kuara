@@ -17,7 +17,7 @@ hint = "Corrija geracao de segredos em .tf, uso de terraform_remote_state, expos
 group = "stack"
 fast = true
 timeout = 120
-requires_glob = "**/*.tf"
+requires_glob = "**/*.tf, **/*.tofu"
 
 [[hooks]]
 event = "PreToolUse"

@@ -58,12 +58,13 @@ def _setup_git_bi_repo(tmp_path: Path) -> Path:
 
 def test_bi_pbip_pack_uses_changed_only_in_fast_gate() -> None:
     pack = config.load_pack(REPO_ROOT, "bi-pbip")
-    assert len(pack.gates) == 1
-    gate = pack.gates[0]
-    assert gate.name == "pbip-sanity"
+    gates = {gate.name: gate for gate in pack.gates}
+    assert set(gates) == {"pbip-sanity", "pbip-bpa"}
+    gate = gates["pbip-sanity"]
     assert gate.fast is True
     assert gate.requires_glob == ""
     assert "--changed-only" in gate.command
+    assert gates["pbip-bpa"].fast is False
 
 
 def test_changed_only_skips_preexisting_tmdl_debt_when_non_bi_edited(

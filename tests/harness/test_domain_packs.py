@@ -220,8 +220,9 @@ def test_bi_pbip_gate_runs_on_thin_pbir_without_tmdl(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pack = config.load_pack(REPO_ROOT, "bi-pbip")
-    assert len(pack.gates) == 1
-    assert pack.gates[0].requires_glob == ""
+    gates = {gate.name: gate for gate in pack.gates}
+    assert tuple(gates) == ("pbip-sanity", "pbip-bpa")
+    assert gates["pbip-sanity"].requires_glob == ""
 
     synthetic_email = "eva" + "@exemplo.com"
     visual = tmp_path / "visual.json"

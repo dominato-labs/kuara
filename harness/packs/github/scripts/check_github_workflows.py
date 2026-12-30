@@ -40,12 +40,14 @@ import importlib
 import importlib.util
 import math
 import re
+import shutil
+import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import Protocol, cast
 
 
 def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
@@ -2604,6 +2606,145 @@ def lint_workflow_text(text: str, rel: str, *, strict_finops: bool = False) -> l
     return violations
 
 
+EXTERNAL_LINTER_TIMEOUT = 60
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    tool: str
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+    error: str | None = None
+
+
+class ToolRunner(Protocol):
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+
+def resolve_native_binary(
+    name: str,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """Resolve an external native binary strictly via `which` (never node_modules)."""
+    return which(name)
+
+
+def run_tool(
+    argv: Sequence[str],
+    *,
+    cwd: Path,
+    timeout: int,
+) -> subprocess.CompletedProcess[str]:
+    """Execute an external tool with an argv list, shell=False, and explicit timeout."""
+    # Bandit B603: argv is built from which-resolved binary and workflow paths; shell=False.
+    return subprocess.run(  # nosec B603
+        list(argv),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _tool_target(path: Path, cwd: Path) -> str:
+    if not path.is_absolute():
+        return path.as_posix()
+    try:
+        return path.resolve().relative_to(cwd.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def run_external_workflow_linters(
+    workflow_paths: Sequence[Path],
+    cwd: Path,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: ToolRunner | None = None,
+    timeout: int = EXTERNAL_LINTER_TIMEOUT,
+) -> list[ToolResult]:
+    """Run optional `zizmor` and `actionlint` binaries when available in PATH."""
+    if not workflow_paths:
+        return []
+
+    targets = [_tool_target(path, cwd) for path in workflow_paths]
+    specs: tuple[tuple[str, list[str]], ...] = (
+        ("zizmor", ["--offline", "--format", "plain", *targets]),
+        ("actionlint", [*targets]),
+    )
+    exec_fn = run_tool if runner is None else runner
+    results: list[ToolResult] = []
+    for tool, args in specs:
+        binary = resolve_native_binary(tool, which=which)
+        if binary is None:
+            continue
+        argv = [binary, *args]
+        try:
+            completed = exec_fn(argv, cwd=cwd, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            results.append(
+                ToolResult(
+                    tool=tool,
+                    returncode=1,
+                    stdout="",
+                    stderr="",
+                    timed_out=True,
+                    error=f"{tool} timed out after {timeout}s",
+                )
+            )
+            continue
+        except OSError as exc:
+            results.append(
+                ToolResult(
+                    tool=tool,
+                    returncode=1,
+                    stdout="",
+                    stderr="",
+                    timed_out=False,
+                    error=f"{tool} failed to execute ({type(exc).__name__}: {exc})",
+                )
+            )
+            continue
+        results.append(
+            ToolResult(
+                tool=tool,
+                returncode=int(completed.returncode),
+                stdout=completed.stdout,
+                stderr=completed.stderr,
+            )
+        )
+    return results
+
+
+def _format_external_failures(results: Sequence[ToolResult]) -> list[str]:
+    failures: list[str] = []
+    for res in results:
+        if res.error is not None:
+            failures.append(f"[workflow-lint] ERROR: {res.error}")
+        elif res.returncode != 0:
+            lines = [
+                line.strip() for line in f"{res.stdout}\n{res.stderr}".splitlines() if line.strip()
+            ]
+            if lines:
+                failures.extend(f"[{res.tool}] {line}" for line in lines)
+            else:
+                failures.append(f"[{res.tool}] exited with code {res.returncode}")
+    return failures
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Static offline lint for GitHub Actions workflows (stdlib-only)."
@@ -2621,7 +2762,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: ToolRunner | None = None,
+) -> int:
     parser = build_parser()
     try:
         args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
@@ -2660,16 +2806,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(err)
         return 2
 
+    external_results = run_external_workflow_linters(files, cwd, which=which, runner=runner)
+    if not external_results:
+        print(
+            "[workflow-lint] INFO: zizmor/actionlint not found in PATH; running stdlib-only checks"
+        )
+    external_failures = _format_external_failures(external_results)
+
+    has_error = any(v.severity == "error" for v in all_violations)
+    stdlib_failed = bool(all_violations) and (has_error or strict_finops)
+    if stdlib_failed or external_failures:
+        total_issues = len(all_violations) + len(external_failures)
+        print(f"GITHUB WORKFLOWS CHECK FAILED: {total_issues} violation(s)")
+        for violation in all_violations:
+            print(f"  {violation.format()}")
+        for failure in external_failures:
+            print(f"  {failure}")
+        return 1
+
     if not all_violations:
         print(f"GITHUB WORKFLOWS CHECK PASSED: {len(files)} workflow file(s) checked.")
         return 0
-
-    has_error = any(v.severity == "error" for v in all_violations)
-    if has_error or strict_finops:
-        print(f"GITHUB WORKFLOWS CHECK FAILED: {len(all_violations)} violation(s)")
-        for violation in all_violations:
-            print(f"  {violation.format()}")
-        return 1
 
     print(
         f"GITHUB WORKFLOWS CHECK PASSED: {len(files)} workflow file(s) checked "
