@@ -1,7 +1,7 @@
 # Progresso: wave-p1b-arch-refactor-fleet
 
 - **Feature:** `wave-p1b-arch-refactor-fleet` em `specs/wave-p1b-arch-refactor-fleet/`
-- **Fase atual:** Implement — `WAITING_HUMAN` (aguardando Fatia 9: `9.1` e `9.2`, `- _Executor: humano_`)
+- **Fase atual:** Implement (Fatia 10 — `10.1` testes de convergência pós-humana em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-B
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3 aprovados; Fatias 1–8 concluídas e commitadas (`599612d` ADR-0006, `d7ef6e0` ARCH-02, `e17a8ff` ARCH-05, `99efd5a` ARCH-06 payload, `bbd52c6` ARCH-06 guards, `691c4b9` ARCH-07a spec-board-mcp, `a86ae1e` ARCH-07b fleet, Fatia 8 bump `0.4.0`)
-- **Em andamento:** `WAITING_HUMAN` — Fatia 9 (`9.1`: `scripts/harness/cli.py` + `src/kuara/cli.py`; `9.2`: `check_tamper.py --update` -> `harness/baseline.json`)
-- **Bloqueios e anti-loop:** nenhum (pausa humana prevista por `ADR-0001`/`ADR-0005`/`ADR-0006`)
-- **Próximo passo:** Após o humano concluir e marcar `[x]` em `9.1` e `9.2`, retomar na Fatia 10 (`10.1` testes pós-humanos + `10.2` `verify.py` 15/15 + `code-reviewer` + `security-auditor`)
+- **Concluído:** Gates 1–3 aprovados; Fatias 1–8 (`599612d`..`dd0d6b7`); Fatia 9 humana concluída (`9.1` `scripts/harness/cli.py` + `src/kuara/cli.py`, `9.2` `harness/baseline.json` selado `31/31`, `verify.py --fast` `ALL GATES PASSED`)
+- **Em andamento:** Fatia 10 (`10.1` testes de convergência pós-humana `test_kuara_fleet_dispatch` e `test_new_runtime_modules_are_protected`)
+- **Bloqueios e anti-loop:** nenhum
+- **Próximo passo:** Concluir `10.1`, executar `verify.py` completo (`15/15`), acionar `code-reviewer` + `security-auditor` (`10.2`), commitar e notificar o coordenador para o Gate 4
 
 ## Gates
 

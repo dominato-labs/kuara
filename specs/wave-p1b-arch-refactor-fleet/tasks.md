@@ -150,8 +150,8 @@ Regras do plano:
     - _Requisitos: 6.2_
     - _Depende de: 8.1_
 
-- [ ] 9. Fatia 9 — Única fatia humana consolidada (arquivos sob governança humana e selagem anti-tamper)
-  - [ ] 9.1 Atualizar `scripts/harness/cli.py` (Python 3.6-safe) e `src/kuara/cli.py` (`fleet` dispatch)
+- [x] 9. Fatia 9 — Única fatia humana consolidada (arquivos sob governança humana e selagem anti-tamper)
+  - [x] 9.1 Atualizar `scripts/harness/cli.py` (Python 3.6-safe) e `src/kuara/cli.py` (`fleet` dispatch)
     - Incluir `_shell_tokens.py`, `_guards_paths.py`, `_guards_shell.py`, `_guards_secrets.py`, `_guards_egress.py`, `_guards_integrity.py` e `_guards_workflow.py` em `_PROTECTED_FILENAMES` em `scripts/harness/cli.py` (preservando compatibilidade Python 3.6-safe); adicionar `fleet` em `USAGE` e ramo mínimo `elif command == "fleet": return _run_fleet_subcommand(...)` em `src/kuara/cli.py`.
     - _Executor: humano_
     - _Arquivos: `scripts/harness/cli.py`, `src/kuara/cli.py`_
@@ -159,7 +159,7 @@ Regras do plano:
     - Demo: `uv run kuara fleet --help` exibe o uso de `status`/`upgrade` com código `0` e `_PROTECTED_FILENAMES` lista os 7 novos módulos `_*.py`.
     - _Requisitos: 3.5, 5.6, 6.3_
     - _Depende de: 8.2_
-  - [ ] 9.2 Selar `harness/baseline.json` via `check_tamper.py --update`
+  - [x] 9.2 Selar `harness/baseline.json` via `check_tamper.py --update`
     - Executar `uv run python scripts/harness/check_tamper.py --update` para registrar os hashes SHA-256 atualizados (incluindo os novos módulos planos `_shell_tokens.py`, `_guards_*.py` e `fleet.py`) e validar `uv run python scripts/harness/check_tamper.py` com código `0`.
     - _Executor: humano_
     - _Arquivos: `harness/baseline.json`_
