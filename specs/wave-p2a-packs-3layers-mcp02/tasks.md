@@ -96,8 +96,8 @@ Regras do plano:
     - _Requisitos: 1.4, 3.5, 9.1, 9.3_
     - _Depende de: 5.1_
 
-- [ ] 6. Selagem humana da baseline anti-tamper (`ADR-0001`, `ADR-0005`, `ADR-0006`)
-  - [ ] 6.1 Atualizar `harness/baseline.json` executando `uv run python scripts/harness/check_tamper.py --update`
+- [x] 6. Selagem humana da baseline anti-tamper (`ADR-0001`, `ADR-0005`, `ADR-0006`)
+  - [x] 6.1 Atualizar `harness/baseline.json` executando `uv run python scripts/harness/check_tamper.py --update`
     - _Executor: humano_
     - Confirmar `0` edições em `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json`.
     - Selar os hashes atualizados dos 8 módulos editados em `scripts/harness/` (`catalog.py`, `config.py`, `init.py`, `verify.py`, `check_structure.py`, `_guards_integrity.py`, `mcp_catalog.py`, `doctor.py`).
