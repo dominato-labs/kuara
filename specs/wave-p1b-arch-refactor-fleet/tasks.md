@@ -168,7 +168,7 @@ Regras do plano:
     - _Requisitos: 3.5, 6.3_
     - _Depende de: 9.1_
 
-- [ ] 10. Fatia 10 — Convergência pós-selagem humana e Gate 4
+- [x] 10. Fatia 10 — Convergência pós-selagem humana e Gate 4
   - [x] 10.1 Adicionar testes de convergência pós-humana (`test_kuara_fleet_dispatch` e `test_new_runtime_modules_are_protected`) e rodar `verify --fast`
     - Adicionar `tests/harness/test_packaging_cli.py::test_kuara_fleet_dispatch` (validando despacho `kuara fleet --help` e `kuara fleet status` via `src/kuara/cli.py`) e `tests/harness/test_guards.py::test_new_runtime_modules_are_protected` (confirmando os 7 novos módulos `_*.py` em `cli.PROTECTED_MODULES`, `_RUNTIME_PREFIXES` e `harness/baseline.json`); executar `uv run python scripts/harness/verify.py --fast`.
     - _Arquivos: `tests/harness/test_packaging_cli.py`, `tests/harness/test_guards.py`_
@@ -176,7 +176,7 @@ Regras do plano:
     - Demo: `uv run python scripts/harness/verify.py --fast` imprime `ALL GATES PASSED` com código `0`.
     - _Requisitos: 3.5, 5.6, 6.4_
     - _Depende de: 9.2_
-  - [ ] 10.2 Executar `verify.py` completo (`15/15`), revisar `git diff --stat` e obter `VEREDITO: PASS` independente (`code-reviewer` e `security-auditor`)
+  - [x] 10.2 Executar `verify.py` completo (`15/15`), revisar `git diff --stat` e obter `VEREDITO: PASS` independente (`code-reviewer` e `security-auditor`)
     - Rodar `uv run python scripts/harness/verify.py` completo e `node packages/spec-board-mcp/scripts/verify.mjs`, inspecionar `git diff --stat` confirmando zero arquivos fora de escopo ou enfraquecimento de sensores, acionar `code-reviewer` e `security-auditor` em contexto isolado sobre o diff completo até ambos emitirem `VEREDITO: PASS` e registrar as evidências em `specs/wave-p1b-arch-refactor-fleet/progress.md`.
     - _Arquivos: `specs/wave-p1b-arch-refactor-fleet/progress.md`_
     - _Verificação: `uv run python scripts/harness/verify.py && node packages/spec-board-mcp/scripts/verify.mjs && git diff --stat`_
