@@ -3532,7 +3532,7 @@ def test_harness_integrity_protects_src_kuara_cli(tmp_path: Path) -> None:
     (source_root / "harness.toml").write_text('[project]\nname = "kuara"\n', encoding="utf-8")
 
     state_dir = tmp_path / "state"
-    state_dir.mkdir()
+    state_dir.mkdir(mode=0o700)
 
     # 1. Direct guard assertions on SOURCE_LAYOUT: write and shell mutations are blocked.
     write_ev = Event(
