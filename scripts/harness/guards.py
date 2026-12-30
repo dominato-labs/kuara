@@ -3428,8 +3428,8 @@ def _is_protected_script_rel(rel: str | None, *, include_source_cli: bool = Fals
     if not rel:
         return False
     norm = _norm_case(rel)
-    if include_source_cli and norm == _norm_case(_SOURCE_CLI_REL):
-        return True
+    if norm == _norm_case(_SOURCE_CLI_REL):
+        return include_source_cli
     return norm in cli.NORMALIZED_PROTECTED or norm.startswith(_RUNTIME_PREFIXES)
 
 
@@ -3464,10 +3464,15 @@ def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None
         has_code, code_str, extra_args = parsed_inline
         inline = " ".join((code_str, *extra_args)) if extra_args else code_str
         if has_code and _INLINE_SHELL_MUTATION_RE.search(code_str):
+            base_mods = tuple(
+                mod
+                for mod in cli.PROTECTED_MODULES
+                if include_source_cli or _norm_case(mod) != _norm_case(_SOURCE_CLI_REL)
+            )
             protected_mods = (
-                (*cli.PROTECTED_MODULES, "scripts/harness/check_tamper.py", _SOURCE_CLI_REL)
+                (*base_mods, "scripts/harness/check_tamper.py", _SOURCE_CLI_REL)
                 if include_source_cli
-                else (*cli.PROTECTED_MODULES, "scripts/harness/check_tamper.py")
+                else (*base_mods, "scripts/harness/check_tamper.py")
             )
             for mod in protected_mods:
                 if Path(mod).name in inline or mod in inline:
