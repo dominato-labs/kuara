@@ -17,3284 +17,242 @@ values from `payload.py`:
 `harness_integrity` MUST remain last in `ALL` so blocked calls never create recovery snapshots.
 `privileged_config` also keeps blocking hook files of other agents (`.claude/settings*.json`,
 `.codex/hooks.json`, `.kiro/hooks/*.json`) as defense in depth when they exist on the machine.
+
+Domain logic is split across flat modules (`_guards_paths.py`, `_guards_shell.py` delegating
+tokenizing to `_shell_tokens.py`, `_guards_secrets.py`, `_guards_egress.py`,
+`_guards_integrity.py`, `_guards_workflow.py`) and loaded lazily by event kind.
 """
 
 from __future__ import annotations
 
-import ast
-import fnmatch
+import importlib
 import os
-import posixpath
-import re
-from collections.abc import Sequence
-from dataclasses import dataclass
-from os import environ as _ENV
 from pathlib import Path
-from urllib.parse import urlparse
+from typing import TYPE_CHECKING
 
-import _shell_tokens
-import check_secrets
-import check_untrusted
+import _guards_paths
 import cli
 import config
+from _guards_paths import (
+    FULL_WRITE_TOOLS,
+    REPO_ROOT,
+    _is_windows,
+    _normalize_input_path,
+    _Segment,
+    _strip_win32_device_prefix,
+    _worktree_info,
+    repo_relative,
+)
 from payload import Event
 
-REPO_ROOT = config.REPO_ROOT
-FULL_WRITE_TOOLS = frozenset({"Write", "write_to_file", "write_file"})
-
-_RUNNER_SHELLS = frozenset({"sh", "bash", "bash.exe", "zsh", "dash", "ksh"})
-_RUNNER_PWSH = frozenset({"pwsh", "pwsh.exe", "powershell", "powershell.exe"})
-_EVAL_VERBS = frozenset({"eval", "iex", "invoke-expression"})
-_START_PROCESS_VERBS = frozenset({"start-process", "saps", "start"})
-# `-Method:Post`; the name part has no dot or slash, so URLs and paths are never split.
-_PWSH_COLON_PARAM_RE = re.compile(r"^(-[A-Za-z][A-Za-z0-9]*):(.+)$")
-_WIN_SWITCH_RE = re.compile(r"^/-?[A-Za-z]{1,16}(?::.*)?$")
-_WIN_CMD_FILE_VERBS = frozenset(
-    {"copy", "move", "xcopy", "del", "erase", "rd", "rmdir", "ren", "rename", "robocopy"}
-)
-_FIND_ACTIONS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir"})
-_FIND_NAME_OPTS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename"})
-_PRIVILEGED_BASENAMES = (
-    "settings.json",
-    "settings.local.json",
-    "hooks.json",
-    "core.toml",
-    "baseline.json",
-    ".mcp.json",
-    "mcp.json",
-    "mcp_config.json",
-)
-_QUOTED_TEXT_RE = re.compile(r"[\"']([^\"']+)[\"']")
-_PYTHON_VERB_RE = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$")
-_PYTHON_INLINE_FLAG_RE = re.compile(r"^-[bBdEiIOqsSuvP]*c(.*)$")
-_PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
-_NODE_VERB_RE = re.compile(r"^node(?:\.exe)?$")
-_NODE_INLINE_FLAG_RE = re.compile(r"^-[cip]*[ep](.*)$")
-_NODE_VALUE_FLAGS = frozenset(
-    {
-        "-r",
-        "--require",
-        "--import",
-        "--loader",
-        "--conditions",
-        "-C",
-        "--env-file",
-        "--experimental-loader",
-        "--max-old-space-size",
-        "--inspect-port",
-        "--input-type",
-    }
-)
-_INLINE_PYTHON_HTTP_RE = re.compile(
-    r"\b(?:import|from)\s+(?:urllib\.request|http\.client|requests|httpx)\b"
-    r"|\bfrom\s+urllib\s+import\s+[^;\n]*\brequest\b"
-    r"|\bfrom\s+http\s+import\s+[^;\n]*\bclient\b"
-    r"|\b(?:urllib\.request|http\.client|requests|httpx)\s*\.\s*[A-Za-z_]"
-    r"|__import__\s*\(\s*[\"'](?:urllib\.request|http\.client|requests|httpx)[\"']\s*\)",
-    re.IGNORECASE,
-)
-_INLINE_NODE_HTTP_RE = re.compile(
-    r"\bfetch\s*\("
-    r"|\b(?:http|https)\s*\.\s*(?:request|get)\s*\("
-    r"|\brequire\s*\(\s*[\"'](?:node:)?(?:http|https)[\"']\s*\)"
-    r"|\bfrom\s+[\"'](?:node:)?(?:http|https)[\"']"
-    r"|\bimport\s*\(\s*[\"'](?:node:)?(?:http|https)[\"']\s*\)",
-    re.IGNORECASE,
-)
-_NON_HTTP_SCHEME_RE = re.compile(
-    r"\b(?:ftp|file|ws|wss|sftp|gopher|ldap)://[^\s\"'<>`)]+", re.IGNORECASE
-)
-_INLINE_HOST_ARG_RE = re.compile(
-    r"\b(?:HTTPS?Connection\s*\(\s*[\"']([^\"']+)[\"']"
-    r"|(?:hostname|host)\s*[:=]\s*[\"']([^\"']+)[\"'])",
-    re.IGNORECASE,
-)
-_RUNNER_CMD = frozenset({"cmd", "cmd.exe"})
-_READ_ONLY_CMDS = frozenset(
-    {
-        "cat",
-        "head",
-        "tail",
-        "less",
-        "more",
-        "get-content",
-        "gc",
-        "type",
-        "ls",
-        "dir",
-        "find",
-        "rg",
-        "grep",
-        "ag",
-        "ack",
-        "pytest",
-        "ruff",
-        "pyright",
-        "echo",
-        "printf",
-        "write-output",
-        "get-childitem",
-        "gci",
-        "test-path",
-        "get-item",
-        "gi",
-    }
-)
-_SEARCH_CMDS = frozenset({"rg", "grep", "ag", "ack", "egrep", "fgrep"})
-_PROSE_CMDS = frozenset({"echo", "printf", "write-output", "write-host"})
-_NETWORK_UPLOAD_CMDS = frozenset({"nc", "ncat", "netcat", "socat", "telnet"})
-_PWSH_WEB_CMDS = frozenset({"invoke-webrequest", "invoke-restmethod", "iwr", "irm"})
-_PWSH_UPLOAD_PARAMS = ("-infile", "-body", "-form")
-# Commands that only read their file arguments; for them only output redirections can write.
-_READ_ONLY_INSPECTORS = frozenset({"jq", "wc", "select-string", "sls", "findstr", "diff", "fc"})
-_GIT_READ_SUBCOMMANDS = frozenset(
-    {"diff", "log", "show", "status", "blame", "grep", "ls-files", "cat-file", "rev-parse"}
-)
-_REMOVE_OR_MOVE_VERBS = frozenset(
-    {
-        "rm",
-        "mv",
-        "del",
-        "erase",
-        "ren",
-        "rename",
-        "rd",
-        "rmdir",
-        "unlink",
-        "remove-item",
-        "ri",
-        "move-item",
-        "mi",
-        "rename-item",
-        "rni",
-    }
-)
-_MOVE_OR_COPY_VERBS = frozenset(
-    {"mv", "move-item", "mi", "cp", "copy", "copy-item", "cpi", "xcopy", "robocopy"}
-)
-_PWSH_ITEM_VERBS = frozenset(
-    {"remove-item", "ri", "move-item", "mi", "copy-item", "cpi", "rename-item", "rni"}
-)
-_WINDOWS_SYNTAX_WRAPPERS = (
-    _RUNNER_CMD | _RUNNER_PWSH | _START_PROCESS_VERBS | frozenset({"iex", "invoke-expression"})
-)
-_WINDOWS_SYNTAX_VERBS = (
-    _WINDOWS_SYNTAX_WRAPPERS
-    | _WIN_CMD_FILE_VERBS
-    | _PWSH_ITEM_VERBS
-    | _PWSH_WEB_CMDS
-    | frozenset(
-        {
-            "type",
-            "dir",
-            "findstr",
-            "fc",
-            "get-content",
-            "gc",
-            "set-content",
-            "sc",
-            "add-content",
-            "ac",
-            "clear-content",
-            "clc",
-            "out-file",
-            "select-string",
-            "sls",
-            "write-output",
-            "write-host",
-            "invoke-command",
-            "icm",
-            "set-location",
-            "sl",
-            "push-location",
-            "pop-location",
-        }
+if TYPE_CHECKING:
+    from _guards_egress import (
+        _is_loopback_only_target as _is_loopback_only_target,
     )
-)
-# Folders whose removal or replacement disables the harness: the repository root, the hook
-# folder, the baseline folder and the runtime folders (see `_protected_parent`).
-_PRIVILEGED_PARENTS = (
-    ".",
-    ".agents",
-    ".claude",
-    ".claude/rules",
-    ".claude/rules/core",
-    ".claude/rules/packs",
-    ".harness",
-    ".harness/packs",
-    "harness",
-)
-_PROTECTED_PARENTS = (".harness", ".harness/runtime", "scripts", "scripts/harness")
-_SOURCE_CLI_REL = "src/kuara/cli.py"
-_SOURCE_PROTECTED_PARENTS = ("src/kuara",)
-_RUNTIME_PREFIXES = ("scripts/harness/", ".harness/runtime/")
-# curl short options are case-sensitive (-F form vs -f fail, -T upload vs -t telnet, -d data vs
-# -D dump-header), so they are compared exactly; long options are compared case-insensitively.
-_CURL_UPLOAD_SHORT_FLAGS = frozenset({"-d", "-F", "-T"})
-_CURL_UPLOAD_FLAGS = frozenset(
-    {
-        "--data",
-        "--data-raw",
-        "--data-binary",
-        "--data-urlencode",
-        "--data-ascii",
-        "--json",
-        "--form",
-        "--form-string",
-        "--upload-file",
-    }
-)
-_CURL_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_CURL_SHORT_VALUE_CHARS = frozenset(
-    {
-        "X",
-        "d",
-        "F",
-        "T",
-        "H",
-        "o",
-        "u",
-        "A",
-        "e",
-        "b",
-        "c",
-        "w",
-        "m",
-        "K",
-        "x",
-        "D",
-        "E",
-        "r",
-        "t",
-        "Y",
-        "y",
-        "z",
-    }
-)
-_CURL_SHORT_VALUE_FLAGS = frozenset(f"-{ch}" for ch in _CURL_SHORT_VALUE_CHARS)
-_CURL_LONG_VALUE_FLAGS = frozenset(
-    {
-        "--header",
-        "--output",
-        "--user",
-        "--user-agent",
-        "--referer",
-        "--cookie",
-        "--cookie-jar",
-        "--write-out",
-        "--data",
-        "--data-raw",
-        "--data-binary",
-        "--data-urlencode",
-        "--data-ascii",
-        "--json",
-        "--form",
-        "--form-string",
-        "--upload-file",
-        "--request",
-        "--connect-timeout",
-        "--max-time",
-        "--config",
-        "--cacert",
-        "--cert",
-        "--key",
-        "--proxy",
-        "--resolve",
-        "--connect-to",
-        "--interface",
-        "--retry",
-        "--retry-delay",
-        "--max-redirs",
-        "--dump-header",
-        "--oauth2-bearer",
-    }
-)
-_CURL_VALUE_FLAGS = _CURL_SHORT_VALUE_FLAGS | _CURL_LONG_VALUE_FLAGS
-_WGET_UPLOAD_FLAGS = ("--post-file", "--post-data", "--body-file", "--body-data")
-_PWSH_WEB_VALUE_PARAMS = (
-    "-method",
-    "-body",
-    "-infile",
-    "-outfile",
-    "-headers",
-    "-contenttype",
-    "-timeoutsec",
-    "-useragent",
-    "-form",
-)
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-_MD_IMAGE_RE = re.compile(
-    r"!\[[^\]]*\]\(\s*(?:<(https?://[^><\r\n]+)>|(https?://[^\s)\"']+))"
-    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)",
-    re.IGNORECASE,
-)
-_HTML_AUTO_URL_RE = re.compile(
-    r"<(?:img|iframe|script|link|source|audio|video|object|embed)\b[^>]*?\b"
-    r"(?:src|href|data)\s*=\s*(?:"
-    r"\"\s*(https?://[^\"\s>]+)\s*\""
-    r"|'\s*(https?://[^'\s>]+)\s*'"
-    r"|(https?://[^\s\"'>]+)"
-    r")",
-    re.IGNORECASE,
-)
-_ANY_HTTP_URL_RE = re.compile(r"https?://[^\s\"'<>`]+", re.IGNORECASE)
-_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
-_DRIVE_LETTER_RE = re.compile(r"^[A-Za-z]:[/\\]")
-_GIT_GLOBAL_VALUE_OPTS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
-_INLINE_SHELL_MUTATION_RE = re.compile(
-    r"\b(?:unlink|rmdir|rmtree|removedirs|write_text|write_bytes|replace|rename|renames|remove"
-    r"|move|copy|copy2|copyfile|copytree|truncate|symlink|link|chmod|chown|touch|mkdir|makedirs"
-    r"|write|writelines|system|popen|spawn\w*|run|call|check_call|check_output|Popen|exec|eval"
-    r"|compile|FileIO|fdopen|mkstemp|NamedTemporaryFile|ctypes|importlib|shutil|subprocess"
-    r"|__import__|getattr|setattr)\b"
-    r"|\bos\.(?:system|popen|spawn\w*|exec\w*|open|write|remove|unlink|rename|replace|rmdir|chmod|chown)\b"
-    r"|open\s*\([^)]*[\"'][rbt]*[wax+]"
-    r"|\bopen\s*\([^)]*mode\s*="
-    r"|\.open\s*\(",
-    re.IGNORECASE,
-)
-_INLINE_PYTHON_READONLY_RE = re.compile(
-    r"\.(?:read_text|read_bytes|exists|is_file|is_dir|stat)\s*\("
-    r"|(?:^|[^.])\bopen\s*\([^,)]+\)\s*\.\s*read(?:line|lines)?\s*\("
-)
-_MUTATING_FILE_VERBS = frozenset(
-    {
-        "rm",
-        "mv",
-        "cp",
-        "del",
-        "erase",
-        "ren",
-        "rename",
-        "remove-item",
-        "ri",
-        "move-item",
-        "mi",
-        "copy-item",
-        "cpi",
-        "set-content",
-        "sc",
-        "add-content",
-        "ac",
-        "clear-content",
-        "clc",
-        "out-file",
-        "truncate",
-        "unlink",
-        "chmod",
-        "chown",
-        "tee",
-        "perl",
-    }
-)
-
-
-@dataclass(frozen=True, slots=True)
-class _Segment:
-    tokens: tuple[str, ...]
-    raw_tokens: tuple[str, ...]
-    redirections: tuple[str, ...]
-    piped_in: bool
-    piped_out: bool
-    background: bool = False
-    # Shell nesting path: `()` is the top level, each wrapper or `$(...)` adds one level.
-    scope: tuple[int, ...] = ()
-    # Inside an `if`/`while`/`for`/`case` body, which may not run.
-    conditional: bool = False
-    # Inside a function body, which runs later from an unknown directory.
-    deferred: bool = False
-
-
-def _is_windows() -> bool:
-    return os.name == "nt"
-
-
-_GIT_BASH_DRIVE_RE = re.compile(r"^/([A-Za-z])(/|$)")
-
-
-def _strip_win32_device_prefix(posix_path: str) -> str:
-    """Strip Win32 device/extended-length prefixes (`\\\\?\\`, `\\\\.\\`, `\\\\?\\UNC\\`).
-
-    On Windows, also turn a Git Bash drive path (`/c/Users/x`) into `C:/Users/x`.
-    """
-    if _is_windows():
-        drive = _GIT_BASH_DRIVE_RE.match(posix_path)
-        if drive:
-            return f"{drive.group(1).upper()}:/{posix_path[drive.end() :]}"
-    lowered = posix_path.lower()
-    if lowered.startswith(("//?/unc/", "//./unc/")):
-        return "//" + posix_path[8:]
-    if posix_path.startswith(("//?/", "//./")):
-        return posix_path[4:]
-    return posix_path
-
-
-def _norm_win_segment(segment: str) -> str:
-    if segment in ("", ".", "..") or (len(segment) == 2 and segment[1] == ":"):
-        return segment
-    if len(segment) >= 2 and segment[0].isalpha() and segment[1] == ":":
-        drive, rest = segment[:2], segment[2:]
-    else:
-        drive, rest = "", segment
-    base = rest.split(":", 1)[0] if ":" in rest else rest
-    cleaned = base.rstrip(". ") or base
-    return f"{drive}{cleaned}"
-
-
-def _norm_win_segments(posix_path: str) -> str:
-    """On Windows, strip trailing dots/spaces and NTFS `:stream` suffixes per segment."""
-    if not posix_path or not _is_windows():
-        return posix_path
-    has_drive_root = len(posix_path) >= 3 and posix_path[0].isalpha() and posix_path[1:3] == ":/"
-    if has_drive_root:
-        # `..` can never climb above the drive root (`C:\..` is `C:\`), so normalize the rest.
-        rest = "/".join(_norm_win_segment(p) for p in posix_path[2:].split("/"))
-        return posix_path[:2] + posixpath.normpath("/" + rest.lstrip("/"))
-    parts = [_norm_win_segment(p) for p in posix_path.split("/")]
-    return posixpath.normpath("/".join(parts))
-
-
-def _normalize_input_path(path: str) -> str:
-    """Return normalized POSIX-slashed path without Win32 device prefixes or NTFS/dot quirks."""
-    return _norm_win_segments(_strip_win32_device_prefix(path.replace("\\", "/")))
-
-
-def _resolve_git_dir(git_marker: Path, wt_root: Path) -> Path | None:
-    try:
-        lines = git_marker.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return None
-    if not lines:
-        return None
-    first_line = lines[0].strip()
-    if not first_line.startswith("gitdir:"):
-        return None
-    raw_gitdir = first_line[len("gitdir:") :].strip()
-    if not raw_gitdir:
-        return None
-    gitdir = Path(raw_gitdir)
-    if not gitdir.is_absolute():
-        gitdir = wt_root / gitdir
-    try:
-        return gitdir.resolve()
-    except OSError:
-        return None
-
-
-def _linked_worktree_root(resolved_candidate: Path, resolved_root: Path) -> Path | None:
-    """Return the worktree root if `resolved_candidate` is inside a worktree of `resolved_root`."""
-    try:
-        worktrees_dir = (resolved_root / ".git" / "worktrees").resolve()
-    except OSError:
-        return None
-    for ancestor in (resolved_candidate, *resolved_candidate.parents):
-        git_marker = ancestor / ".git"
-        try:
-            if git_marker.is_dir():
-                return None
-            if not git_marker.is_file():
-                continue
-        except OSError:
-            return None
-        resolved_gitdir = _resolve_git_dir(git_marker, ancestor)
-        if resolved_gitdir is None:
-            return None
-        if resolved_gitdir != worktrees_dir and resolved_gitdir.is_relative_to(worktrees_dir):
-            return ancestor
-        return None
-    return None
-
-
-def repo_relative(path: str, cwd: str, root: Path = REPO_ROOT) -> str | None:
-    """Return POSIX path relative to `root` (or linked worktree), or None if outside."""
-    if not path:
-        return None
-    normalized = _normalize_input_path(path)
-    candidate = Path(normalized)
-    if not candidate.is_absolute():
-        base = _normalize_input_path(cwd) if cwd else ""
-        candidate = Path(base or root) / candidate
-    try:
-        resolved_candidate = candidate.resolve()
-        resolved_root = root.resolve()
-    except OSError:
-        return None
-    try:
-        rel = resolved_candidate.relative_to(resolved_root).as_posix()
-        return _norm_win_segments(rel)
-    except ValueError:
-        wt_root = _linked_worktree_root(resolved_candidate, resolved_root)
-        if wt_root is None:
-            return None
-        try:
-            rel = resolved_candidate.relative_to(wt_root.resolve()).as_posix()
-        except (OSError, ValueError):
-            return None
-        return _norm_win_segments(rel)
-
-
-def _norm_case(value: str) -> str:
-    return value.lower() if os.name == "nt" else value
-
-
-def _has_short_flag(token: str, letter: str) -> bool:
-    """True for single-dash flag clusters containing `letter` (`-f`, `-rf`, `-uf`)."""
-    return token.startswith("-") and not token.startswith("--") and letter in token[1:]
-
-
-def _split_top_level(
-    command: str, *, windows_syntax: bool = False
-) -> list[tuple[str, bool, bool, bool]]:
-    """Split into (segment_text, piped_in, piped_out, background) respecting quotes."""
-    posix_mode = os.name != "nt" and not windows_syntax
-    return [
-        (seg.text, seg.piped_in, seg.piped_out, seg.background)
-        for seg in _shell_tokens.split_top_level(
-            command,
-            windows_syntax=windows_syntax,
-            posix_mode=posix_mode,
-            respect_subshells=False,
-        )
-    ]
-
-
-def _tokenize(segment: str, *, windows_syntax: bool = False) -> tuple[list[str], list[str]]:
-    """Return (tokens, raw_tokens) surviving unbalanced quotes safely."""
-    posix_mode = os.name != "nt" and not windows_syntax
-    return _shell_tokens.tokenize_with_raw(
-        segment, windows_syntax=windows_syntax, posix_mode=posix_mode
+    from _guards_egress import (
+        _url_host as _url_host,
+    )
+    from _guards_integrity import (
+        _is_privileged_target as _is_privileged_target,
+    )
+    from _guards_integrity import (
+        _privileged_shell_reason as _privileged_shell_reason,
+    )
+    from _guards_integrity import (
+        _removal_and_destinations as _removal_and_destinations,
+    )
+    from _guards_integrity import (
+        _touches_protected_module as _touches_protected_module,
+    )
+    from _guards_paths import (
+        _has_short_flag as _has_short_flag,
+    )
+    from _guards_paths import (
+        _is_python_verb as _is_python_verb,
+    )
+    from _guards_paths import (
+        _linked_worktree_root as _linked_worktree_root,
+    )
+    from _guards_paths import (
+        _norm_case as _norm_case,
+    )
+    from _guards_paths import (
+        _norm_win_segment as _norm_win_segment,
+    )
+    from _guards_paths import (
+        _norm_win_segments as _norm_win_segments,
+    )
+    from _guards_paths import (
+        _parse_inline_python as _parse_inline_python,
+    )
+    from _guards_paths import (
+        _read_git_branch as _read_git_branch,
+    )
+    from _guards_paths import (
+        _resolve_git_dir as _resolve_git_dir,
+    )
+    from _guards_paths import (
+        _resolve_under as _resolve_under,
+    )
+    from _guards_paths import (
+        _resolved_str as _resolved_str,
+    )
+    from _guards_secrets import (
+        _is_loopback_url as _is_loopback_url,
+    )
+    from _guards_secrets import (
+        _is_sensitive_name as _is_sensitive_name,
+    )
+    from _guards_secrets import (
+        _safe_secret_settings as _safe_secret_settings,
+    )
+    from _guards_secrets import (
+        _shell_sensitive_target as _shell_sensitive_target,
+    )
+    from _guards_secrets import (
+        _url_payload_finding as _url_payload_finding,
+    )
+    from _guards_shell import (
+        _cd_literal_target as _cd_literal_target,
+    )
+    from _guards_shell import (
+        _check_git_danger as _check_git_danger,
+    )
+    from _guards_shell import (
+        _command_verb as _command_verb,
+    )
+    from _guards_shell import (
+        _extract_redirections as _extract_redirections,
+    )
+    from _guards_shell import (
+        _git_command as _git_command,
+    )
+    from _guards_shell import (
+        _inline_subshells as _inline_subshells,
+    )
+    from _guards_shell import (
+        _keyword_body as _keyword_body,
+    )
+    from _guards_shell import (
+        _parse_commands as _parse_commands,
+    )
+    from _guards_shell import (
+        _pwsh_scan as _pwsh_scan,
+    )
+    from _guards_shell import (
+        _segment_cwds as _segment_cwds,
+    )
+    from _guards_shell import (
+        _split_top_level as _split_top_level,
+    )
+    from _guards_shell import (
+        _strip_outer_quotes as _strip_outer_quotes,
+    )
+    from _guards_shell import (
+        _tokenize as _tokenize,
+    )
+    from _guards_shell import (
+        _unwrap_wrapper as _unwrap_wrapper,
+    )
+    from _guards_workflow import (
+        _check_git_workflow_push as _check_git_workflow_push,
+    )
+    from _guards_workflow import (
+        _resolve_git_workflow_segments as _resolve_git_workflow_segments,
     )
 
-
-def _extract_redirections(tokens: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Separate redirection targets (`<file`, `3> file`, `*> file`, `&> file`) from args."""
-    args, redirs = _shell_tokens.extract_redirections(tokens)
-    return tuple(args), tuple(redirs)
-
-
-def _inline_subshells(segment: str, *, windows_syntax: bool = False) -> list[str]:
-    """Extract commands embedded in backticks or $(...) outside single quotes."""
-    posix_mode = os.name != "nt" and not windows_syntax
-    return _shell_tokens.extract_subshells(
-        segment,
-        windows_syntax=windows_syntax,
-        posix_mode=posix_mode,
-        skip_ps_interp="dotted",
-    )
-
-
-def _strip_outer_quotes(text: str) -> str:
-    return _shell_tokens.strip_outer_quotes(text)
-
-
-def _raw_tail_args(raw_tokens: Sequence[str], *, split_params: bool = True) -> list[str]:
-    """Return raw post-verb tokens without redirections, leading env assigns, or grouping."""
-    return _shell_tokens.raw_tail_args(raw_tokens, split_params=split_params)
-
-
-def _unwrap_wrapper(seg: _Segment) -> str | None:
-    """If `seg` executes an inner shell script or command via a wrapper, return the inner text."""
-    return _shell_tokens.unwrap_wrapper_command(
-        seg.tokens, seg.raw_tokens, posix_mode=(os.name != "nt")
-    )
-
-
-def _pwsh_scan(rest: Sequence[str]) -> tuple[str | None, bool]:
-    """Return `(inner_command, uses_encoded_command)` while respecting outer host flags only."""
-    return _shell_tokens.pwsh_scan(rest)
-
-
-def _segment_verb(raw_tokens: Sequence[str]) -> str:
-    cleaned_tokens = [tok.strip("\"'") for tok in raw_tokens]
-    ungrouped = _ungroup(cleaned_tokens)
-    verb, _args = _shell_tokens.split_command_verb(ungrouped)
-    return verb
-
-
-_POSIX_ONLY_SHELLS = _RUNNER_SHELLS - {"bash.exe"}
-
-
-def _starts_with_posix_shell(command: str) -> bool:
-    _, raw_tokens = _tokenize(command, windows_syntax=True)
-    return _segment_verb(raw_tokens) in _POSIX_ONLY_SHELLS
-
-
-def _is_windows_verb(verb: str) -> bool:
-    return verb in _WINDOWS_SYNTAX_VERBS or verb.endswith((".exe", ".bat", ".cmd", ".ps1"))
-
-
-def _parse_commands(
-    command: str,
-    piped_in: bool = False,
-    depth: int = 0,
-    *,
-    windows_syntax: bool = False,
-    scope: tuple[int, ...] = (),
-    scope_ids: list[int] | None = None,
-    conditional: bool = False,
-    deferred: bool = False,
-) -> list[_Segment]:
-    if not command or depth > 5:
-        return []
-    ids = scope_ids if scope_ids is not None else [0]
-
-    def _child_scope() -> tuple[int, ...]:
-        ids[0] += 1
-        return (*scope, ids[0])
-
-    result: list[_Segment] = []
-    for seg_text, seg_piped_in, seg_piped_out, seg_background in _split_top_level(
-        command, windows_syntax=windows_syntax
-    ):
-        effective_piped_in = piped_in or seg_piped_in
-        tokens, raw_tokens = _tokenize(seg_text, windows_syntax=windows_syntax)
-        raw_verb = _segment_verb(raw_tokens)
-        uses_windows_syntax = windows_syntax or _is_windows_verb(raw_verb)
-        if not windows_syntax and os.name != "nt" and uses_windows_syntax:
-            resplit = _split_top_level(seg_text, windows_syntax=True)
-            if len(resplit) > 1:
-                result.extend(
-                    _parse_commands(
-                        seg_text,
-                        piped_in=effective_piped_in,
-                        depth=depth + 1,
-                        windows_syntax=True,
-                        scope=scope,
-                        scope_ids=ids,
-                        conditional=conditional,
-                        deferred=deferred,
-                    )
-                )
-                continue
-            tokens, raw_tokens = _tokenize(seg_text, windows_syntax=True)
-        clean_args, redirs = _extract_redirections(_ungroup(_split_param_values(tokens)))
-        seg = _Segment(
-            clean_args,
-            tuple(raw_tokens),
-            redirs,
-            effective_piped_in,
-            seg_piped_out,
-            seg_background,
-            scope,
-            conditional,
-            deferred,
-        )
-        if seg.tokens or seg.redirections:
-            result.append(seg)
-        body, body_kind = _keyword_body(seg_text, raw_verb, raw_tokens)
-        if body:
-            result.extend(
-                _parse_commands(
-                    body,
-                    piped_in=effective_piped_in,
-                    depth=depth + 1,
-                    windows_syntax=windows_syntax,
-                    scope=scope,
-                    scope_ids=ids,
-                    conditional=conditional or body_kind != "plain",
-                    deferred=deferred or body_kind == "function",
-                )
-            )
-        for inline in _inline_subshells(seg_text, windows_syntax=uses_windows_syntax):
-            result.extend(
-                _parse_commands(
-                    inline,
-                    piped_in=False,
-                    depth=depth + 1,
-                    windows_syntax=uses_windows_syntax,
-                    scope=_child_scope(),
-                    scope_ids=ids,
-                    conditional=conditional,
-                    deferred=deferred,
-                )
-            )
-        unwrapped = _unwrap_wrapper(seg)
-        if unwrapped:
-            child_windows = (
-                uses_windows_syntax
-                and (windows_syntax or raw_verb in _WINDOWS_SYNTAX_WRAPPERS)
-                and not (os.name != "nt" and _starts_with_posix_shell(unwrapped))
-            )
-            result.extend(
-                _parse_commands(
-                    unwrapped,
-                    piped_in=effective_piped_in,
-                    depth=depth + 1,
-                    windows_syntax=child_windows,
-                    scope=_child_scope(),
-                    scope_ids=ids,
-                    conditional=conditional,
-                    deferred=deferred,
-                )
-            )
-    return result
-
-
-def _keyword_body(seg_text: str, verb: str, raw_tokens: Sequence[str]) -> tuple[str | None, str]:
-    """Command text a compound command runs in this segment, and its kind."""
-    return _shell_tokens.extract_keyword_body(seg_text, verb, raw_tokens)
-
-
-def _split_param_values(tokens: Sequence[str]) -> list[str]:
-    """PowerShell `-Param:Value` becomes `-Param`, `Value` so every guard sees both parts."""
-    return _shell_tokens.split_param_values(tokens)
-
-
-def _ungroup(tokens: Sequence[str]) -> tuple[str, ...]:
-    """Drop scriptblock/grouping delimiters so `& { rm -rf x }` is inspected as `rm -rf x`."""
-    return _shell_tokens.ungroup_tokens(tokens)
-
-
-def _command_verb(tokens: Sequence[str]) -> tuple[str, tuple[str, ...]]:
-    return _shell_tokens.split_command_verb(tokens)
-
-
-_SecretSettings = tuple[
-    tuple[str, ...],
-    tuple[check_secrets.PatternRule, ...],
-    tuple[str, ...],
-    tuple[re.Pattern[str], ...],
-]
-_EMPTY_SECRET_SETTINGS: _SecretSettings = ((), (), (), ())
-_SecretConfigSignature = tuple[tuple[Path, int, int], ...]
-_SECRET_SETTINGS_WATCHED: dict[Path, tuple[Path, ...]] = {}
-_SECRET_SETTINGS_CACHE: dict[tuple[Path, _SecretConfigSignature], _SecretSettings] = {}
-
-
-def _stat_signature(paths: Sequence[Path]) -> _SecretConfigSignature:
-    entries: list[tuple[Path, int, int]] = []
-    for path in paths:
-        try:
-            st = path.stat()
-        except OSError:
-            entries.append((path, -1, -1))
-        else:
-            entries.append((path, st.st_mtime_ns, st.st_size))
-    return tuple(entries)
-
-
-def _secret_watched_paths(
-    target: Path, resolved_target: Path, packs: Sequence[str]
-) -> tuple[Path, ...]:
-    is_dotdir_cfg = target.parent.name == ".harness" and target.name == "config.toml"
-    config_root = target.parent.parent if is_dotdir_cfg else target.parent
-    local_layout = config.DOTDIR_LAYOUT if is_dotdir_cfg else config.detect_layout(config_root)
-    core_path = config_root / local_layout.core_rel
-    try:
-        resolved_core = core_path.resolve()
-    except OSError:
-        resolved_core = core_path
-    pack_paths: list[Path] = []
-    for name in packs:
-        pack_path = config_root / local_layout.packs_rel / name / config.PACK_FILE
-        try:
-            pack_paths.append(pack_path.resolve())
-        except OSError:
-            pack_paths.append(pack_path)
-    return (resolved_core, resolved_target, *pack_paths)
-
-
-def _evict_secret_cache(resolved_target: Path) -> None:
-    _SECRET_SETTINGS_WATCHED.pop(resolved_target, None)
-    for key in [k for k in _SECRET_SETTINGS_CACHE if k[0] == resolved_target]:
-        del _SECRET_SETTINGS_CACHE[key]
-
-
-def _safe_secret_settings(config_path: Path | None, root: Path = REPO_ROOT) -> _SecretSettings:
-    """Project secret settings; an invalid harness.toml falls back to the builtin patterns."""
-    target = config.resolve_config_path(root, config_path)
-    if not target.is_file():
-        return _EMPTY_SECRET_SETTINGS
-    try:
-        resolved_target = target.resolve()
-    except OSError:
-        return _EMPTY_SECRET_SETTINGS
-
-    watched = _SECRET_SETTINGS_WATCHED.get(resolved_target)
-    if watched is not None:
-        cached = _SECRET_SETTINGS_CACHE.get((resolved_target, _stat_signature(watched)))
-        if cached is not None:
-            return cached
-
-    try:
-        cfg = config.load(target)
-    except (config.ConfigError, OSError):
-        _evict_secret_cache(resolved_target)
-        return _EMPTY_SECRET_SETTINGS
-
-    settings: _SecretSettings = (
-        cfg.exempt_paths,
-        cfg.extra_patterns,
-        cfg.safe_values,
-        cfg.safe_value_patterns,
-    )
-    new_watched = _secret_watched_paths(target, resolved_target, cfg.packs)
-    sig = _stat_signature(new_watched)
-    _evict_secret_cache(resolved_target)
-    _SECRET_SETTINGS_WATCHED[resolved_target] = new_watched
-    _SECRET_SETTINGS_CACHE[(resolved_target, sig)] = settings
-    return settings
-
-
-_INTERNAL_CONVERSATION_TOOLS = frozenset({"send_message", "post_message", "exit_plan_mode"})
+_PR_MCP_TOOL_SUBSTRINGS = ("create_pull_request", "open_pull_request", "create_pr")
 
 
 def secret_in_write(
     event: Event, config_path: Path | None = None, root: Path = REPO_ROOT
 ) -> str | None:
-    """Guard 1: block literal secrets on writes, subagents, and in unknown/MCP tool arguments.
-
-    Writes also refuse unignored credential files. For `subagent` tools (invoke_subagent,
-    swarm, Agent, Task) and `other` tools (MCP servers, messaging), `payload.parse` puts
-    every argument string in `content`, so a secret cannot leave the session or be passed to
-    a subagent.
-    """
+    """Guard 1: block literal secrets on writes, subagents, and in unknown/MCP tool arguments."""
     if event.kind not in ("write", "other", "subagent"):
         return None
-    exempt, extra, safe_values, safe_patterns = _safe_secret_settings(config_path, root)
-    target_rel = "write" if event.kind == "write" else event.tool or "tool-call"
-    for path in event.paths if event.kind == "write" else ():
-        name = Path(_normalize_input_path(path)).name
-        rel = repo_relative(path, event.cwd, root) or name
-        if check_secrets.is_excluded(rel, name, exempt):
-            continue
-        target_rel = rel
-        if check_secrets.is_sensitive_file(name):
-            return f"refusing to write credential file `{name}` via agent tools."
-    if not event.content:
-        return None
-    if (
-        event.kind == "write"
-        and event.paths
-        and all(
-            check_secrets.is_excluded(
-                repo_relative(p, event.cwd, root) or Path(_normalize_input_path(p)).name,
-                Path(_normalize_input_path(p)).name,
-                exempt,
-            )
-            for p in event.paths
-        )
-    ):
-        return None
-    # Project safe-value patterns release only file writes: a tool or subagent argument leaves the
-    # session, so a vault-key name there is never assumed harmless.
-    applied = safe_patterns if event.kind == "write" else ()
-    findings = check_secrets.scan_text(event.content, target_rel, extra, safe_values, applied)
-    if event.tool in _INTERNAL_CONVERSATION_TOOLS:
-        findings = [
-            f
-            for f in findings
-            if f.rule not in check_secrets._SAFE_PATTERN_RULES  # pyright: ignore[reportPrivateUsage]
-        ]
-    if not findings:
-        return None
-    summary = ", ".join(f"{f.rule}@L{f.line}" for f in findings[:4])
-    return (
-        f"content contains potential secret ({summary}); load it from env/ADC or mark a "
-        f"proven false positive with `{check_secrets.ALLOW_MARKER}`."
-    )
+    import _guards_secrets
 
-
-def _is_sensitive_name(token: str) -> bool:
-    """Check whether `token` names a sensitive credential file or glob like `.env*`."""
-    cleaned = token.strip().strip("\"'").replace("\\", "/")
-    if not cleaned:
-        return False
-    name = cleaned.rsplit("/", 1)[-1]
-    # `.ENV`, `.env.` and `.env::$DATA` all open the same NTFS file as `.env`.
-    lowered = check_secrets.canonical_name(name)
-    if not name or lowered in check_secrets.SENSITIVE_FILE_EXCEPTIONS:
-        return False
-    if lowered == ".env*" or lowered.startswith(".env.") or lowered == ".env":
-        return True
-    if any(ch in name for ch in ("(", ")", "{", "}", " ")):
-        return False
-    if name.startswith("."):
-        return False
-    return check_secrets.is_sensitive_file(name)
-
-
-def _shell_sensitive_target(seg: _Segment, cwd: str, root: Path = REPO_ROOT) -> str | None:
-    verb, args = _command_verb(seg.tokens)
-    for redir in seg.redirections:
-        if _is_sensitive_name(redir):
-            return redir
-    if not verb:
-        return None
-    if verb in _PROSE_CMDS:
-        return None
-    if not seg.redirections:
-        if verb == "test-path":
-            return None
-        if verb in ("git", "git.exe") and _git_subcommand(args)[0] in (
-            "status",
-            "check-ignore",
-            "ls-files",
-        ):
-            return None
-    if verb in ("jq", "yq") or verb in _SEARCH_CMDS:
-        # The first positional argument is a filter or pattern, not a file.
-        candidates = [a for a in args if not a.startswith("-")][1:]
-    else:
-        candidates = list(args)
-
-    skip_next = False
-    for index, tok in enumerate(candidates):
-        if skip_next:
-            skip_next = False
-            continue
-        if verb == "git" and tok in ("-m", "--message", "-F"):
-            skip_next = True
-            continue
-        if verb == "git" and tok.startswith("--message="):
-            continue
-        if _is_python_verb(verb):
-            inline_match = _PYTHON_INLINE_FLAG_RE.fullmatch(tok)
-            if inline_match is not None:
-                code = inline_match.group(1) or (
-                    candidates[index + 1] if index + 1 < len(candidates) else ""
-                )
-                for part in re.findall(r"[\"']([^\"']+)[\"']", code):
-                    if _is_sensitive_name(part) and part.lower().startswith(".env"):
-                        return part
-                if not inline_match.group(1):
-                    skip_next = True
-                continue
-        if verb in ("curl", "curl.exe") and "@" in tok and _is_sensitive_name(tok.split("@", 1)[1]):
-            return tok.split("@", 1)[1]
-        if tok.startswith("-") and "," not in tok:
-            continue
-        for piece in tok.split(","):
-            piece = piece.strip()
-            if _is_sensitive_name(piece):
-                return piece
-            if (
-                verb in ("curl", "curl.exe")
-                and "@" in piece
-                and _is_sensitive_name(piece.split("@", 1)[1])
-            ):
-                return piece
-            if (
-                verb in ("git", "git.exe")
-                and ":" in piece
-                and not _DRIVE_LETTER_RE.match(piece)
-                and _is_sensitive_name(piece.rsplit(":", 1)[-1])
-            ):
-                return piece
-            cleaned = piece.strip("\"'").replace("\\", "/")
-            if cleaned and check_secrets.is_sensitive_file(cleaned.rsplit("/", 1)[-1]):
-                base = Path(cwd or root)
-                try:
-                    if (base / cleaned).is_file():
-                        return piece
-                except OSError:
-                    pass
-    return None
+    return _guards_secrets.secret_in_write(event, config_path, root)
 
 
 def sensitive_file(event: Event, root: Path = REPO_ROOT) -> str | None:
     """Guard 2: block reads/searches on credential files or ignored files."""
-    if event.include_ignored:
-        return "search requested ignored files (`include_ignored=true`); ask the human first."
-    if event.kind in ("read", "search"):
-        for path in event.paths:
-            for piece in path.split(","):
-                if _is_sensitive_name(piece):
-                    return (
-                        f"access to sensitive file `{piece}` is blocked; inspect non-secret "
-                        "config or `.env.example`."
-                    )
-    if event.kind == "shell" and event.command:
-        for seg in _parse_commands(event.command):
-            hit = _shell_sensitive_target(seg, event.cwd, root)
-            if hit:
-                return f"shell access to sensitive file `{hit}` is blocked."
-    return None
-
-
-# Subcommands whose `--no-verify` skips hooks, mapped to options that consume the next token.
-_GIT_NO_VERIFY_VALUE_OPTS: dict[str, frozenset[str]] = {
-    "commit": frozenset({"-m", "-F", "-C", "-c", "--message", "--file"}),
-    "push": frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"}),
-    "merge": frozenset(
-        {"-m", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--into-name"}
-    ),
-    "pull": frozenset({"-s", "--strategy", "-X", "--strategy-option"}),
-    "rebase": frozenset({"-s", "--strategy", "-X", "--strategy-option", "--onto", "-x", "--exec"}),
-    "am": frozenset({"--patch-format", "--resolvemsg"}),
-}
-
-
-def _check_git_danger(args: tuple[str, ...]) -> str | None:
-    i = 0
-    while i < len(args):
-        tok = args[i]
-        if tok == "-c" and i + 1 < len(args):
-            if "hookspath" in args[i + 1].lower():
-                return (
-                    "`git -c core.hooksPath=...` bypasses repository hooks; run with active hooks."
-                )
-            i += 2
-            continue
-        if tok in _GIT_GLOBAL_VALUE_OPTS:
-            i += 2
-            continue
-        if tok.startswith("-"):
-            if tok.startswith("-c") and "hookspath" in tok.lower():
-                return "`git -c core.hooksPath=...` bypasses repository hooks."
-            i += 1
-            continue
-        break
-    if i >= len(args):
+    if not event.include_ignored and event.kind not in ("read", "search", "shell"):
         return None
-    sub = args[i]
-    rest = args[i + 1 :]
+    import _guards_secrets
 
-    if sub in _GIT_NO_VERIFY_VALUE_OPTS:
-        skip = False
-        for tok in rest:
-            if skip:
-                skip = False
-                continue
-            if tok == "--":
-                break
-            if tok in _GIT_NO_VERIFY_VALUE_OPTS[sub]:
-                skip = True
-                continue
-            # git accepts unambiguous long-option prefixes (`--no-verif`); `-n` is the same
-            # flag only for `commit` (in `push` it is `--dry-run`, in `merge`/`rebase` `--no-stat`).
-            if (tok.startswith("--no-veri") and "--no-verify".startswith(tok)) or (
-                sub == "commit" and _has_short_flag(tok, "n")
-            ):
-                return f"`git {sub} --no-verify` bypasses git hooks."
+    return _guards_secrets.sensitive_file(event, root)
 
-    if sub == "push":
-        for tok in rest:
-            if tok in ("-f", "--force", "--force-with-lease", "--force-if-includes", "--mirror"):
-                return (
-                    "`git push` with force/mirror flags can overwrite remote history; "
-                    "confirm with human."
-                )
-            if _has_short_flag(tok, "f"):
-                return (
-                    f"`git push {tok}` performs a force push; ask the human before rewriting "
-                    "remote history."
-                )
-            if not tok.startswith("-") and tok.startswith(("+", ":")):
-                return (
-                    f"`git push` refspec `{tok}` rewrites/deletes remote refs; confirm with human."
-                )
-            if tok == "--delete" or _has_short_flag(tok, "d"):
-                return "`git push --delete` deletes remote refs; confirm with the human first."
-    elif sub == "reset":
-        if "--hard" in rest:
-            return "`git reset --hard` discards uncommitted work irreversibly."
-    elif sub == "clean":
-        has_force = any(t == "--force" or _has_short_flag(t, "f") for t in rest)
-        has_dry_run = any(t == "--dry-run" or _has_short_flag(t, "n") for t in rest)
-        if has_force and not has_dry_run:
-            return (
-                "`git clean` with force deletes untracked files irreversibly; run `-n` dry-run "
-                "instead."
-            )
-    elif sub == "branch":
-        has_delete = any(t == "--delete" or _has_short_flag(t, "d") for t in rest)
-        has_capital_d = any(_has_short_flag(t, "D") for t in rest)
-        has_force = has_capital_d or any(t == "--force" or _has_short_flag(t, "f") for t in rest)
-        if has_force and (has_delete or has_capital_d):
-            return (
-                "`git branch -D` force-deletes unmerged branches; use lowercase `-d` or ask human."
-            )
-    elif sub == "config":
-        return _check_git_danger_config(rest)
+
+def privileged_config(event: Event, root: Path = REPO_ROOT) -> str | None:
+    """Guard 3: keep hooks, core.toml, baseline.json, packs, kit rules, MCP & global human-owned."""
+    if event.kind == "write" or (event.kind == "shell" and event.command):
+        import _guards_integrity
+
+        return _guards_integrity.privileged_config(event, root)
     return None
-
-
-_GIT_CONFIG_WRITE_FLAGS = frozenset(
-    {
-        "--unset",
-        "--unset-all",
-        "--add",
-        "--replace-all",
-        "--edit",
-        "-e",
-        "--rename-section",
-        "--remove-section",
-    }
-)
-_GIT_CONFIG_READ_FLAGS = frozenset(
-    {
-        "--get",
-        "--get-all",
-        "--get-regexp",
-        "--get-urlmatch",
-        "--list",
-        "-l",
-        "--get-color",
-        "--get-colorbool",
-    }
-)
-_SAFE_CACHE_DIR_NAMES = frozenset({".pytest_cache", "__pycache__", ".ruff_cache", ".mypy_cache"})
-
-
-def _is_safe_rm_rf_target(target: str) -> bool:
-    """True only for explicit cache directories or subdirectories inside `scratch/`."""
-    cleaned = target.strip("\"'").replace("\\", "/").rstrip("/")
-    if not cleaned or any(ch in _DYNAMIC_PATH_CHARS for ch in cleaned):
-        return False
-    parts = [p for p in cleaned.split("/") if p and p != "."]
-    if not parts or ".." in parts:
-        return False
-    return parts[-1] in _SAFE_CACHE_DIR_NAMES or "scratch" in parts[:-1]
-
-
-def _rm_rf_targets_all_safe(args: Sequence[str]) -> bool:
-    """True when `rm -rf` has at least one target and every target is a safe cache/scratch path."""
-    targets: list[str] = []
-    after_dash_dash = False
-    for tok in args:
-        if not after_dash_dash and tok == "--":
-            after_dash_dash = True
-            continue
-        if not after_dash_dash and tok.startswith("-"):
-            continue
-        targets.append(tok)
-    return bool(targets) and all(_is_safe_rm_rf_target(t) for t in targets)
-
-
-def _check_git_danger_config(rest: Sequence[str]) -> str | None:
-    if any(t in _GIT_CONFIG_WRITE_FLAGS for t in rest):
-        return "modifying git config (`git config` write) requires explicit human approval."
-    if any(t in _GIT_CONFIG_READ_FLAGS for t in rest):
-        return None
-    positional = [t for t in rest if not t.startswith("-")]
-    if len(positional) >= 2:
-        return "modifying git config (`git config` assignment) requires explicit human approval."
-    return None
-
-
-_PWSH_REMOVE_ITEM_VERBS = frozenset(
-    {"remove-item", "ri", "rm", "rm.exe", "rmdir", "rd", "del", "erase"}
-)
-
-
-def _is_pwsh_remove_param_token(raw_tok: str) -> bool:
-    tok = _strip_outer_quotes(raw_tok)
-    raw_name, sep, _ = tok.lower().partition(":")
-    if sep and raw_name.startswith("-"):
-        return True
-    if len(raw_name) >= 3 and raw_name.startswith("-r") and "-recurse".startswith(raw_name):
-        return True
-    if len(raw_name) >= 3 and raw_name.startswith("-f") and "-force".startswith(raw_name):
-        return True
-    return len(raw_name) >= 3 and raw_name.startswith("-fi") and "-filter".startswith(raw_name)
-
-
-def _has_pwsh_recurse_and_force(raw_args: Sequence[str]) -> bool:
-    has_rec = False
-    has_force = False
-    for raw_tok in raw_args:
-        tok = _strip_outer_quotes(raw_tok)
-        if tok == "--":
-            break
-        raw_name, sep, raw_val = tok.lower().partition(":")
-        if sep and raw_val.strip("\"'") in ("$false", "false", "0"):
-            continue
-        if raw_name.startswith("-r") and "-recurse".startswith(raw_name):
-            has_rec = True
-        if len(raw_name) >= 3 and raw_name.startswith("-f") and "-force".startswith(raw_name):
-            has_force = True
-    return has_rec and has_force
 
 
 def dangerous_shell(event: Event) -> str | None:
     """Guard 4: block destructive shell, git, PowerShell, and cmd operations."""
     if event.kind != "shell" or not event.command:
         return None
-    for seg in _parse_commands(event.command):
-        verb, args = _command_verb(seg.tokens)
-        if not verb:
-            continue
-        if verb in ("git", "git.exe"):
-            git_reason = _check_git_danger(args)
-            if git_reason:
-                return git_reason
-        raw_args = _raw_tail_args(seg.raw_tokens, split_params=False)
-        if verb in ("rm", "rm.exe"):
-            posix_tokens = [
-                _strip_outer_quotes(t) for t in raw_args if not _is_pwsh_remove_param_token(t)
-            ]
-            has_rec = any(
-                t == "--recursive" or _has_short_flag(t, "r") or _has_short_flag(t, "R")
-                for t in posix_tokens
-            )
-            has_force = any(t == "--force" or _has_short_flag(t, "f") for t in posix_tokens)
-            if has_rec and has_force and not _rm_rf_targets_all_safe(args):
-                return "`rm -rf` deletes directory trees without confirmation."
-        if verb in _PWSH_REMOVE_ITEM_VERBS and _has_pwsh_recurse_and_force(raw_args):
-            cleaned_raw = [_strip_outer_quotes(t) for t in raw_args]
-            has_pwsh_filter = any(
-                t.lower().startswith(("-fi", "-inc", "-exc")) for t in cleaned_raw
-            )
-            if not (
-                verb in ("rm", "rm.exe")
-                and not has_pwsh_filter
-                and _rm_rf_targets_all_safe(cleaned_raw)
-            ):
-                return "`Remove-Item -Recurse -Force` deletes directory trees without confirmation."
-        if verb in ("rd", "rd.exe", "rmdir", "rmdir.exe", "del", "del.exe", "erase", "erase.exe"):
-            switches: set[str] = set()
-            for tok in args:
-                low = tok.lower()
-                if low.startswith("/"):
-                    for part in low.split("/"):
-                        if part:
-                            switches.add(f"/{part}")
-            if "/s" in switches and "/q" in switches:
-                return f"`{verb} /s /q` deletes directory trees silently."
-        if verb in _RUNNER_PWSH and _pwsh_scan(args)[1]:
-            return (
-                f"`{verb} -EncodedCommand` hides the command from the guards and from review; "
-                "run the plain command instead."
-            )
-    return None
+    import _guards_shell
 
-
-def _is_remote_rsync_or_scp(arg: str) -> bool:
-    if ":" not in arg or _DRIVE_LETTER_RE.match(arg):
-        return False
-    host, _, rest = arg.partition(":")
-    if not host or host.startswith(("/", ".", "\\")):
-        return False
-    return bool(rest or "@" in host)
-
-
-def _has_space_or_control(text: str) -> bool:
-    return any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text)
-
-
-def _is_loopback_host(host: str) -> bool:
-    cleaned = host.strip().lower()
-    if not cleaned:
-        return False
-    if _has_space_or_control(cleaned) or any(ch in cleaned for ch in ("\\", "/", "@", "?", "#")):
-        return False
-    if cleaned in _LOOPBACK_HOSTS:
-        return True
-    try:
-        parsed = urlparse(f"http://{cleaned}")
-        _ = parsed.port
-    except ValueError:
-        return False
-    return (
-        parsed.path == ""
-        and parsed.params == ""
-        and parsed.query == ""
-        and parsed.fragment == ""
-        and "@" not in parsed.netloc
-        and parsed.username is None
-        and parsed.password is None
-        and (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
-    )
-
-
-def _is_loopback_url(url: str) -> bool:
-    if not url or "\\" in url or _has_space_or_control(url):
-        return False
-    try:
-        parsed = urlparse(url)
-        _ = parsed.port
-    except ValueError:
-        return False
-    if "@" in parsed.netloc or parsed.username is not None or parsed.password is not None:
-        return False
-    return parsed.scheme.lower() in ("http", "https") and (
-        (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
-    )
-
-
-def _url_host(url: str) -> str:
-    try:
-        return urlparse(url).netloc or "remote host"
-    except ValueError:
-        return "remote host"
-
-
-def _collect_pwsh_targets(args: Sequence[str]) -> list[str]:
-    targets: list[str] = []
-    idx = 0
-    after_dash_dash = False
-    while idx < len(args):
-        tok = args[idx]
-        if not after_dash_dash and tok == "--":
-            after_dash_dash = True
-            idx += 1
-            continue
-        if after_dash_dash:
-            targets.append(tok)
-            idx += 1
-            continue
-        colon = _PWSH_COLON_PARAM_RE.match(tok)
-        if colon is not None:
-            name, val = colon.group(1), colon.group(2)
-            if _pwsh_param(name, "-uri", prefixes=True):
-                targets.append(val)
-            idx += 1
-            continue
-        if _pwsh_param(tok, "-uri", prefixes=True):
-            if idx + 1 < len(args):
-                targets.append(args[idx + 1])
-            idx += 2
-            continue
-        if any(_pwsh_param(tok, p, prefixes=True) for p in _PWSH_WEB_VALUE_PARAMS):
-            idx += 2
-            continue
-        if tok.startswith("-"):
-            idx += 1
-            continue
-        targets.append(tok)
-        idx += 1
-    return targets
-
-
-def _parse_curl_short_value_opt(tok: str) -> tuple[str, str] | None:
-    """Return `(flag_char, attached_value)` for the active value-taking short option in `tok`."""
-    if not tok.startswith("-") or tok.startswith("--") or len(tok) <= 1:
-        return None
-    for pos, ch in enumerate(tok[1:]):
-        if ch in _CURL_SHORT_VALUE_CHARS:
-            return ch, tok[1 + pos + 1 :]
-    return None
-
-
-def _is_curl_routing_override_long_opt(opt_low: str) -> bool:
-    return opt_low in ("--config", "--connect-to", "--resolve") or opt_low.startswith(
-        ("--proxy", "--preproxy", "--socks")
-    )
-
-
-def _collect_curl_targets(args: Sequence[str]) -> list[str]:
-    targets: list[str] = []
-    idx = 0
-    after_dash_dash = False
-    while idx < len(args):
-        tok = args[idx]
-        if not after_dash_dash and tok == "--":
-            after_dash_dash = True
-            idx += 1
-            continue
-        if after_dash_dash:
-            targets.append(tok)
-            idx += 1
-            continue
-        short_opt = _parse_curl_short_value_opt(tok)
-        if short_opt is not None:
-            flag_char, attached = short_opt
-            if flag_char in ("x", "K"):
-                return []
-            idx += 1 if attached else 2
-            continue
-        if tok.startswith("--"):
-            opt_name, has_eq, opt_val = tok.partition("=")
-            opt_low = opt_name.lower()
-            if _is_curl_routing_override_long_opt(opt_low):
-                return []
-            if opt_low == "--url":
-                if has_eq:
-                    targets.append(opt_val)
-                    idx += 1
-                else:
-                    if idx + 1 < len(args):
-                        targets.append(args[idx + 1])
-                    idx += 2
-                continue
-            if not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
-                idx += 2
-                continue
-            idx += 1
-            continue
-        if tok.startswith("-"):
-            idx += 1
-            continue
-        targets.append(tok)
-        idx += 1
-    return targets
-
-
-def _is_loopback_only_target(args: Sequence[str], *, is_pwsh: bool = False) -> bool:
-    targets = _collect_pwsh_targets(args) if is_pwsh else _collect_curl_targets(args)
-    if not targets:
-        return False
-    if not all(_is_loopback_url(target) for target in targets):
-        return False
-    for tok in args:
-        for match in _ANY_HTTP_URL_RE.finditer(tok):
-            if not _is_loopback_url(match.group(0).rstrip("),;")):
-                return False
-    return True
-
-
-def _curl_has_file_upload(args: Sequence[str]) -> bool:
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if tok == "--":
-            break
-        short_opt = _parse_curl_short_value_opt(tok)
-        if short_opt is not None:
-            flag_char, attached = short_opt
-            if flag_char in ("F", "T"):
-                return True
-            val = attached if attached else (args[idx + 1] if idx + 1 < len(args) else "")
-            if flag_char == "d" and val.lstrip("\"'").startswith(("@", "=@")):
-                return True
-            idx += 1 if attached else 2
-            continue
-        if tok.startswith("--"):
-            opt_name, has_eq, opt_val = tok.partition("=")
-            opt_low = opt_name.lower()
-            if opt_low in ("--form", "--form-string", "--upload-file"):
-                return True
-            if opt_low in _CURL_UPLOAD_FLAGS:
-                val = opt_val if has_eq else (args[idx + 1] if idx + 1 < len(args) else "")
-                cleaned = val.lstrip("\"'")
-                if cleaned.startswith(("@", "=@")) or (
-                    opt_low == "--data-urlencode" and "@" in cleaned
-                ):
-                    return True
-                idx += 1 if has_eq else 2
-                continue
-            if not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
-                idx += 2
-                continue
-        idx += 1
-    return False
-
-
-def _wget_upload(seg: _Segment, args: Sequence[str]) -> str | None:
-    if seg.piped_in:
-        return "`wget` upload/POST options are blocked; save or inspect a local file instead."
-    for i, tok in enumerate(args):
-        low = tok.lower()
-        if low in _WGET_UPLOAD_FLAGS or any(low.startswith(f"{f}=") for f in _WGET_UPLOAD_FLAGS):
-            return "`wget` upload/POST options are blocked; save or inspect a local file instead."
-        method = ""
-        if low == "--method" and i + 1 < len(args):
-            method = args[i + 1]
-        elif low.startswith("--method="):
-            method = tok.split("=", 1)[1]
-        if method.strip("\"'").upper() in _CURL_WRITE_METHODS:
-            return "`wget` upload/POST options are blocked; save or inspect a local file instead."
-    return None
-
-
-def _is_node_verb(verb: str) -> bool:
-    return bool(_NODE_VERB_RE.fullmatch(verb))
-
-
-def _parse_inline_node(verb: str, args: Sequence[str]) -> tuple[bool, str, tuple[str, ...]] | None:
-    """Return `(has_code, code, extra_args)` for `node [-flags] -e/--eval/-p/--print ...`."""
-    if not _is_node_verb(verb):
-        return None
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        low = tok.lower()
-        if tok in ("--", "-") or not tok.startswith("-"):
-            return None
-        if low in ("--eval", "--print"):
-            if idx + 1 < len(args):
-                return True, args[idx + 1], tuple(args[idx + 2 :])
-            return False, "", ()
-        if low.startswith(("--eval=", "--print=")):
-            return True, tok.split("=", 1)[1], tuple(args[idx + 1 :])
-        if tok.startswith("--") and "=" in tok:
-            idx += 1
-            continue
-        inline_match = _NODE_INLINE_FLAG_RE.fullmatch(tok)
-        if inline_match is not None:
-            attached = inline_match.group(1)
-            if attached:
-                return True, attached, tuple(args[idx + 1 :])
-            if idx + 1 < len(args):
-                return True, args[idx + 1], tuple(args[idx + 2 :])
-            return False, "", ()
-        if tok in _NODE_VALUE_FLAGS or low in _NODE_VALUE_FLAGS:
-            idx += 2
-            continue
-        idx += 1
-    return None
-
-
-def _inline_targets_all_loopback(combined: str) -> bool:
-    if _NON_HTTP_SCHEME_RE.search(combined):
-        return False
-    urls = [m.group(0).rstrip("),;'\"") for m in _ANY_HTTP_URL_RE.finditer(combined)]
-    if not urls or not all(_is_loopback_url(url) for url in urls):
-        return False
-    for match in _INLINE_HOST_ARG_RE.finditer(combined):
-        host = match.group(1) or match.group(2) or ""
-        if not _is_loopback_host(host):
-            return False
-    return True
-
-
-def _inline_http_egress(verb: str, args: Sequence[str]) -> str | None:
-    py_parsed = _parse_inline_python(verb, args)
-    if py_parsed is not None:
-        has_code, code, extra_args = py_parsed
-        if has_code and _INLINE_PYTHON_HTTP_RE.search(code):
-            combined = f"{code} {' '.join(extra_args)}"
-            if not _inline_targets_all_loopback(combined):
-                return (
-                    f"inline `{verb}` HTTP client targeting non-loopback or dynamic destination "
-                    "is blocked; use local files or loopback endpoints."
-                )
-        return None
-    node_parsed = _parse_inline_node(verb, args)
-    if node_parsed is not None:
-        has_code, code, extra_args = node_parsed
-        if has_code and _INLINE_NODE_HTTP_RE.search(code):
-            combined = f"{code} {' '.join(extra_args)}"
-            if not _inline_targets_all_loopback(combined):
-                return (
-                    f"inline `{verb}` HTTP client targeting non-loopback or dynamic destination "
-                    "is blocked; use local files or loopback endpoints."
-                )
-    return None
+    return _guards_shell.dangerous_shell(event)
 
 
 def data_egress(event: Event) -> str | None:
     """Guard 5: block outbound file uploads, piped network sends, and raw sockets."""
     if event.kind != "shell" or not event.command:
         return None
-    for seg in _parse_commands(event.command):
-        verb, args = _command_verb(seg.tokens)
-        if not verb:
-            continue
-        if verb in _NETWORK_UPLOAD_CMDS:
-            return (
-                f"`{verb}` opens raw network channels; verify data handling or save to a local "
-                "file instead."
-            )
-        if verb in ("curl", "curl.exe"):
-            reason = _curl_upload(seg, args)
-            if reason:
-                return reason
-        if verb in ("wget", "wget.exe"):
-            reason = _wget_upload(seg, args)
-            if reason:
-                return reason
-        # In Windows PowerShell `curl` and `wget` are aliases of Invoke-WebRequest.
-        if verb in _PWSH_WEB_CMDS or verb in ("curl", "wget"):
-            reason = _pwsh_web_upload(verb, args, piped_in=seg.piped_in)
-            if reason:
-                return reason
-        if verb in ("scp", "rsync"):
-            positional = [t for t in args if not t.startswith("-")]
-            if len(positional) >= 2 and _is_remote_rsync_or_scp(positional[-1]):
-                return (
-                    f"`{verb}` upload to remote target `{positional[-1]}` is blocked; keep "
-                    "artifacts in a local file."
-                )
-        inline_reason = _inline_http_egress(verb, args)
-        if inline_reason:
-            return inline_reason
-    return None
+    import _guards_egress
 
-
-def _curl_write_method(args: Sequence[str]) -> str | None:
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if tok == "--":
-            break
-        method = ""
-        short_opt = _parse_curl_short_value_opt(tok)
-        if short_opt is not None:
-            flag_char, attached = short_opt
-            if flag_char == "X":
-                method = attached if attached else (args[idx + 1] if idx + 1 < len(args) else "")
-            idx += 1 if attached else 2
-        elif tok.startswith("--"):
-            opt_name, has_eq, opt_val = tok.partition("=")
-            opt_low = opt_name.lower()
-            if opt_low == "--request":
-                method = opt_val if has_eq else (args[idx + 1] if idx + 1 < len(args) else "")
-                idx += 1 if has_eq else 2
-            elif not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
-                idx += 2
-            else:
-                idx += 1
-        else:
-            idx += 1
-        if method.strip("\"'").upper() in _CURL_WRITE_METHODS:
-            return method.strip("\"'")
-    return None
-
-
-def _curl_has_upload_flag(args: Sequence[str]) -> bool:
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if tok == "--":
-            break
-        short_opt = _parse_curl_short_value_opt(tok)
-        if short_opt is not None:
-            flag_char, attached = short_opt
-            if f"-{flag_char}" in _CURL_UPLOAD_SHORT_FLAGS:
-                return True
-            idx += 1 if attached else 2
-            continue
-        if tok.startswith("--"):
-            opt_name, has_eq, _ = tok.partition("=")
-            opt_low = opt_name.lower()
-            if opt_low in _CURL_UPLOAD_FLAGS:
-                return True
-            if not has_eq and opt_low in _CURL_LONG_VALUE_FLAGS:
-                idx += 2
-                continue
-        idx += 1
-    return False
-
-
-def _curl_upload(seg: _Segment, args: tuple[str, ...]) -> str | None:
-    if seg.piped_in:
-        return "piping content into `curl` can exfiltrate data; write to a local file instead."
-    if _curl_has_file_upload(args):
-        return "`curl` upload flags are blocked; inspect or save to a local file instead."
-    if _is_loopback_only_target(args):
-        return None
-    if _curl_has_upload_flag(args):
-        return "`curl` upload flags are blocked; inspect or save to a local file instead."
-    method = _curl_write_method(args)
-    if method:
-        return f"`curl -X {method}` outbound write is blocked; use local files instead."
-    return None
-
-
-def _pwsh_param(tok: str, full: str, *, prefixes: bool) -> bool:
-    """`tok` names the PowerShell parameter `full`; cmdlets also accept unique prefixes."""
-    lowered = tok.lower()
-    if lowered == full:
-        return True
-    return prefixes and len(lowered) >= 2 and full.startswith(lowered)
-
-
-def _pwsh_web_upload(verb: str, args: tuple[str, ...], *, piped_in: bool = False) -> str | None:
-    # Real cmdlets accept `-Meth`/`-Bo`; the `curl`/`wget` names may be the native tools,
-    # whose short flags (`-b` cookie, `-i` include) must not be read as PowerShell prefixes.
-    prefixes = verb in _PWSH_WEB_CMDS
-    lowered = [t.lower() for t in args]
-    has_file_upload = any(
-        _pwsh_param(tok, name, prefixes=prefixes)
-        for tok in lowered
-        for name in ("-infile", "-form")
-    )
-    if not piped_in and _is_loopback_only_target(args, is_pwsh=True) and not has_file_upload:
-        return None
-    for tok in lowered:
-        if any(_pwsh_param(tok, name, prefixes=prefixes) for name in _PWSH_UPLOAD_PARAMS):
-            return (
-                f"`{verb}` upload parameters (`-InFile`/`-Body`/`-Form`) are blocked; write a "
-                "local file instead."
-            )
-    for i, tok in enumerate(lowered):
-        is_method = _pwsh_param(tok, "-method", prefixes=prefixes)
-        method = lowered[i + 1].strip("\"'") if is_method and i + 1 < len(lowered) else ""
-        if method in ("post", "put", "patch", "delete"):
-            return f"`{verb} -Method {method}` is blocked; write a local file instead."
-    return None
-
-
-def _url_payload_finding(url: str) -> str | None:
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        host = "remote host"
-        tail = url
-    else:
-        host = parsed.netloc or "remote host"
-        tail = f"{parsed.path}?{parsed.query}#{parsed.fragment}"
-    if check_untrusted.has_encoded_payload(tail):
-        return (
-            f"auto-loading or network reference to `{host}` carries an encoded payload; "
-            "save or inspect the content via a local file instead."
-        )
-    return None
+    return _guards_egress.data_egress(event)
 
 
 def exfil_url(event: Event) -> str | None:
     """Guard 6: block remote markdown/HTML resource embeds or curl calls carrying encoded blobs."""
-    if event.kind == "write" and event.content:
-        for pattern in (_MD_IMAGE_RE, _HTML_AUTO_URL_RE):
-            for match in pattern.finditer(event.content):
-                url = next((group for group in match.groups() if group is not None), "")
-                if not url:
-                    continue
-                reason = _url_payload_finding(url)
-                if reason:
-                    return reason
-                if not _is_loopback_url(url) and ("?" in url or "#" in url):
-                    host = _url_host(url)
-                    return (
-                        f"auto-loading reference to `{host}` includes query or fragment "
-                        "parameters (EchoLeak risk); use a static or local asset instead."
-                    )
-    if event.kind == "shell" and event.command:
-        for match in _ANY_HTTP_URL_RE.finditer(event.command):
-            reason = _url_payload_finding(match.group(0))
-            if reason:
-                return reason
-    return None
-
-
-_HOME_ENV_RE = re.compile(
-    r"^(?:\$\{(?P<brace>env:(?:USERPROFILE|HOME)|USERPROFILE|HOME)\}"
-    r"|\$(?P<dollar>env:(?:USERPROFILE|HOME)|USERPROFILE|HOME)"
-    r"|%(?P<pct>USERPROFILE|HOME)%)(?=/|$)",
-    re.IGNORECASE,
-)
-_HOME_CLAUDE_RE = re.compile(
-    r"^(?:~|\$(?:\{?(?:env:)?(?:HOME|USERPROFILE)\}?)|%(?:USERPROFILE|HOME)%)"
-    r"/\.claude(?:/|$)",
-    re.IGNORECASE,
-)
-_CLAUDE_CONFIG_DIR_RE = re.compile(
-    r"^(?:\$\{(?:env:)?CLAUDE_CONFIG_DIR\}|\$(?:env:)?CLAUDE_CONFIG_DIR|%CLAUDE_CONFIG_DIR%)"
-    r"(?:/|$)",
-    re.IGNORECASE,
-)
-_CLAUDE_OPERATIONAL_DIRS = frozenset({"projects", "plans", "worktrees", "todos", "tasks"})
-
-
-def _is_claude_operational_subpath(subpath: str) -> bool:
-    if not subpath:
-        return False
-    normalized_raw = subpath.replace("\\", "/")
-    parts = [part for part in normalized_raw.split("/") if part]
-    if not parts or ".." in parts:
-        return False
-    normalized = posixpath.normpath(normalized_raw).lstrip("/")
-    first = normalized.split("/", 1)[0].lower()
-    return first in _CLAUDE_OPERATIONAL_DIRS
-
-
-def _is_in_claude_worktree(lower_path: str) -> bool:
-    return (
-        "/.claude/worktrees/" in lower_path
-        or lower_path.startswith(".claude/worktrees/")
-        or lower_path.endswith("/.claude/worktrees")
-        or lower_path == ".claude/worktrees"
-    )
-
-
-def _expand_home_vars(path_text: str) -> str:
-    slashed = path_text.replace("\\", "/")
-    cfg_dir = _ENV.get("CLAUDE_CONFIG_DIR", "").strip()
-    if cfg_dir:
-        cfg_match = _CLAUDE_CONFIG_DIR_RE.match(slashed)
-        if cfg_match:
-            tail = slashed[cfg_match.end() :]
-            slashed = cfg_dir.replace("\\", "/").rstrip("/") + (
-                ("/" + tail.lstrip("/")) if tail else ""
-            )
-
-    def _lookup_home(var_name: str) -> str:
-        if var_name.upper().endswith("USERPROFILE"):
-            raw_home = (
-                _ENV.get("USERPROFILE") or _ENV.get("HOME") or Path.home().expanduser().as_posix()
-            )
-        else:
-            raw_home = (
-                _ENV.get("HOME") or _ENV.get("USERPROFILE") or Path.home().expanduser().as_posix()
-            )
-        return raw_home.replace("\\", "/").rstrip("/")
-
-    expanded = _HOME_ENV_RE.sub(
-        lambda match: _lookup_home(
-            match.group("brace") or match.group("dollar") or match.group("pct") or "HOME"
-        ),
-        slashed,
-    )
-    if expanded.startswith("~/") or expanded == "~":
-        home_tilde = (
-            (_ENV.get("HOME") or _ENV.get("USERPROFILE") or os.path.expanduser("~"))
-            .replace("\\", "/")
-            .rstrip("/")
-        )
-        return home_tilde + expanded[1:]
-    return expanded
-
-
-def _claude_config_dirs() -> tuple[str, ...]:
-    candidates: list[str] = []
-    raw_dirs: list[str] = []
-    for raw in (str(Path.home()), _ENV.get("HOME", ""), _ENV.get("USERPROFILE", "")):
-        if raw:
-            raw_dirs.append(raw.replace("\\", "/").rstrip("/") + "/.claude")
-    cfg_dir = _ENV.get("CLAUDE_CONFIG_DIR", "").strip()
-    if cfg_dir:
-        raw_dirs.append(cfg_dir)
-    for raw_dir in raw_dirs:
-        try:
-            resolved = Path(raw_dir).expanduser().resolve().as_posix()
-        except OSError:
-            resolved = raw_dir.replace("\\", "/").rstrip("/")
-        normed = _norm_case(_norm_win_segments(resolved))
-        if normed not in candidates:
-            candidates.append(normed)
-    return tuple(candidates)
-
-
-def _is_privileged_target(raw_path: str, cwd: str, root: Path) -> str | None:
-    """Return 'hook' | 'MCP' | 'core' | 'baseline' | 'packs' | 'rules' | 'global', else None."""
-    cleaned = raw_path.strip().strip("\"'")
-    if not cleaned:
-        return None
-    slashed = _strip_win32_device_prefix(cleaned.replace("\\", "/"))
-    cfg_match = _CLAUDE_CONFIG_DIR_RE.match(slashed)
-    if cfg_match:
-        subpath = slashed[cfg_match.end() :].lstrip("/")
-        if not _is_claude_operational_subpath(subpath):
-            return "global"
-    home_match = _HOME_CLAUDE_RE.match(slashed)
-    if home_match:
-        subpath = slashed[home_match.end() :].lstrip("/")
-        if not _is_claude_operational_subpath(subpath):
-            return "global"
-    posix = _norm_win_segments(_expand_home_vars(slashed))
-    candidate = Path(posix)
-    if not candidate.is_absolute():
-        base = _normalize_input_path(cwd) if cwd else ""
-        candidate = Path(base or root) / candidate
-    try:
-        resolved_posix = candidate.resolve().as_posix()
-    except OSError:
-        resolved_posix = posix
-
-    home_config = _norm_case((Path.home() / ".gemini" / "config").resolve().as_posix())
-    resolved_key = _norm_case(_norm_win_segments(resolved_posix))
-    if resolved_key == home_config or resolved_key.startswith(home_config + "/"):
-        return "global"
-    if "/.gemini/config/" in posix or posix.endswith("/.gemini/config"):
-        return "global"
-    for claude_dir in _claude_config_dirs():
-        if resolved_key == claude_dir or resolved_key.startswith(claude_dir + "/"):
-            subpath = resolved_key[len(claude_dir) :].lstrip("/")
-            if not _is_claude_operational_subpath(subpath):
-                return "global"
-
-    rel = repo_relative(posix, cwd, root)
-    target = _norm_win_segments(rel or resolved_posix)
-    lower = target.lower()
-
-    if lower == ".agents/hooks.json" or lower.endswith("/.agents/hooks.json"):
-        return "hook"
-    if (
-        lower in (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json")
-        or lower.endswith("/.claude/settings.json")
-        or lower.endswith("/.claude/settings.local.json")
-    ):
-        return "hook"
-    if fnmatch.fnmatch(lower, ".kiro/hooks/*.json"):
-        return "hook"
-    if lower in ("harness/core.toml", ".harness/core.toml") or lower.endswith(
-        ("/harness/core.toml", "/.harness/core.toml")
-    ):
-        return "core"
-    if lower in ("harness/baseline.json", ".harness/baseline.json") or lower.endswith(
-        ("/harness/baseline.json", "/.harness/baseline.json")
-    ):
-        return "baseline"
-    if (
-        lower == ".harness/packs"
-        or lower.startswith(".harness/packs/")
-        or "/.harness/packs/" in lower
-        or lower.endswith("/.harness/packs")
-    ):
-        return "packs"
-    if (
-        lower in (".claude/rules/core", ".claude/rules/packs")
-        or lower.startswith((".claude/rules/core/", ".claude/rules/packs/"))
-        or "/.claude/rules/core/" in lower
-        or "/.claude/rules/packs/" in lower
-        or lower.endswith(("/.claude/rules/core", "/.claude/rules/packs"))
-    ):
-        return "rules"
-    name = lower.rsplit("/", 1)[-1]
-    if name.endswith(".json") and "mcp" in name:  # .mcp.json, mcp_config.json, settings/mcp.json
-        return "MCP"
-    if (
-        rel is None
-        and not _is_in_claude_worktree(lower)
-        and (
-            "/.claude/" in lower
-            or lower.endswith("/.claude")
-            or lower.startswith(".claude/")
-            or lower == ".claude"
-        )
-    ):
-        after_claude = lower.split(".claude/", 1)[1] if ".claude/" in lower else ""
-        if not _is_claude_operational_subpath(after_claude):
-            return "global"
-    return None
-
-
-def _quoted_subtokens(text: str) -> tuple[str, ...]:
-    """Return quoted strings from `text` plus punctuation-trimmed whitespace sub-tokens."""
-    tokens: list[str] = []
-    for quoted in _QUOTED_TEXT_RE.findall(text):
-        tokens.append(quoted)
-        for part in quoted.split():
-            cleaned = part.strip("()'\"[];,<>")
-            if cleaned and cleaned != quoted:
-                tokens.append(cleaned)
-    return tuple(tokens)
-
-
-def privileged_config(event: Event, root: Path = REPO_ROOT) -> str | None:
-    """Guard 3: keep hooks, core.toml, baseline.json, packs, kit rules, MCP & global human-owned."""
     if event.kind == "write":
-        for path in event.paths:
-            category = _is_privileged_target(path, event.cwd, root)
-            if category:
-                label = {
-                    "hook": "hook configuration",
-                    "MCP": "MCP server configuration",
-                    "core": "harness baseline (`core.toml`)",
-                    "baseline": "harness tamper baseline (`baseline.json`)",
-                    "packs": "harness pack manifest/scripts (`.harness/packs/`)",
-                    "rules": "kit-owned rules (`.claude/rules/{core,packs}/`)",
-                    "global": (
-                        "global configuration (`~/.gemini/config/`, `~/.claude/`, "
-                        "`$CLAUDE_CONFIG_DIR`)"
-                    ),
-                }[category]
-                return (
-                    f"modifying {label} (`{path}`) requires the human directly "
-                    "(see `docs/adr/` security boundaries)."
-                )
+        if not event.content:
+            return None
+        import _guards_secrets
+
+        return _guards_secrets._exfil_url_write(event.content)
     if event.kind == "shell" and event.command:
-        protected = _privileged_folders(root)
-        if "<<" in event.command:
-            for tok in _quoted_subtokens(event.command):
-                category = _is_privileged_target(tok, event.cwd, root)
-                if category:
-                    return (
-                        f"shell modification targeting privileged {category} configuration "
-                        f"(`{tok}`) requires the human directly (see `docs/adr/`)."
-                    )
-        segments = _parse_commands(event.command)
-        seg_cwds = _segment_cwds(segments, event.cwd or str(root))
-        for seg, tracked in zip(segments, seg_cwds, strict=True):
-            for base in _guard_bases(event.cwd, tracked, root):
-                reason = _privileged_shell_reason(seg, base, root, protected)
-                if reason:
-                    return reason
+        import _guards_egress
+
+        return _guards_egress.exfil_url(event)
     return None
-
-
-def _is_plugin_script(raw_path: str, cwd: str, root: Path) -> bool:
-    """Return True if `raw_path` points to a `.py` file under `~/.gemini/config/plugins/`."""
-    cleaned = raw_path.strip().strip("\"'")
-    if not cleaned or not cleaned.lower().endswith(".py"):
-        return False
-    slashed = _strip_win32_device_prefix(cleaned.replace("\\", "/"))
-    posix = posixpath.normpath(_norm_win_segments(slashed))
-    if "/.gemini/config/plugins/" in _norm_case(posix):
-        return True
-    candidate = Path(posix)
-    if not candidate.is_absolute():
-        base = _normalize_input_path(cwd) if cwd else ""
-        candidate = Path(base or root) / candidate
-    try:
-        resolved_posix = candidate.resolve().as_posix()
-    except OSError:
-        resolved_posix = posix
-    plugins_dir = _norm_case((Path.home() / ".gemini" / "config" / "plugins").resolve().as_posix())
-    resolved_key = _norm_case(_norm_win_segments(resolved_posix))
-    return resolved_key.startswith(plugins_dir + "/")
-
-
-def _privileged_shell_reason(
-    seg: _Segment, cwd: str, root: Path, protected: tuple[str, ...]
-) -> str | None:
-    verb, args = _command_verb(seg.tokens)
-    mutating_find = verb == "find" and any(a in _FIND_ACTIONS for a in args)
-    targets = None if mutating_find else _write_targets(seg, verb, args, cwd, root)
-    if targets is None and verb == "for":
-        targets = seg.redirections
-    allow_git_baseline = False
-    if targets is None:
-        extra_git: tuple[str, ...] = ()
-        if verb in ("git", "git.exe"):
-            sub, git_rest, git_cwd = _git_command(args, cwd, root)
-            if sub == "ls-tree":
-                targets = seg.redirections
-            elif (
-                not seg.redirections
-                and sub in ("add", "checkout", "restore")
-                and not any(t == "--output" or t.startswith("--output=") for t in args)
-            ):
-                allow_git_baseline = True
-            if targets is None and git_cwd != (cwd or str(root)):
-                extra_git = tuple(
-                    _resolve_under(t.strip("\"'"), git_cwd)
-                    for t in git_rest
-                    if not t.startswith("-")
-                )
-        if _is_python_verb(verb):
-            parsed_inline = _parse_inline_python(verb, args)
-            if parsed_inline is not None:
-                has_inline_code, code_str, extra_args = parsed_inline
-                inline_targets = _inline_code_targets(verb, args)
-                if (
-                    has_inline_code
-                    and not seg.redirections
-                    and not extra_args
-                    and not inline_targets
-                    and not _INLINE_SHELL_MUTATION_RE.search(code_str)
-                    and bool(_INLINE_PYTHON_READONLY_RE.search(code_str))
-                ):
-                    candidates = seg.redirections
-                else:
-                    candidates = (
-                        *seg.redirections,
-                        *seg.tokens[1:],
-                        *inline_targets,
-                        *_quoted_subtokens(code_str),
-                    )
-            else:
-                pos_idx = next(
-                    (i for i, a in enumerate(args) if a == "-" or not a.startswith("-")),
-                    None,
-                )
-                if pos_idx is not None and args[pos_idx] == "-":
-                    candidates = (
-                        *seg.redirections,
-                        *seg.tokens[1:],
-                        *_quoted_subtokens(" ".join(args)),
-                    )
-                elif (
-                    pos_idx is not None
-                    and "-m" not in args[:pos_idx]
-                    and _is_plugin_script(args[pos_idx], cwd, root)
-                ):
-                    candidates = (*seg.redirections, *args[pos_idx + 1 :])
-                else:
-                    candidates = (*seg.redirections, *seg.tokens[1:])
-        else:
-            if targets is None:
-                candidates = (
-                    *seg.redirections,
-                    *seg.tokens[1:],
-                    *extra_git,
-                    *_inline_code_targets(verb, args),
-                )
-            else:
-                candidates = targets
-    else:
-        candidates = targets
-    for tok in candidates:
-        category = _is_privileged_target(tok, cwd, root)
-        if category == "baseline" and allow_git_baseline:
-            continue
-        if category:
-            return (
-                f"shell access/modification targeting privileged {category} configuration "
-                f"(`{tok}`) requires the human directly (see `docs/adr/`)."
-            )
-    pattern = _find_privileged_pattern(args) if mutating_find else None
-    if pattern:
-        return (
-            f"`find -name {pattern}` with -delete/-exec matches privileged hook, MCP or "
-            "baseline configuration; the human decides (see `docs/adr/`)."
-        )
-    folder = _protected_parent(verb, args, _effective_cwd(verb, args, cwd, root), root, protected)
-    if folder:
-        return (
-            f"removing, moving or overwriting `{folder}` would take hook, MCP or baseline "
-            "configuration with it; the human decides (see `docs/adr/`)."
-        )
-    for tok in _inline_code_targets(verb, args):
-        target = _lexical_abs(tok, cwd, root)
-        if any(_covers(target, prot) for prot in protected):
-            return (
-                f"removing, moving or overwriting `{tok}` would take hook, MCP or baseline "
-                "configuration with it; the human decides (see `docs/adr/`)."
-            )
-    return None
-
-
-def _resolve_under(target: str, base_dir: str) -> str:
-    cleaned = _strip_win32_device_prefix(target.replace("\\", "/"))
-    if not cleaned or not base_dir:
-        return cleaned or target
-    candidate = Path(cleaned)
-    if candidate.is_absolute() or _DRIVE_LETTER_RE.match(cleaned):
-        return cleaned
-    base = _strip_win32_device_prefix(base_dir.replace("\\", "/"))
-    return str(Path(base) / candidate)
-
-
-def _git_command(
-    args: Sequence[str], cwd: str = "", root: Path = REPO_ROOT
-) -> tuple[str, tuple[str, ...], str]:
-    """Return `(subcommand, rest, effective_cwd)` honoring `git -C <dir>`."""
-    effective_cwd = cwd or str(root)
-    index = 0
-    while index < len(args):
-        tok = args[index]
-        if tok == "-C" and index + 1 < len(args):
-            effective_cwd = _resolve_under(args[index + 1].strip("\"'"), effective_cwd)
-            index += 2
-        elif tok.startswith("-C") and len(tok) > 2:
-            effective_cwd = _resolve_under(tok[2:].strip("\"'"), effective_cwd)
-            index += 1
-        elif tok in _GIT_GLOBAL_VALUE_OPTS:
-            index += 2
-        elif tok.startswith("-"):
-            index += 1
-        else:
-            return tok, tuple(args[index + 1 :]), effective_cwd
-    return "", (), effective_cwd
-
-
-_CD_VERBS = frozenset({"cd", "chdir", "pushd", "set-location", "sl", "push-location"})
-_PUSHD_VERBS = frozenset({"pushd", "push-location"})
-_POPD_VERBS = frozenset({"popd", "pop-location"})
-_PWSH_LOCATION_PATH_PARAMS = frozenset({"-path", "-literalpath", "-lp", "-pspath"})
-_PWSH_LOCATION_VALUE_PARAMS = frozenset({"-stackname"})
-# Characters that make a `cd` target depend on runtime state (variables, subshells, globs).
-_DYNAMIC_PATH_CHARS = frozenset("$`%*?{}()[]")
-# Placeholder base for a directory that cannot be resolved statically.
-_UNRESOLVED_CWD = "<unresolved-cwd>"
-
-
-def _cd_literal_target(args: Sequence[str]) -> str | None:
-    """Return the single static `cd`/`Set-Location` target, or None when not resolvable."""
-    positional: list[str] = []
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        lowered = tok.lower()
-        if lowered in _PWSH_LOCATION_PATH_PARAMS:
-            positional.extend(args[idx + 1 : idx + 2])
-            idx += 2
-            continue
-        if lowered in _PWSH_LOCATION_VALUE_PARAMS:
-            idx += 2
-            continue
-        if tok == "--":
-            positional.extend(args[idx + 1 :])
-            break
-        if (tok.startswith("-") and tok != "-") or lowered == "/d":
-            idx += 1
-            continue
-        positional.append(tok)
-        idx += 1
-    if len(positional) != 1:
-        return None
-    target = positional[0].strip("\"'")
-    if not target or target == "-" or target.startswith("~"):
-        return None
-    if any(ch in _DYNAMIC_PATH_CHARS for ch in target):
-        return None
-    return target
-
-
-def _segment_cwds(segments: Sequence[_Segment], cwd: str) -> list[str | None]:
-    """Directory each segment runs in after earlier `cd`/`pushd`/`Set-Location` in the chain.
-
-    `None` means the directory cannot be resolved statically: a `cd` to a variable, subshell,
-    `~` or `-`, a `popd` without a matching `pushd`, or a `cd` whose effect may not persist
-    (inside `( ... )`, a pipeline or a background job). A `cd` inside a nested shell
-    (`bash -c`, `$(...)`) is tracked in its own scope and makes the enclosing chain unresolved.
-    """
-    dirs: dict[tuple[int, ...], str | None] = {(): cwd}
-    stacks: dict[tuple[int, ...], list[str | None]] = {}
-    group_depth: dict[tuple[int, ...], int] = {}
-    result: list[str | None] = []
-    for seg in segments:
-        scope = seg.scope
-        if scope not in dirs:
-            parent = scope[:-1]
-            while parent not in dirs:
-                parent = parent[:-1]
-            dirs[scope] = dirs[parent]
-        result.append(None if seg.deferred else dirs[scope])
-        raw = seg.raw_tokens
-        depth = group_depth.get(scope, 0)
-        if raw and raw[0].startswith("("):
-            depth += len(raw[0]) - len(raw[0].lstrip("("))
-        verb, args = _command_verb(seg.tokens)
-        if verb in _CD_VERBS or verb in _POPD_VERBS:
-            current = dirs[scope]
-            stack = stacks.setdefault(scope, [])
-            new_dir: str | None
-            if verb in _POPD_VERBS:
-                new_dir = stack.pop() if stack else None
-            else:
-                target = _cd_literal_target(args)
-                new_dir = None
-                if target is not None and current is not None:
-                    new_dir = _resolve_under(target, current)
-                if verb in _PUSHD_VERBS:
-                    stack.append(current)
-            if (
-                depth > 0
-                or seg.piped_in
-                or seg.piped_out
-                or seg.background
-                or seg.conditional
-                or seg.deferred
-            ):
-                new_dir = None
-            dirs[scope] = new_dir
-            for level in range(len(scope)):
-                dirs[scope[:level]] = None
-        if raw and depth > 0 and raw[-1].endswith(")"):
-            depth = max(0, depth - (len(raw[-1]) - len(raw[-1].rstrip(")"))))
-        group_depth[scope] = depth
-    return result
-
-
-def _guard_bases(cwd: str, tracked: str | None, root: Path) -> tuple[str, ...]:
-    """Event cwd plus the chain-tracked directory, so a `cd` never hides a target."""
-    if tracked is None or tracked == (cwd or str(root)):
-        return (cwd,)
-    return (cwd, tracked)
-
-
-def _git_subcommand(args: Sequence[str]) -> tuple[str, tuple[str, ...]]:
-    sub, rest, _ = _git_command(args)
-    return sub, rest
-
-
-def _effective_cwd(verb: str, args: Sequence[str], cwd: str, root: Path) -> str:
-    if verb in ("git", "git.exe"):
-        _, _, git_cwd = _git_command(args, cwd, root)
-        return git_cwd
-    return cwd
-
-
-def _git_output_targets(sub: str, rest: Sequence[str], git_cwd: str = "") -> list[str]:
-    outputs: list[str] = []
-    accept_short_o = sub in ("diff", "show")
-    idx = 0
-    while idx < len(rest):
-        tok = rest[idx]
-        if tok.startswith("--output="):
-            outputs.append(tok.split("=", 1)[1])
-        elif (tok == "--output" or (accept_short_o and tok == "-o")) and idx + 1 < len(rest):
-            outputs.append(rest[idx + 1])
-            idx += 2
-            continue
-        elif accept_short_o and tok.startswith("-o") and len(tok) > 2:
-            outputs.append(tok[2:])
-        idx += 1
-    if not git_cwd:
-        return outputs
-    return [_resolve_under(out.strip("\"'"), git_cwd) for out in outputs]
-
-
-def _json_tool_outfiles(verb: str, args: Sequence[str]) -> tuple[str, ...] | None:
-    """Return `python -m json.tool` output file targets, or None for other commands."""
-    if not _is_python_verb(verb) or list(args[:2]) != ["-m", "json.tool"]:
-        return None
-    positional: list[str] = []
-    idx = 2
-    stop_flags = False
-    while idx < len(args):
-        tok = args[idx]
-        if not stop_flags and tok == "--":
-            stop_flags = True
-        elif not stop_flags and tok == "--indent":
-            idx += 2
-            continue
-        elif not stop_flags and tok.startswith("-") and tok != "-":
-            pass
-        else:
-            positional.append(tok)
-        idx += 1
-    return tuple(positional[1:])
-
-
-def _write_targets(
-    seg: _Segment, verb: str, args: Sequence[str], cwd: str = "", root: Path = REPO_ROOT
-) -> tuple[str, ...] | None:
-    """Tokens a known read-only command may write; None means "inspect every token"."""
-    if verb in _READ_ONLY_CMDS or verb in _READ_ONLY_INSPECTORS:
-        return seg.redirections
-    if verb in ("git", "git.exe"):
-        sub, rest, git_cwd = _git_command(args, cwd, root)
-        if sub == "grep" and any(t.startswith(("-O", "--open-files-in-pager")) for t in rest):
-            return None
-        if sub in _GIT_READ_SUBCOMMANDS:
-            return (*seg.redirections, *_git_output_targets(sub, rest, git_cwd))
-    json_outs = _json_tool_outfiles(verb, args)
-    if json_outs is not None:
-        return (*seg.redirections, *json_outs)
-    return None
-
-
-def _guarded_basenames() -> tuple[str, ...]:
-    return (*_PRIVILEGED_BASENAMES, *(Path(m).name for m in cli.PROTECTED_MODULES))
-
-
-def _has_glob(token: str) -> bool:
-    return any(ch in token for ch in ("*", "?", "["))
-
-
-def _is_win_switch(tok: str) -> bool:
-    return bool(_WIN_SWITCH_RE.match(tok))
-
-
-def _lexical_abs(token: str, cwd: str, root: Path) -> str:
-    """Absolute, normalized POSIX form of `token` without touching the filesystem (globs ok)."""
-    text = _normalize_input_path(_expand_home_vars(token.strip("\"'").replace("\\", "/")))
-    if not (text.startswith("/") or re.match(r"^[A-Za-z]:", text)):
-        base = _normalize_input_path(cwd or str(root)).rstrip("/")
-        text = f"{base}/{text}"
-    return _norm_case(_norm_win_segments(posixpath.normpath(text)))
-
-
-def _privileged_folders(root: Path) -> tuple[str, ...]:
-    base = _norm_case(root.resolve().as_posix())
-    folders = tuple(_norm_case(posixpath.normpath(f"{base}/{p}")) for p in _PRIVILEGED_PARENTS)
-    return (
-        *folders,
-        _norm_case((Path.home() / ".gemini" / "config").resolve().as_posix()),
-        *_claude_config_dirs(),
-    )
-
-
-def _is_source_layout(root: Path) -> bool:
-    return config.detect_layout(root) == config.SOURCE_LAYOUT
-
-
-def _protected_folders(root: Path) -> tuple[str, ...]:
-    base = _norm_case(root.resolve().as_posix())
-    parents = (
-        (*_PROTECTED_PARENTS, *_SOURCE_PROTECTED_PARENTS)
-        if _is_source_layout(root)
-        else _PROTECTED_PARENTS
-    )
-    return tuple(_norm_case(posixpath.normpath(f"{base}/{p}")) for p in parents)
-
-
-def _covers(target: str, folder: str) -> bool:
-    """`target` is `folder`, one of its ancestors, or a glob matching it."""
-    prefix = target if target.endswith("/") else target + "/"
-    return target == folder or folder.startswith(prefix) or fnmatch.fnmatchcase(folder, target)
-
-
-def _find_starts_and_names(args: Sequence[str]) -> tuple[list[str], list[str]]:
-    starts: list[str] = []
-    for tok in args:
-        if tok.startswith("-") or tok in ("(", "!", ")"):
-            break
-        starts.append(tok)
-    names = [
-        args[i + 1].strip("\"'").replace("\\", "/").rsplit("/", 1)[-1].lower()
-        for i, tok in enumerate(args[:-1])
-        if tok.lower() in _FIND_NAME_OPTS
-    ]
-    return starts or ["."], names
-
-
-def _split_pwsh_list(token: str) -> list[str]:
-    """Expand unquoted comma-separated PowerShell `string[]` elements into items."""
-    return [part.strip().strip("\"'") for part in token.split(",") if part.strip().strip("\"'")]
-
-
-def _removal_and_destinations(
-    verb: str, args: Sequence[str]
-) -> tuple[list[str], list[str], list[str], list[str]]:
-    """Return `(removed, sources, destinations, filters)` for file mutation commands."""
-    if verb in ("git", "git.exe"):
-        sub, rest = _git_subcommand(args)
-        if sub == "rm":
-            if "--cached" in rest:
-                return [], [], [], []
-            files = [a for a in rest if not a.startswith("-")]
-            return files, files, [], []
-        if sub == "mv":
-            files = [a for a in rest if not a.startswith("-")]
-            if len(files) >= 2:
-                return files[:-1], files[:-1], files[-1:], []
-        return [], [], [], []
-    if verb == "robocopy":
-        paths = [a for a in args if not a.startswith("-") and not _is_win_switch(a)]
-        flags = {a.lower() for a in args if _is_win_switch(a)}
-        dest = paths[1:2]
-        purges = bool(flags & {"/mir", "/purge", "/move"})
-        return (dest if purges else []), paths[:1], dest, []
-    if verb in _PWSH_ITEM_VERBS:
-        explicit_paths: list[str] = []
-        explicit_dests: list[str] = []
-        filters: list[str] = []
-        positional: list[str] = []
-        idx = 0
-        while idx < len(args):
-            tok = args[idx]
-            low = tok.lower()
-            if low in ("-path", "-literalpath", "-lp") and idx + 1 < len(args):
-                explicit_paths.extend(_split_pwsh_list(args[idx + 1]))
-                idx += 2
-            elif low in ("-destination", "-dest") and idx + 1 < len(args):
-                explicit_dests.extend(_split_pwsh_list(args[idx + 1]))
-                idx += 2
-            elif low in ("-include", "-filter") and idx + 1 < len(args):
-                filters.extend(_split_pwsh_list(args[idx + 1]))
-                idx += 2
-            elif low in ("-exclude", "-newname", "-credential") and idx + 1 < len(args):
-                idx += 2
-            elif tok.startswith("-"):
-                idx += 1
-            else:
-                positional.extend(_split_pwsh_list(tok))
-                idx += 1
-        if explicit_dests:
-            sources, destinations = [*explicit_paths, *positional], explicit_dests
-        elif verb in ("move-item", "mi", "copy-item", "cpi"):
-            if explicit_paths and positional:
-                sources, destinations = explicit_paths, positional[-1:]
-            elif len(positional) >= 2:
-                sources, destinations = positional[:-1], positional[-1:]
-            else:
-                sources, destinations = [*explicit_paths, *positional], []
-        else:
-            sources, destinations = [*explicit_paths, *positional], []
-        removed = sources if verb in _REMOVE_OR_MOVE_VERBS else []
-        return removed, sources, destinations, filters
-
-    skip_win = verb in _WIN_CMD_FILE_VERBS
-    supports_target_dir = verb in ("mv", "cp")
-    explicit_dests = []
-    positional = []
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if supports_target_dir:
-            if tok == "--":
-                positional.extend(args[idx + 1 :])
-                break
-            if tok in ("-t", "--target-directory") and idx + 1 < len(args):
-                explicit_dests.append(args[idx + 1])
-                idx += 2
-                continue
-            if tok.startswith("--target-directory="):
-                explicit_dests.append(tok.split("=", 1)[1])
-                idx += 1
-                continue
-            if tok.startswith("-t") and len(tok) > 2:
-                explicit_dests.append(tok[2:])
-                idx += 1
-                continue
-            if tok in ("-S", "--suffix") and idx + 1 < len(args):
-                idx += 2
-                continue
-        if tok.startswith("-") or (skip_win and _is_win_switch(tok)):
-            idx += 1
-            continue
-        positional.append(tok)
-        idx += 1
-
-    if explicit_dests:
-        sources, destinations = positional, explicit_dests
-    elif verb in _MOVE_OR_COPY_VERBS and len(positional) >= 2:
-        sources, destinations = positional[:-1], positional[-1:]
-    elif verb in _REMOVE_OR_MOVE_VERBS:
-        sources, destinations = positional, []
-    else:
-        sources, destinations = [], []
-    removed = sources if verb in _REMOVE_OR_MOVE_VERBS else []
-    return removed, sources, destinations, []
-
-
-def _is_recursive_transfer(verb: str, args: Sequence[str]) -> bool:
-    if verb in ("cp", "mv"):
-        return any(
-            t in ("--recursive", "--archive")
-            or _has_short_flag(t, "r")
-            or _has_short_flag(t, "R")
-            or _has_short_flag(t, "a")
-            for t in args
-        )
-    if verb in ("copy-item", "cpi", "move-item", "mi"):
-        return any(t.lower() in ("-recurse", "-r") for t in args)
-    if verb in ("xcopy", "robocopy"):
-        return any(t.lower() in ("/s", "/e", "/mir") for t in args)
-    return False
-
-
-def _guarded_files_under(root: Path, folders: Sequence[str]) -> tuple[str, ...]:
-    base = _norm_case(root.resolve().as_posix())
-    candidates: list[str] = []
-    if base in folders:
-        candidates.append(f"{base}/.mcp.json")
-    if f"{base}/.agents" in folders:
-        candidates.extend(
-            f"{base}/.agents/{name}"
-            for name in ("hooks.json", ".mcp.json", "mcp.json", "mcp_config.json")
-        )
-    if f"{base}/.claude" in folders:
-        candidates.extend(
-            f"{base}/.claude/{name}"
-            for name in (
-                "settings.json",
-                "settings.local.json",
-                ".mcp.json",
-                "mcp.json",
-                "mcp_config.json",
-            )
-        )
-    if f"{base}/.claude/rules/core" in folders:
-        candidates.extend(
-            f"{base}/.claude/rules/core/{name}"
-            for name in ("security.md", "ai-security.md", "behavior.md", "testing.md")
-        )
-    if f"{base}/.claude/rules/packs" in folders:
-        candidates.append(f"{base}/.claude/rules/packs/rule.md")
-        pack_rules_dir = root / ".claude" / "rules" / "packs"
-        if pack_rules_dir.is_dir() and not pack_rules_dir.is_symlink():
-            for entry in sorted(pack_rules_dir.iterdir()):
-                if entry.is_file() and not entry.is_symlink():
-                    candidates.append(f"{base}/.claude/rules/packs/{_norm_case(entry.name)}")
-    if f"{base}/harness" in folders:
-        candidates.extend(f"{base}/harness/{name}" for name in ("core.toml", "baseline.json"))
-    if f"{base}/.harness" in folders:
-        candidates.extend(f"{base}/.harness/{name}" for name in ("core.toml", "baseline.json"))
-    if f"{base}/.harness/packs" in folders:
-        candidates.append(f"{base}/.harness/packs/pack.toml")
-        packs_dir = root / ".harness" / "packs"
-        if packs_dir.is_dir() and not packs_dir.is_symlink():
-            for dirpath, dirnames, filenames in os.walk(packs_dir, followlinks=False):
-                dirnames[:] = sorted(d for d in dirnames if not (Path(dirpath) / d).is_symlink())
-                rel_dir = Path(dirpath).relative_to(root).as_posix()
-                for fname in sorted(filenames):
-                    candidates.append(f"{base}/{_norm_case(rel_dir)}/{_norm_case(fname)}")
-    if f"{base}/scripts/harness" in folders:
-        candidates.extend(
-            f"{base}/scripts/harness/{_norm_case(Path(m).name)}" for m in cli.PROTECTED_MODULES
-        )
-    if f"{base}/.harness/runtime" in folders:
-        candidates.extend(
-            f"{base}/.harness/runtime/{_norm_case(Path(m).name)}" for m in cli.PROTECTED_MODULES
-        )
-    if f"{base}/src/kuara" in folders:
-        candidates.append(f"{base}/src/kuara/cli.py")
-    return tuple(candidates)
-
-
-def _filter_hits_protected(
-    target: str,
-    filters: Sequence[str],
-    filter_basenames: set[str],
-    base: str,
-) -> bool:
-    if not filters:
-        return True
-    norm_patterns = [
-        p.strip("\"'").replace("\\", "/").rsplit("/", 1)[-1].lower() for p in filters if p
-    ]
-    if any(fnmatch.fnmatchcase(g.lower(), p) for p in norm_patterns for g in filter_basenames):
-        return True
-    dotdir_base = f"{base}/.harness"
-    if (target == dotdir_base or target.startswith(dotdir_base + "/")) and any(
-        p != "config.toml" for p in norm_patterns
-    ):
-        return True
-    claude_kit_roots = (
-        f"{base}/.claude",
-        f"{base}/.claude/rules",
-        f"{base}/.claude/rules/core",
-        f"{base}/.claude/rules/packs",
-    )
-    return target in claude_kit_roots and any(
-        p.endswith(".md")
-        or fnmatch.fnmatchcase("rule.md", p)
-        or fnmatch.fnmatchcase("security.md", p)
-        for p in norm_patterns
-    )
-
-
-def _protected_parent(
-    verb: str, args: Sequence[str], cwd: str, root: Path, folders: Sequence[str]
-) -> str | None:
-    """A removed, moved or overwritten folder that holds privileged or protected files."""
-    base = _norm_case(root.resolve().as_posix()).rstrip("/")
-    guarded = _guarded_basenames()
-    guarded_abs = _guarded_files_under(root, folders)
-    home_cfg = _norm_case((Path.home() / ".gemini" / "config").resolve().as_posix())
-    claude_cfgs = _claude_config_dirs()
-    if verb == "find":
-        if not any(a in _FIND_ACTIONS for a in args):
-            return None
-        starts, filters = _find_starts_and_names(args)
-        removed, sources, destinations = starts, [], []
-    else:
-        removed, sources, destinations, filters = _removal_and_destinations(verb, args)
-    filter_basenames = {
-        *guarded,
-        "x_mcp_x.json",
-        *(g.rsplit("/", 1)[-1] for g in guarded_abs),
-    }
-    for tok in removed:
-        target = _lexical_abs(tok, cwd, root)
-        if any(_covers(target, folder) for folder in folders) and _filter_hits_protected(
-            target, filters, filter_basenames, base
-        ):
-            return tok
-        if any(
-            hc in folders
-            and (
-                target == hc
-                or (
-                    target.startswith(hc + "/")
-                    and not _is_claude_operational_subpath(target[len(hc) + 1 :])
-                )
-            )
-            for hc in claude_cfgs
-        ):
-            return tok
-        if _has_glob(target):
-            if any(fnmatch.fnmatchcase(g, target) for g in guarded_abs) and _filter_hits_protected(
-                target, filters, filter_basenames, base
-            ):
-                return tok
-            if home_cfg in folders and target.startswith(home_cfg + "/"):
-                return tok
-    brings_guarded = False
-    if destinations:
-        if verb == "robocopy" or _is_recursive_transfer(verb, args):
-            brings_guarded = True
-        else:
-            for src in sources:
-                cleaned_src = src.strip("\"'")
-                if cleaned_src in (".", "..") or cleaned_src.endswith(("/", "\\", "/.", "\\.")):
-                    brings_guarded = True
-                    break
-                s_name = Path(cleaned_src.replace("\\", "/")).name.lower()
-                if any(
-                    fnmatch.fnmatchcase(s_name, pattern) for pattern in (*guarded, "*mcp*.json")
-                ) or (
-                    _has_glob(s_name)
-                    and any(
-                        fnmatch.fnmatchcase(g.lower(), s_name)
-                        for g in (*guarded, "mcp_config.json")
-                    )
-                ):
-                    brings_guarded = True
-                    break
-    for tok in destinations if brings_guarded else []:
-        target = _lexical_abs(tok, cwd, root)
-        if any(target == folder for folder in folders):
-            return tok
-    return None
-
-
-def _find_privileged_pattern(args: Sequence[str]) -> str | None:
-    """The `-name`/`-path` pattern of a mutating `find` that matches a privileged file name."""
-    for index, tok in enumerate(args[:-1]):
-        if tok.lower() not in _FIND_NAME_OPTS:
-            continue
-        pattern = args[index + 1].strip("\"'").replace("\\", "/").rsplit("/", 1)[-1].lower()
-        if any(fnmatch.fnmatchcase(name, pattern) for name in _PRIVILEGED_BASENAMES):
-            return args[index + 1]
-    return None
-
-
-def _is_python_verb(verb: str) -> bool:
-    """True for `python`, `python3`, `python3.11`, `py` and their `.exe` variants."""
-    return bool(_PYTHON_VERB_RE.fullmatch(verb))
-
-
-def _parse_inline_python(
-    verb: str, args: Sequence[str]
-) -> tuple[bool, str, tuple[str, ...]] | None:
-    """Return `(has_code, code, extra_args)` for `python [-flags] -c ...`, else None."""
-    if not _is_python_verb(verb):
-        return None
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if tok in ("--", "-", "-m") or not tok.startswith("-"):
-            return None
-        match = _PYTHON_INLINE_FLAG_RE.fullmatch(tok)
-        if match is not None:
-            attached = match.group(1)
-            if attached:
-                return True, attached, tuple(args[idx + 1 :])
-            if idx + 1 < len(args):
-                return True, args[idx + 1], tuple(args[idx + 2 :])
-            return False, "", ()
-        if tok in _PYTHON_VALUE_FLAGS:
-            idx += 2
-            continue
-        idx += 1
-    return None
-
-
-def _inline_code_targets(verb: str, args: Sequence[str]) -> tuple[str, ...]:
-    """Quoted paths and positional args passed to mutating `python -c` invocations."""
-    parsed = _parse_inline_python(verb, args)
-    if parsed is None:
-        return ()
-    has_code, code, extra_args = parsed
-    if not has_code or not _INLINE_SHELL_MUTATION_RE.search(code):
-        return ()
-    return (*_QUOTED_TEXT_RE.findall(code), *extra_args)
-
-
-def _resolved_str(path: str, cwd: str, root: Path) -> str:
-    candidate = Path(_normalize_input_path(path))
-    if not candidate.is_absolute():
-        base = _normalize_input_path(cwd) if cwd else ""
-        candidate = Path(base or root) / candidate
-    return str(candidate)
-
-
-def _is_protected_script_rel(rel: str | None, *, include_source_cli: bool = False) -> bool:
-    if not rel:
-        return False
-    norm = _norm_case(rel)
-    if norm == _norm_case(_SOURCE_CLI_REL):
-        return include_source_cli
-    return norm in cli.NORMALIZED_PROTECTED or norm.startswith(_RUNTIME_PREFIXES)
-
-
-def _is_nested_harness_subpackage(rel: str) -> bool:
-    norm = _norm_case(rel)
-    return any(
-        norm.startswith(prefix) and "/" in norm[len(prefix) :] for prefix in _RUNTIME_PREFIXES
-    )
-
-
-def _sed_is_in_place(args: Sequence[str]) -> bool:
-    """True when `sed` carries an in-place edit flag (`-i`, `-ni`, `--in-place`)."""
-    for tok in args:
-        if tok == "--":
-            break
-        if tok == "--in-place" or tok.startswith("--in-place=") or _has_short_flag(tok, "i"):
-            return True
-    return False
-
-
-def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None:
-    include_source_cli = _is_source_layout(root)
-    verb, args = _command_verb(seg.tokens)
-    for redir in seg.redirections:
-        rel = repo_relative(redir, cwd, root)
-        if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
-            return rel
-    if not verb:
-        return None
-    parsed_inline = _parse_inline_python(verb, args)
-    if parsed_inline is not None:
-        has_code, code_str, extra_args = parsed_inline
-        inline = " ".join((code_str, *extra_args)) if extra_args else code_str
-        if has_code and _INLINE_SHELL_MUTATION_RE.search(code_str):
-            base_mods = tuple(
-                mod
-                for mod in cli.PROTECTED_MODULES
-                if include_source_cli or _norm_case(mod) != _norm_case(_SOURCE_CLI_REL)
-            )
-            protected_mods = (
-                (*base_mods, "scripts/harness/check_tamper.py", _SOURCE_CLI_REL)
-                if include_source_cli
-                else (*base_mods, "scripts/harness/check_tamper.py")
-            )
-            for mod in protected_mods:
-                if Path(mod).name in inline or mod in inline:
-                    return mod
-            inline_norm = _norm_case(inline.replace("\\", "/"))
-            for prefix in _RUNTIME_PREFIXES:
-                marker = prefix.rstrip("/")
-                if marker in inline_norm:
-                    return marker
-            folders = _protected_folders(root)
-            for tok in _inline_code_targets(verb, args):
-                target = _lexical_abs(tok, cwd, root)
-                if any(_covers(target, folder) for folder in folders):
-                    return tok
-    json_outs = _json_tool_outfiles(verb, args)
-    if json_outs is not None:
-        for out in json_outs:
-            rel = repo_relative(out, cwd, root)
-            if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
-                return rel
-        return None
-    target_cwd = cwd
-    inspect_args: Sequence[str] = args
-    if verb in ("git", "git.exe"):
-        sub, rest, git_cwd = _git_command(args, cwd, root)
-        if sub in ("diff", "show", "log"):
-            for out in _git_output_targets(sub, rest, git_cwd):
-                rel = repo_relative(out, cwd, root)
-                if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
-                    return rel
-            return None
-        if sub not in ("restore", "rm", "mv"):
-            return None
-        target_cwd = git_cwd
-        inspect_args = rest
-    elif verb == "sed":
-        if not _sed_is_in_place(args):
-            return None
-    elif verb not in _MUTATING_FILE_VERBS:
-        return None
-
-    for tok in inspect_args:
-        if tok.startswith("-"):
-            continue
-        cleaned = tok.strip("\"'")
-        normalized = _norm_case(cleaned.replace("\\", "/"))
-        resolved_norm = _norm_case(_resolved_str(cleaned, target_cwd, root).replace("\\", "/"))
-        for prefix in _RUNTIME_PREFIXES:
-            marker = prefix.rstrip("/")
-            if marker in normalized or marker in resolved_norm:
-                return cleaned
-        rel = repo_relative(_resolve_under(cleaned, target_cwd), cwd, root)
-        if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
-            return rel
-    return None
-
-
-_CLAUDE_SUBAGENT_TOOLS = frozenset({"agent", "task"})
-_CLAUDE_NATIVE_TYPES = frozenset({"general-purpose", "explore", "plan", "claude"})
-_ANTIGRAVITY_NATIVE_TYPES = frozenset({"self", "research"})
-_SWARM_READONLY_ACTIONS = frozenset({"status", "models", "title", "kill"})
-
-
-def _subagent_model_tokens(raw_model: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+", raw_model.lower()))
-
-
-def _is_heavy_model(
-    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
-) -> bool:
-    if raw_model.strip().lower() == "inherit":
-        return True
-    return bool(tokens & frozenset(routing.heavy_model_tokens))
-
-
-def _is_light_claude(
-    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
-) -> bool:
-    if not raw_model or _is_heavy_model(raw_model, tokens, routing):
-        return False
-    return bool(tokens & frozenset(routing.light_claude_tokens))
-
-
-def _is_light_antigravity(
-    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
-) -> bool:
-    cleaned = raw_model.strip().lower()
-    if (
-        not cleaned
-        or _is_heavy_model(raw_model, tokens, routing)
-        or (tokens & frozenset(routing.heavy_swarm_tokens))
-    ):
-        return False
-    return cleaned in frozenset(routing.light_antigravity_models) or bool(
-        tokens & frozenset(routing.light_antigravity_tokens)
-    )
-
-
-def _is_light_swarm_model(
-    raw_model: str, tokens: set[str], routing: config.SubagentRoutingConfig
-) -> bool:
-    cleaned = raw_model.strip().lower()
-    if (
-        not cleaned
-        or _is_heavy_model(raw_model, tokens, routing)
-        or (tokens & frozenset(routing.heavy_swarm_tokens))
-    ):
-        return False
-    if cleaned in frozenset(routing.light_antigravity_models):
-        return True
-    if tokens & frozenset(routing.light_swarm_unconditional_tokens):
-        return True
-    if tokens & frozenset(routing.light_swarm_tiered_tokens):
-        return bool(tokens & frozenset(routing.light_swarm_allowed_tiers))
-    return False
 
 
 def subagent_routing(event: Event, config_path: Path | None = None) -> str | None:
     """Guard 7: require light models for native subagents, researcher, implementer, and swarm."""
-    if event.kind != "subagent":
+    if event.kind != "subagent" or event.event != "pre":
         return None
-    if event.event != "pre":
-        return None
+    import _guards_workflow
 
-    try:
-        routing = config.load_subagent_routing(config_path)
-    except (config.ConfigError, OSError) as exc:
-        return f"invalid subagent_routing configuration: {exc}"
-
-    tool = (event.tool or "").strip().lower()
-    stype = (event.subagent_type or "").strip().lower()
-    raw_model = (event.model or "").strip()
-    tokens = _subagent_model_tokens(raw_model)
-
-    if tool == "swarm":
-        action = (event.action or "").strip().lower()
-        if action in _SWARM_READONLY_ACTIONS:
-            return None
-        if not _is_light_swarm_model(raw_model, tokens, routing):
-            act = event.action or "unspecified"
-            return (
-                f"swarm action `{act}` requires an explicit light model "
-                "(e.g. gemini-helium-medium, gemini-helium-low, "
-                "gemini-4-hydrogen-medium, gemini-4-hydrogen-low, "
-                "claude-sonnet-5-5-medium, or flash)."
-            )
-        return None
-
-    if not event.subagent_type:
-        return f"subagent tool `{event.tool}` requires a subagent type."
-
-    if tool in _CLAUDE_SUBAGENT_TOOLS:
-        if stype == "explore" and not raw_model:
-            return None
-        if stype in _CLAUDE_NATIVE_TYPES and not _is_light_claude(raw_model, tokens, routing):
-            return (
-                f"native subagent `{event.subagent_type}` needs an explicit light model "
-                "(sonnet or haiku); or use the implementer / researcher subagents."
-            )
-        return None
-
-    if tool == "invoke_subagent":
-        if stype in _ANTIGRAVITY_NATIVE_TYPES:
-            if not _is_light_antigravity(raw_model, tokens, routing):
-                return (
-                    f"native subagent `{event.subagent_type}` needs an explicit light model "
-                    "(flash, flash_lite, or gemini-helium-low/medium/high); "
-                    "or use the implementer / researcher subagents."
-                )
-            return None
-        if stype == "researcher":
-            if not _is_light_antigravity(raw_model, tokens, routing):
-                return (
-                    "subagent `researcher` requires an explicit light model "
-                    "(flash, flash_lite, or gemini-helium-low/medium/high)."
-                )
-            return None
-        if stype == "implementer":
-            if not (
-                _is_light_antigravity(raw_model, tokens, routing) or raw_model.lower() == "inherit"
-            ):
-                return (
-                    "subagent `implementer` requires an explicit model "
-                    "(flash, flash_lite, gemini-helium-low/medium/high, "
-                    "or inherit for tier escalation)."
-                )
-            return None
-        return None
-
-    return None
-
-
-_PROTECTED_BRANCHES = frozenset({"main", "master"})
-_GIT_PUSH_VALUE_OPTS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
-
-
-def _read_git_branch(git_dir: Path) -> str:
-    head_path = git_dir / "HEAD"
-    try:
-        head_text = head_path.read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        return ""
-    prefix = "ref: refs/heads/"
-    if head_text.startswith(prefix):
-        return head_text[len(prefix) :].strip()
-    return ""
-
-
-def _worktree_info(path: Path) -> tuple[Path, bool, str] | None:
-    """Return `(wt_root, is_linked, branch)` for the enclosing git worktree, or None."""
-    try:
-        resolved = path.resolve()
-    except OSError:
-        return None
-    for ancestor in (resolved, *resolved.parents):
-        git_marker = ancestor / ".git"
-        try:
-            if git_marker.is_dir():
-                return ancestor, False, _read_git_branch(git_marker)
-            if not git_marker.is_file():
-                continue
-        except OSError:
-            return None
-        resolved_gitdir = _resolve_git_dir(git_marker, ancestor)
-        if resolved_gitdir is None:
-            return None
-        return ancestor, True, _read_git_branch(resolved_gitdir)
-    return None
-
-
-def _is_protected_ref(ref: str) -> bool:
-    cleaned = ref.strip()
-    if cleaned.startswith("refs/heads/"):
-        cleaned = cleaned[len("refs/heads/") :]
-    return cleaned in _PROTECTED_BRANCHES
-
-
-def _push_positional_args(rest: Sequence[str]) -> list[str]:
-    positional: list[str] = []
-    idx = 0
-    stop_flags = False
-    while idx < len(rest):
-        tok = rest[idx]
-        if not stop_flags and tok == "--":
-            stop_flags = True
-            idx += 1
-            continue
-        if not stop_flags and tok in _GIT_PUSH_VALUE_OPTS and idx + 1 < len(rest):
-            idx += 2
-            continue
-        if not stop_flags and tok.startswith("-"):
-            idx += 1
-            continue
-        positional.append(tok)
-        idx += 1
-    return positional
-
-
-def _check_git_workflow_push(rest: Sequence[str], target_dir: Path) -> str | None:
-    positional = _push_positional_args(rest)
-    refspecs = positional[1:] if len(positional) >= 2 else []
-    info = _worktree_info(target_dir)
-
-    if len(positional) == 1 and _is_protected_ref(positional[0]):
-        return f"pushing `{positional[0]}` directly is blocked; push a feature branch instead."
-
-    for refspec in refspecs:
-        cleaned = refspec.lstrip("+")
-        if ":" in cleaned:
-            src, _, dst = cleaned.partition(":")
-            parts: tuple[str, ...] = (src, dst)
-        else:
-            parts = (cleaned,)
-        for part in parts:
-            if _is_protected_ref(part):
-                return (
-                    f"pushing to or from protected branch `{part}` is blocked; push a feature "
-                    "branch instead."
-                )
-        if parts[0] == "HEAD" and info is not None and info[2] in _PROTECTED_BRANCHES:
-            return (
-                f"pushing `HEAD` from protected branch `{info[2]}` is blocked; switch to a "
-                "feature branch."
-            )
-
-    if not refspecs and info is not None and info[2] in _PROTECTED_BRANCHES:
-        return f"pushing from protected branch `{info[2]}` is blocked; switch to a feature branch."
-    return None
-
-
-_HISTORY_SUBCOMMANDS = frozenset({"merge", "pull", "rebase", "cherry-pick", "revert", "am"})
-_HISTORY_EXIT_FLAGS = frozenset({"--abort", "--quit"})
-_FF_ONLY_CONFLICTING_FLAGS = frozenset({"--no-ff", "--ff", "--rebase", "-r", "--squash"})
-_STATIC_VAR_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.+)$")
-_VAR_REF_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
-
-
-def _is_ff_only_sync(sub: str, rest: Sequence[str]) -> bool:
-    """True when `git pull`/`merge` has `--ff-only` before `--` with no conflicting flags/`$`."""
-    if sub not in ("pull", "merge") or any("$" in tok or "`" in tok for tok in rest):
-        return False
-    has_ff_only = False
-    for tok in rest:
-        if tok == "--":
-            break
-        if tok == "--ff-only":
-            has_ff_only = True
-        elif tok in _FF_ONLY_CONFLICTING_FLAGS or tok.startswith("--rebase="):
-            return False
-    return has_ff_only
-
-
-def _strip_matching_quotes(value: str) -> str:
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        return value[1:-1]
-    return value
-
-
-def _subst_static_vars(token: str, env_vars: dict[str, str]) -> str:
-    if "$" not in token or not env_vars:
-        return token
-
-    def _replace(match: re.Match[str]) -> str:
-        name = match.group(1) or match.group(2)
-        if name in env_vars:
-            return env_vars[name]
-        return match.group(0)
-
-    return _VAR_REF_RE.sub(_replace, token)
-
-
-def _record_static_assignment(name: str, raw_value: str, env_vars: dict[str, str]) -> None:
-    cleaned = _subst_static_vars(_strip_matching_quotes(raw_value), env_vars)
-    if not cleaned or any(ch in _DYNAMIC_PATH_CHARS for ch in cleaned):
-        env_vars.pop(name, None)
-    else:
-        env_vars[name] = cleaned
-
-
-def _resolve_git_workflow_segments(segments: Sequence[_Segment]) -> list[_Segment]:
-    """Substitute static literal variable assignments (e.g. `WT=/path/to/wt`) across segments."""
-    env_vars: dict[str, str] = {}
-    resolved: list[_Segment] = []
-    for seg in segments:
-        tokens = seg.tokens
-        if len(tokens) == 1:
-            match = _STATIC_VAR_ASSIGN_RE.match(tokens[0])
-            if match:
-                _record_static_assignment(match.group(1), match.group(2), env_vars)
-                resolved.append(seg)
-                continue
-        if len(tokens) == 2 and tokens[0] == "export":
-            match = _STATIC_VAR_ASSIGN_RE.match(tokens[1])
-            if match:
-                _record_static_assignment(match.group(1), match.group(2), env_vars)
-                resolved.append(seg)
-                continue
-        if len(tokens) == 3 and tokens[0].startswith("$") and tokens[1] == "=":
-            var_name = tokens[0][1:]
-            if var_name.isidentifier():
-                _record_static_assignment(var_name, tokens[2], env_vars)
-                resolved.append(seg)
-                continue
-        local_env = dict(env_vars)
-        for tok in tokens:
-            match = _STATIC_VAR_ASSIGN_RE.match(tok)
-            if not match:
-                break
-            _record_static_assignment(match.group(1), match.group(2), local_env)
-        new_tokens = tuple(_subst_static_vars(tok, local_env) for tok in tokens)
-        if new_tokens == tokens:
-            resolved.append(seg)
-        else:
-            resolved.append(
-                _Segment(
-                    tokens=new_tokens,
-                    raw_tokens=seg.raw_tokens,
-                    redirections=seg.redirections,
-                    piped_in=seg.piped_in,
-                    piped_out=seg.piped_out,
-                    background=seg.background,
-                    scope=seg.scope,
-                    conditional=seg.conditional,
-                    deferred=seg.deferred,
-                )
-            )
-    return resolved
-
-
-def _has_dynamic_git_dash_c(args: Sequence[str]) -> bool:
-    """True when `git -C <dir>` uses an unresolved variable or subshell."""
-    index = 0
-    while index < len(args):
-        tok = args[index]
-        if tok == "-C" and index + 1 < len(args):
-            target = args[index + 1].strip("\"'")
-            if any(ch in _DYNAMIC_PATH_CHARS for ch in target):
-                return True
-            index += 2
-        elif tok.startswith("-C") and len(tok) > 2:
-            target = tok[2:].strip("\"'")
-            if any(ch in _DYNAMIC_PATH_CHARS for ch in target):
-                return True
-            index += 1
-        elif tok in _GIT_GLOBAL_VALUE_OPTS:
-            index += 2
-        elif tok.startswith("-"):
-            index += 1
-        else:
-            break
-    return False
-
-
-def _check_history_target(sub: str, target_dir: Path) -> str | None:
-    """Apply the commit policy (non-protected branch) to a commit or history command."""
-    info = _worktree_info(target_dir)
-    if info is None or info[2] not in _PROTECTED_BRANCHES:
-        return None
-    hint = "switch to a feature branch (`git switch -c feat/<slug>`) or a git worktree."
-    if sub == "commit":
-        return f"commits on branch `{info[2]}` are blocked; {hint}"
-    return f"`git {sub}` on branch `{info[2]}` is blocked; {hint}"
-
-
-def _switches_to_protected(sub: str, rest: Sequence[str]) -> bool:
-    """True when `git switch`/`git checkout` may leave HEAD on main/master (fail closed)."""
-    if sub not in ("switch", "checkout"):
-        return False
-    for tok in rest:
-        if tok == "--":
-            break
-        if tok == "-" or "$" in tok or "`" in tok or _is_protected_ref(tok):
-            return True
-    return False
+    return _guards_workflow.subagent_routing(event, config_path)
 
 
 def git_workflow(event: Event, root: Path = REPO_ROOT) -> str | None:
     """Guard 8: protect main/master in the main checkout and in linked worktrees (ADR-0039)."""
     if event.kind == "write":
+        worktree_fn = _guards_paths._facade_worktree_info()
         for path in event.paths:
-            resolved = _resolved_str(path, event.cwd, root)
-            info = _worktree_info(Path(resolved))
-            if info is not None and info[2] in _PROTECTED_BRANCHES:
+            resolved = _guards_paths._resolved_str(path, event.cwd, root)
+            info = worktree_fn(Path(resolved))
+            if info is not None and info[2] in _guards_paths._PROTECTED_BRANCHES:
                 return (
                     f"edits on branch `{info[2]}` are blocked; switch to a feature branch "
                     "(`git switch -c feat/<slug>`) or a git worktree; see skill "
                     "git-worktree-flow."
                 )
+        return None
     if event.kind == "shell" and event.command:
-        segments = _resolve_git_workflow_segments(_parse_commands(event.command))
-        seg_cwds = _segment_cwds(segments, event.cwd or str(root))
-        switched = False
-        for seg, seg_cwd in zip(segments, seg_cwds, strict=True):
-            verb, args = _command_verb(seg.tokens)
-            if verb not in ("git", "git.exe"):
-                continue
-            sub, rest, git_cwd = _git_command(args, seg_cwd or _UNRESOLVED_CWD, root)
-            if _has_dynamic_git_dash_c(args):
-                git_cwd = _UNRESOLVED_CWD
-            if _switches_to_protected(sub, rest):
-                switched = True
-                continue
-            if sub in _HISTORY_SUBCOMMANDS and rest and set(rest) <= _HISTORY_EXIT_FLAGS:
-                continue
-            if switched and (sub in ("commit", "push") or sub in _HISTORY_SUBCOMMANDS):
-                return (
-                    f"`git {sub}` after switching to a protected or unresolved branch in the "
-                    "same command line is blocked; commit and push from a feature branch."
-                )
-            if (sub in ("commit", "push") or sub in _HISTORY_SUBCOMMANDS) and git_cwd.startswith(
-                _UNRESOLVED_CWD
-            ):
-                return (
-                    f"cannot resolve the directory of `git {sub}` statically (an earlier `cd` "
-                    "uses a variable, subshell, `~`, `-`, or runs inside a group, pipeline or "
-                    "background job); run it from the checkout or with an absolute `git -C`."
-                )
-            target_dir = Path(_normalize_input_path(git_cwd))
-            if sub == "commit" or sub in _HISTORY_SUBCOMMANDS:
-                if sub in _HISTORY_SUBCOMMANDS and _is_ff_only_sync(sub, rest):
-                    continue
-                reason = _check_history_target(sub, target_dir)
-                if reason:
-                    return reason
-            elif sub == "push":
-                reason = _check_git_workflow_push(rest, target_dir)
-                if reason:
-                    return reason
+        import _guards_workflow
+
+        return _guards_workflow.git_workflow(event, root)
     return None
 
 
@@ -3305,76 +263,11 @@ def harness_integrity(
     now: float | None = None,
 ) -> str | None:
     """Guard 9: validate syntax on full writes, protect cli.py and .harness/runtime/, snapshot."""
-    if event.kind == "write":
-        cli_rel = _norm_case("scripts/harness/cli.py")
-        source_cli_rel = _norm_case(_SOURCE_CLI_REL)
-        include_source_cli = _is_source_layout(root)
-        dotdir_runtime_prefix = _norm_case(".harness/runtime/")
-        resolved_inputs = [_resolved_str(p, event.cwd, root) for p in event.paths]
-        for raw, resolved in zip(event.paths, resolved_inputs, strict=True):
-            rel = repo_relative(resolved, event.cwd, root)
-            if not rel or not _is_protected_script_rel(rel, include_source_cli=include_source_cli):
-                continue
-            norm_rel = _norm_case(rel)
-            if _is_nested_harness_subpackage(rel):
-                runtime_dir = (
-                    ".harness/runtime"
-                    if norm_rel.startswith(dotdir_runtime_prefix)
-                    else "scripts/harness"
-                )
-                return (
-                    f"refusing write to `{raw}` inside protected `{runtime_dir}/` because "
-                    "nested subpackages can shadow harness modules."
-                )
-            if norm_rel.startswith(dotdir_runtime_prefix):
-                return (
-                    f"modifying kit-owned runtime `{raw}` (`{rel}`) requires the human "
-                    "(see `docs/adr/`)."
-                )
-            if norm_rel == cli_rel:
-                return (
-                    f"edits to `{raw}` (`scripts/harness/cli.py`) require the human because "
-                    "cli.py owns harness fail-closed recovery."
-                )
-            if include_source_cli and norm_rel == source_cli_rel:
-                return (
-                    f"edits to `{raw}` (`src/kuara/cli.py`) require the human because "
-                    "src/kuara/cli.py owns packaged harness hook/verify dispatch."
-                )
-            if event.tool in FULL_WRITE_TOOLS and rel.endswith(".py") and event.content:
-                try:
-                    ast.parse(event.content, filename=rel)
-                except SyntaxError as exc:
-                    return (
-                        f"refusing full write to protected harness module `{rel}` with invalid "
-                        f"Python syntax (line {exc.lineno}: {exc.msg})."
-                    )
-        cli.prepare_integrity_snapshot(
-            resolved_inputs,
-            event.session_id,
-            root=root,
-            state_dir=state_dir,
-            now=now,
-        )
-    if event.kind == "shell" and event.command:
-        folders = _protected_folders(root)
-        segments = _parse_commands(event.command)
-        seg_cwds = _segment_cwds(segments, event.cwd or str(root))
-        for seg, tracked in zip(segments, seg_cwds, strict=True):
-            verb, args = _command_verb(seg.tokens)
-            for base in _guard_bases(event.cwd, tracked, root):
-                hit = _touches_protected_module(seg, base, root) or _protected_parent(
-                    verb, args, _effective_cwd(verb, args, base, root), root, folders
-                )
-                if hit:
-                    return (
-                        f"mutating protected harness path `{hit}` from shell is blocked; ask the "
-                        "human to review or use verified edits."
-                    )
+    if event.kind == "write" or (event.kind == "shell" and event.command):
+        import _guards_integrity
+
+        return _guards_integrity.harness_integrity(event, root=root, state_dir=state_dir, now=now)
     return None
-
-
-_PR_MCP_TOOL_SUBSTRINGS = ("create_pull_request", "open_pull_request", "create_pr")
 
 
 def pr_confirmation(event: Event) -> str | None:
@@ -3386,36 +279,9 @@ def pr_confirmation(event: Event) -> str | None:
             "at the end of the task."
         )
     if event.kind == "shell" and event.command:
-        for seg in _parse_commands(event.command):
-            verb, args = _command_verb(seg.tokens)
-            if not verb:
-                continue
-            verb_lower = verb.lower()
-            args_lower = tuple(a.lower() for a in args)
-            if verb_lower in ("gh", "gh.exe"):
-                positional = [a for a in args_lower if not a.startswith("-")]
-                if len(positional) >= 2 and positional[0] == "pr" and positional[1] == "create":
-                    return (
-                        "`gh pr create` opens a Pull Request; ask the human for explicit "
-                        "confirmation first."
-                    )
-            all_tokens = (verb_lower, *args_lower)
-            if (
-                any(tok.endswith("pr_via_rest_api.py") for tok in all_tokens)
-                and "--request-approval" not in args_lower
-            ):
-                return (
-                    "`pr_via_rest_api.py` opens a Pull Request; run with `--request-approval` "
-                    "or obtain explicit human confirmation first."
-                )
-            if (
-                any(tok.endswith("watch_worktree.py") for tok in all_tokens)
-                and "publish" in args_lower
-            ):
-                return (
-                    "`watch_worktree.py publish` pushes and opens a Draft PR; confirm with "
-                    "the human first."
-                )
+        import _guards_workflow
+
+        return _guards_workflow.pr_confirmation(event)
     return None
 
 
@@ -3432,3 +298,165 @@ ALL = (
 )
 
 CONFIRM = (pr_confirmation,)
+
+_MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
+    "_guards_paths": (
+        "_norm_win_segment",
+        "_norm_win_segments",
+        "_resolve_git_dir",
+        "_linked_worktree_root",
+        "_read_git_branch",
+        "_norm_case",
+        "_has_short_flag",
+        "_resolve_under",
+        "_resolved_str",
+        "_is_python_verb",
+        "_parse_inline_python",
+    ),
+    "_guards_shell": (
+        "_split_top_level",
+        "_tokenize",
+        "_extract_redirections",
+        "_inline_subshells",
+        "_strip_outer_quotes",
+        "_raw_tail_args",
+        "_unwrap_wrapper",
+        "_pwsh_scan",
+        "_segment_verb",
+        "_starts_with_posix_shell",
+        "_is_windows_verb",
+        "_parse_commands",
+        "_keyword_body",
+        "_split_param_values",
+        "_ungroup",
+        "_command_verb",
+        "_check_git_danger",
+        "_check_git_danger_config",
+        "_is_safe_rm_rf_target",
+        "_rm_rf_targets_all_safe",
+        "_is_pwsh_remove_param_token",
+        "_has_pwsh_recurse_and_force",
+        "_git_command",
+        "_cd_literal_target",
+        "_segment_cwds",
+        "_guard_bases",
+        "_git_subcommand",
+        "_effective_cwd",
+        "_git_output_targets",
+        "_json_tool_outfiles",
+        "_write_targets",
+    ),
+    "_guards_secrets": (
+        "_safe_secret_settings",
+        "_stat_signature",
+        "_secret_watched_paths",
+        "_evict_secret_cache",
+        "_is_sensitive_name",
+        "_shell_sensitive_target",
+        "_url_payload_finding",
+        "_is_loopback_url",
+        "_url_host",
+    ),
+    "_guards_egress": (
+        "_is_remote_rsync_or_scp",
+        "_is_loopback_host",
+        "_collect_pwsh_targets",
+        "_parse_curl_short_value_opt",
+        "_collect_curl_targets",
+        "_is_loopback_only_target",
+        "_curl_has_file_upload",
+        "_wget_upload",
+        "_is_node_verb",
+        "_parse_inline_node",
+        "_inline_targets_all_loopback",
+        "_inline_http_egress",
+        "_curl_write_method",
+        "_curl_has_upload_flag",
+        "_curl_upload",
+        "_pwsh_param",
+        "_pwsh_web_upload",
+    ),
+    "_guards_integrity": (
+        "_expand_home_vars",
+        "_claude_config_dirs",
+        "_is_privileged_target",
+        "_quoted_subtokens",
+        "_is_plugin_script",
+        "_privileged_shell_reason",
+        "_guarded_basenames",
+        "_has_glob",
+        "_is_win_switch",
+        "_lexical_abs",
+        "_privileged_folders",
+        "_is_source_layout",
+        "_protected_folders",
+        "_covers",
+        "_find_starts_and_names",
+        "_split_pwsh_list",
+        "_removal_and_destinations",
+        "_is_recursive_transfer",
+        "_guarded_files_under",
+        "_filter_hits_protected",
+        "_protected_parent",
+        "_find_privileged_pattern",
+        "_inline_code_targets",
+        "_is_protected_script_rel",
+        "_is_nested_harness_subpackage",
+        "_sed_is_in_place",
+        "_touches_protected_module",
+    ),
+    "_guards_workflow": (
+        "_subagent_model_tokens",
+        "_is_heavy_model",
+        "_is_light_claude",
+        "_is_light_antigravity",
+        "_is_light_swarm_model",
+        "_is_protected_ref",
+        "_push_positional_args",
+        "_check_git_workflow_push",
+        "_is_ff_only_sync",
+        "_resolve_git_workflow_segments",
+        "_has_dynamic_git_dash_c",
+        "_check_history_target",
+        "_switches_to_protected",
+    ),
+}
+
+_LAZY_EXPORTS: dict[str, str] = {
+    sym: mod_name for mod_name, symbols in _MODULE_EXPORTS.items() for sym in symbols
+}
+
+
+def __getattr__(name: str) -> object:
+    module_name = _LAZY_EXPORTS.get(name)
+    if module_name is not None:
+        mod = importlib.import_module(module_name)
+        return getattr(mod, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = [
+    "ALL",
+    "CONFIRM",
+    "FULL_WRITE_TOOLS",
+    "REPO_ROOT",
+    "_Segment",
+    "_is_windows",
+    "_normalize_input_path",
+    "_strip_win32_device_prefix",
+    "_worktree_info",
+    "cli",
+    "config",
+    "dangerous_shell",
+    "data_egress",
+    "exfil_url",
+    "git_workflow",
+    "harness_integrity",
+    "os",
+    "pr_confirmation",
+    "privileged_config",
+    "repo_relative",
+    "secret_in_write",
+    "sensitive_file",
+    "subagent_routing",
+]

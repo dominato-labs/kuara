@@ -86,15 +86,15 @@ Regras do plano:
     - _Requisitos: 3.4_
     - _Depende de: 4.1_
 
-- [ ] 5. Fatia 5 — `ARCH-06` Parte B: Fatiamento de `guards.py` em 6 módulos planos `_guards_*.py`, `CC <= 20` e *lazy import*
-  - [ ] 5.1 Escrever testes estruturais, de complexidade AST e de *lazy import* em `test_guards.py` e `test_hook.py` (devem falhar)
+- [x] 5. Fatia 5 — `ARCH-06` Parte B: Fatiamento de `guards.py` em 6 módulos planos `_guards_*.py`, `CC <= 20` e *lazy import*
+  - [x] 5.1 Escrever testes estruturais, de complexidade AST e de *lazy import* em `test_guards.py` e `test_hook.py` (devem falhar)
     - Adicionar em `tests/harness/test_guards.py`: `test_guard_modules_are_flat_under_scripts_harness` (6 módulos `_guards_*.py` planos e zero subdiretórios sob `scripts/harness/`) e `test_cyclomatic_complexity_within_limit` (`CC <= 20` em `_removal_and_destinations`, `_touches_protected_module`, `_is_privileged_target`, `_privileged_shell_reason`, `_parse_commands`, `_shell_sensitive_target`, `subagent_routing` e helpers extraídos). Adicionar em `tests/harness/test_hook.py`: `test_read_and_write_events_lazy_load_guards` comprovando que eventos `Read`/`Edit`/`Write` puros não carregam `_guards_shell`, `_guards_egress` ou `_guards_workflow` em `sys.modules`.
     - _Arquivos: `tests/harness/test_guards.py`, `tests/harness/test_hook.py`_
     - _Verificação: `uv run pytest tests/harness/test_guards.py tests/harness/test_hook.py -q` (novos testes devem falhar antes do fatiamento)_
     - Demo: `test_guards.py` e `test_hook.py` falham nos 3 novos testes por ausência dos módulos planos `_guards_*.py` e do *lazy import*.
     - _Requisitos: 3.1, 3.2, 3.3, 3.4_
     - _Depende de: 4.2_
-  - [ ] 5.2 Fatiar `scripts/harness/guards.py` nos 6 módulos planos `_guards_*.py` com `_facade()`, `CC <= 20` e *lazy import*
+  - [x] 5.2 Fatiar `scripts/harness/guards.py` nos 6 módulos planos `_guards_*.py` com `_facade()`, `CC <= 20` e *lazy import*
     - Criar `scripts/harness/_guards_paths.py` (com `_facade()` via `sys.modules.get("guards")`), `_guards_shell.py` (usando `_shell_tokens`), `_guards_secrets.py`, `_guards_egress.py` (usando `_shell_tokens`), `_guards_integrity.py` e `_guards_workflow.py`; transformar `scripts/harness/guards.py` em fachada 100% retrocompatível preservando `ALL` (9), `CONFIRM` (1), exports e pontos de monkeypatch com wrappers *lazy* checando `event.kind` antes do import; ajustar `scripts/harness/hook.py` se necessário para *lazy import* limpo.
     - _Arquivos: `scripts/harness/guards.py`, `scripts/harness/_guards_paths.py`, `scripts/harness/_guards_shell.py`, `scripts/harness/_guards_secrets.py`, `scripts/harness/_guards_egress.py`, `scripts/harness/_guards_integrity.py`, `scripts/harness/_guards_workflow.py`, `scripts/harness/hook.py`_
     - _Verificação: `uv run pytest tests/harness/test_guards.py tests/harness/test_hook.py tests/harness/test_check_controls.py -q && uv run ruff check . && uv run pyright`_
