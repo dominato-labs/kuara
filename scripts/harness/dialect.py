@@ -89,6 +89,11 @@ CLAUDE_PROJECT_DIR = "${CLAUDE_PROJECT_DIR}"
 CLAUDE_KIT_CLI_COMMAND = (
     'python "' + CLAUDE_PROJECT_DIR + "/" + CLAUDE_DOTDIR_CLI + '" hook <event> --agent claude'
 )
+CLAUDE_THIN_KIT_CLI_COMMAND = "kuara hook <event> --agent claude"
+_AG_THIN_HOOK_RE = re.compile(
+    r"^python3?\s+(?:\.\./)?(?:scripts/harness|\.harness/runtime)/cli\.py\s+"
+    r"(hook\s+[\w-]+\s+--agent\s+antigravity)$"
+)
 CLAUDE_RENDERED_EVENTS: dict[str, str] = {
     "PreToolUse": "pre",
     "PostToolUse": "post",
@@ -147,6 +152,10 @@ PACK_HOOK_COMMANDS: dict[str, tuple[str, ...]] = {
 CLAUDE_KIT_COMMANDS: frozenset[str] = frozenset(
     {
         CLAUDE_KIT_CLI_COMMAND.replace("<event>", cli_event)
+        for cli_event in CLAUDE_RENDERED_EVENTS.values()
+    }
+    | {
+        CLAUDE_THIN_KIT_CLI_COMMAND.replace("<event>", cli_event)
         for cli_event in CLAUDE_RENDERED_EVENTS.values()
     }
     | {command for pack in config.SUPPORTED_PACKS for command in PACK_HOOK_COMMANDS.get(pack, ())}
@@ -280,6 +289,7 @@ class DialectAdapter(Protocol):
     def rewrite_doc_for_layout(
         self, doc: dict[str, object], layout: config.Layout = config.SOURCE_LAYOUT
     ) -> dict[str, object]: ...
+    def rewrite_doc_for_thin_repo(self, doc: dict[str, object]) -> dict[str, object]: ...
     def add_pack_hooks(
         self,
         doc: dict[str, object],
@@ -347,6 +357,25 @@ def _commands(value: object) -> list[str]:
         for item in cast(list[object], value):
             found += _commands(item)
     return found
+
+
+def _ag_rewrite_thin_value(value: object, adapter: AntigravityDialect) -> object:
+    if isinstance(value, dict):
+        rewritten: dict[str, object] = {}
+        for key, item in cast(dict[str, object], value).items():
+            if key == "command" and isinstance(item, str):
+                match = _AG_THIN_HOOK_RE.match(item.strip())
+                rewritten[key] = (
+                    f"kuara {match.group(1)}"
+                    if match is not None
+                    else adapter.rewrite_command_for_layout(item, config.DOTDIR_LAYOUT)
+                )
+            else:
+                rewritten[key] = _ag_rewrite_thin_value(item, adapter)
+        return rewritten
+    if isinstance(value, list):
+        return [_ag_rewrite_thin_value(item, adapter) for item in cast(list[object], value)]
+    return value
 
 
 def _ag_rewrite_value(value: object, layout: config.Layout, adapter: AntigravityDialect) -> object:
@@ -454,11 +483,24 @@ class AntigravityDialect:
         return _DOTDIR_PACKS_RE.sub(rf"\g<1>\g<2>{packs_prefix}", rewritten)
 
     def rewrite_doc_for_layout(
-        self, doc: dict[str, object], layout: config.Layout = config.SOURCE_LAYOUT
+        self,
+        doc: dict[str, object],
+        layout: config.Layout = config.SOURCE_LAYOUT,
+        *,
+        vendored: bool = True,
     ) -> dict[str, object]:
         """Return a copy of `doc` with kit-owned group commands rewritten for `layout`."""
+        if not vendored:
+            return self.rewrite_doc_for_thin_repo(doc)
         return {
             name: (_ag_rewrite_value(value, layout, self) if _is_kit_group(name) else value)
+            for name, value in doc.items()
+        }
+
+    def rewrite_doc_for_thin_repo(self, doc: dict[str, object]) -> dict[str, object]:
+        """Return a copy of `doc` with kit-owned hook commands rewritten to `kuara hook`."""
+        return {
+            name: (_ag_rewrite_thin_value(value, self) if _is_kit_group(name) else value)
             for name, value in doc.items()
         }
 
@@ -609,6 +651,28 @@ def _claude_strip_groups(groups: list[object]) -> tuple[list[object], bool]:
         if others:
             kept.append({**group_map, "hooks": others})
     return kept, had_kit
+
+
+def _claude_rewrite_thin_value(value: object, adapter: ClaudeDialect) -> object:
+    if isinstance(value, dict):
+        raw_map = cast(dict[str, object], value)
+        if _is_claude_kit_handler(raw_map):
+            cmd = raw_map.get("command")
+            if isinstance(cmd, str):
+                stripped = cmd.strip(" ")
+                match = _CLAUDE_SOURCE_RUNTIME_CLI_RE.match(
+                    stripped
+                ) or _CLAUDE_DOTDIR_RUNTIME_CLI_RE.match(stripped)
+                new_cmd = (
+                    f"kuara{match.group(2)}"
+                    if match is not None
+                    else adapter.rewrite_command_for_layout(cmd, config.DOTDIR_LAYOUT)
+                )
+                return {**raw_map, "command": new_cmd}
+        return {key: _claude_rewrite_thin_value(item, adapter) for key, item in raw_map.items()}
+    if isinstance(value, list):
+        return [_claude_rewrite_thin_value(item, adapter) for item in cast(list[object], value)]
+    return value
 
 
 def _claude_rewrite_value(value: object, layout: config.Layout, adapter: ClaudeDialect) -> object:
@@ -946,13 +1010,27 @@ class ClaudeDialect:
         return command
 
     def rewrite_doc_for_layout(
-        self, doc: dict[str, object], layout: config.Layout = config.SOURCE_LAYOUT
+        self,
+        doc: dict[str, object],
+        layout: config.Layout = config.SOURCE_LAYOUT,
+        *,
+        vendored: bool = True,
     ) -> dict[str, object]:
         """Return a copy of `doc` with kit-owned handler commands rewritten for `layout`."""
+        if not vendored:
+            return self.rewrite_doc_for_thin_repo(doc)
         rewritten = dict(doc)
         hooks = doc.get("hooks")
         if isinstance(hooks, dict):
             rewritten["hooks"] = _claude_rewrite_value(cast(object, hooks), layout, self)
+        return rewritten
+
+    def rewrite_doc_for_thin_repo(self, doc: dict[str, object]) -> dict[str, object]:
+        """Return a copy of `doc` with kit-owned handler commands rewritten to `kuara hook`."""
+        rewritten = dict(doc)
+        hooks = doc.get("hooks")
+        if isinstance(hooks, dict):
+            rewritten["hooks"] = _claude_rewrite_thin_value(cast(object, hooks), self)
         return rewritten
 
     def add_pack_hooks(
@@ -1258,6 +1336,10 @@ def rewrite_doc_for_layout(
     doc: dict[str, object], layout: config.Layout = config.SOURCE_LAYOUT
 ) -> dict[str, object]:
     return _DEFAULT_DIALECT.rewrite_doc_for_layout(doc, layout)
+
+
+def rewrite_doc_for_thin_repo(doc: dict[str, object]) -> dict[str, object]:
+    return _DEFAULT_DIALECT.rewrite_doc_for_thin_repo(doc)
 
 
 def add_pack_hooks(

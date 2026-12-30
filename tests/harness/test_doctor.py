@@ -758,7 +758,9 @@ def test_doctor_passes_on_init_generated_multi_provider_consumer(
     target.mkdir()
     assert init.main(["--target", str(target), "--agent", agent, "--profile", "1"]) == 0
 
-    checks = doctor.run_checks(runner=FakeRunner(), which=only_uv, root=target)
+    checks = doctor.run_checks(
+        runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+    )
     assert all(check.ok for check in checks), [(c.name, c.detail) for c in checks if not c.ok]
     names = [c.name for c in checks]
     if agent == "claude":
@@ -774,7 +776,12 @@ def test_doctor_passes_on_init_generated_multi_provider_consumer(
         assert "selected-skills:antigravity" in names
         assert "selected-skills:claude" in names
 
-    assert doctor.main([], runner=FakeRunner(), which=only_uv, root=target) == 0
+    assert (
+        doctor.main(
+            [], runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+        )
+        == 0
+    )
     assert capsys.readouterr().out.splitlines()[-1] == "DOCTOR PASSED"
 
 
@@ -788,7 +795,11 @@ def test_doctor_claude_single_provider_detects_missing_hooks_and_core_bundle(
     (target / ".claude" / "settings.json").unlink()
     (target / ".claude" / "rules" / "core" / "security.md").unlink()
 
-    checks = by_name(doctor.run_checks(runner=FakeRunner(), which=only_uv, root=target))
+    checks = by_name(
+        doctor.run_checks(
+            runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+        )
+    )
     assert not checks["hooks"].ok
     assert ".claude/settings.json" in checks["hooks"].detail
     assert not checks["core-bundle"].ok
@@ -805,7 +816,11 @@ def test_doctor_all_providers_fails_when_either_provider_is_broken(tmp_path: Pat
     )
     (target / ".agents" / "rules" / "testing.md").unlink()
 
-    checks = by_name(doctor.run_checks(runner=FakeRunner(), which=only_uv, root=target))
+    checks = by_name(
+        doctor.run_checks(
+            runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+        )
+    )
     assert checks["hooks:antigravity"].ok
     assert not checks["hooks:claude"].ok
     assert "disableAllHooks" in checks["hooks:claude"].detail
@@ -831,9 +846,18 @@ def test_doctor_all_providers_checks_pack_items_in_both_trees(tmp_path: Path) ->
         )
         == 0
     )
-    assert all(c.ok for c in doctor.run_checks(runner=FakeRunner(), which=only_uv, root=target))
+    assert all(
+        c.ok
+        for c in doctor.run_checks(
+            runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+        )
+    )
 
     (target / ".claude" / "skills" / "medallion-lakeflow" / "SKILL.md").unlink()
-    checks = by_name(doctor.run_checks(runner=FakeRunner(), which=only_uv, root=target))
+    checks = by_name(
+        doctor.run_checks(
+            runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+        )
+    )
     assert not checks["pack:data-engineering"].ok
     assert ".claude/skills/medallion-lakeflow/SKILL.md" in checks["pack:data-engineering"].detail

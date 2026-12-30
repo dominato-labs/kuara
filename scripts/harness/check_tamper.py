@@ -192,14 +192,19 @@ def write_baseline(
     active = config.detect_layout(root) if layout is None else layout
     baseline_rel, core_rel, runtime_rel = layout_paths(root, layout=active)
     blobs = collect_blobs(root, layout=active)
+    has_hooks = any(rel in blobs for rel in _HOOKS_BY_REL)
+    has_runtime_py = any(rel.startswith(f"{runtime_rel}/") for rel in blobs)
+    is_thin_dotdir = (
+        active.name == "dotdir" and not has_runtime_py and not (root / runtime_rel).is_dir()
+    )
     missing: list[str] = []
-    if not any(rel in blobs for rel in _HOOKS_BY_REL):
+    if not has_hooks:
         missing.append(" or ".join(_HOOKS_BY_REL))
-    if core_rel not in blobs:
+    if not is_thin_dotdir and core_rel not in blobs:
         missing.append(core_rel)
     if missing:
         raise ValueError(f"cannot generate baseline without {', '.join(missing)}")
-    if not any(rel.startswith(f"{runtime_rel}/") for rel in blobs):
+    if not is_thin_dotdir and not has_runtime_py:
         raise ValueError(f"cannot generate baseline without {runtime_rel}/*.py")
     target = (root / baseline_rel) if baseline_path is None else baseline_path
     payload = build_baseline(blobs, layout=active)

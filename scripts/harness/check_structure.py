@@ -89,6 +89,13 @@ HOOK_CALL = re.compile(r"\bhook\s+([\w-]+)\s+--agent\s+([\w-]+)")
 HARNESS_COMMAND = re.compile(
     r"^python3?\s+\.\./scripts/harness/cli\.py\s+hook\s+[\w-]+\s+--agent\s+antigravity$"
 )
+_THIN_HOOK_CALL_RE = re.compile(r"(?:^|\s)kuara\s+hook\b")
+_AG_THIN_COMMAND_RE = re.compile(r"^kuara\s+hook\s+[\w-]+\s+--agent\s+antigravity$")
+_CLAUDE_THIN_COMMAND_RE = re.compile(r"^kuara\s+hook\s+[\w-]+\s+--agent\s+claude$", re.ASCII)
+_CLAUDE_PLUGIN_ROOT_COMMAND_RE = re.compile(
+    r'^python3?\s+"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/harness/cli\.py"\s+hook\s+[\w-]+\s+--agent\s+claude$',
+    re.ASCII,
+)
 CLAUDE_HOOKS_FILE = dialect.CLAUDE_HOOKS_REL
 CLAUDE_AGENT = "claude"
 CLAUDE_PROJECT_DIR = dialect.CLAUDE_PROJECT_DIR
@@ -529,6 +536,37 @@ def check_claude_rules(root: Path) -> list[str]:
     ]
 
 
+def _sha256_lf(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def check_project_rules_parity(root: Path) -> list[str]:
+    """Verify LF-normalized SHA-256 body parity between `.agents/rules/` and `.harness/project/`."""
+    project_dir = root / ".harness" / "project"
+    if not project_dir.is_dir():
+        return []
+    rules_dir = root / ".agents" / "rules"
+    errors: list[str] = []
+    for stem in config.INIT_TEMPLATE_NAMES:
+        canonical = project_dir / f"{stem}.md"
+        mirror = rules_dir / f"{stem}.md"
+        if (
+            canonical.is_file()
+            and not canonical.is_symlink()
+            and mirror.is_file()
+            and not mirror.is_symlink()
+        ):
+            canon_digest = _sha256_lf(read(canonical).strip())
+            mirror_digest = _sha256_lf(body_of(read(mirror)).strip())
+            if canon_digest != mirror_digest:
+                errors.append(
+                    f".agents/rules/{stem}.md: body differs from canonical "
+                    f".harness/project/{stem}.md (sync both files)"
+                )
+    return errors
+
+
 def check_rules(root: Path) -> list[str]:
     if "antigravity" not in _active_providers(root):
         return []
@@ -731,6 +769,11 @@ def _is_standalone_kit_guidance(path: Path, root: Path) -> bool:
 def check_references(root: Path) -> list[str]:
     errors: list[str] = []
     is_standalone = not (root / PLUGIN / "plugin.json").is_file()
+    is_thin_repo = (
+        is_standalone
+        and config.detect_layout(root) == config.DOTDIR_LAYOUT
+        and not (root / ".harness" / "runtime").exists()
+    )
     for path in guidance_files(root):
         text = read(path)
         rel_path = rel(path, root)
@@ -741,6 +784,13 @@ def check_references(root: Path) -> list[str]:
             for r in refs
             if not (root / r).exists()
             and not (is_standalone and r == "docs/adr/")
+            and not (
+                is_thin_repo
+                and (
+                    r in {".harness/runtime/", ".harness/core.toml"}
+                    or (relax_kit and r.startswith(".harness/runtime/"))
+                )
+            )
             and not (relax_kit and r == ".agents/mcp_config.json")
             and not (relax_kit and r.startswith(STANDALONE_OPTIONAL_PREFIXES))
         }
@@ -905,8 +955,11 @@ def _check_entry(
     calls = 0
     for command in entry.commands:
         normalized_cmd = command.replace("\\", "/")
-        calls_cli = cli_rel in normalized_cmd or any(
-            candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS
+        is_thin_call = _THIN_HOOK_CALL_RE.search(normalized_cmd) is not None
+        calls_cli = (
+            is_thin_call
+            or cli_rel in normalized_cmd
+            or any(candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS)
         )
         command_errors: list[str] = []
         if calls_cli or entry.owner == "kit" or dialect.QUOTES_RULE_APPLIES_TO_THIRD_PARTY:
@@ -916,12 +969,18 @@ def _check_entry(
                 command, event, entry.matcher, entry_label, cli_rel=cli_rel
             )
             command_errors += call_errors
-            if event in HOOK_EVENTS and (
-                cli_rel not in normalized_cmd
-                or (not command_errors and not expected_command.match(command.strip()))
+            stripped_cmd = command.strip()
+            matches_exact = (
+                cli_rel in normalized_cmd and expected_command.match(stripped_cmd) is not None
+            ) or _AG_THIN_COMMAND_RE.fullmatch(stripped_cmd) is not None
+            if (
+                event in HOOK_EVENTS
+                and not matches_exact
+                and (not command_errors or (cli_rel not in normalized_cmd and not is_thin_call))
             ):
                 command_errors.append(
                     f"{entry_label}: harness call must be exactly "
+                    f"`kuara hook {HOOK_EVENTS[event]} --agent {AGENT}` or "
                     f"`python ../{cli_rel} hook {HOOK_EVENTS[event]} --agent {AGENT}`"
                 )
             if harness_event is not None and not command_errors:
@@ -955,8 +1014,13 @@ def _check_claude_command(
             "whitespace (the shell does not split on them)"
         )
     stripped = command.strip(" ")
-    allowed_quoted = expected.fullmatch(stripped) or (
-        cli_rel == ".harness/runtime/cli.py" and CLAUDE_PACK_HOOK_COMMAND_RE.fullmatch(stripped)
+    allowed_quoted = (
+        expected.fullmatch(stripped) is not None
+        or _CLAUDE_PLUGIN_ROOT_COMMAND_RE.fullmatch(stripped) is not None
+        or (
+            cli_rel == ".harness/runtime/cli.py"
+            and CLAUDE_PACK_HOOK_COMMAND_RE.fullmatch(stripped) is not None
+        )
     )
     if '"' in command and not allowed_quoted:
         errors.append(
@@ -1014,8 +1078,13 @@ def _check_claude_entry(
     calls = 0
     for command in entry.commands:
         normalized_cmd = command.replace("\\", "/")
-        calls_cli = cli_rel in normalized_cmd or any(
-            candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS
+        is_thin_call = _THIN_HOOK_CALL_RE.search(normalized_cmd) is not None
+        is_plugin_root_call = "${CLAUDE_PLUGIN_ROOT}/scripts/harness/cli.py" in normalized_cmd
+        calls_cli = (
+            is_thin_call
+            or is_plugin_root_call
+            or cli_rel in normalized_cmd
+            or any(candidate in normalized_cmd for candidate in _KNOWN_CLI_RELS)
         )
         command_errors: list[str] = []
         if calls_cli or entry.owner == "kit" or adapter.quotes_rule_applies_to_third_party:
@@ -1031,17 +1100,32 @@ def _check_claude_entry(
                 command, entry.event, entry.matcher, entry.label, cli_rel=cli_rel
             )
             command_errors += call_errors
-            if entry.event in CLAUDE_HOOK_EVENTS and (
-                cli_rel not in normalized_cmd
-                or (not command_errors and not harness_command.fullmatch(command.strip(" ")))
+            stripped_cmd = command.strip(" ")
+            matches_exact = (
+                (cli_rel in normalized_cmd and harness_command.fullmatch(stripped_cmd) is not None)
+                or _CLAUDE_THIN_COMMAND_RE.fullmatch(stripped_cmd) is not None
+                or _CLAUDE_PLUGIN_ROOT_COMMAND_RE.fullmatch(stripped_cmd) is not None
+            )
+            if (
+                entry.event in CLAUDE_HOOK_EVENTS
+                and not matches_exact
+                and (
+                    not command_errors
+                    or (
+                        cli_rel not in normalized_cmd
+                        and not is_thin_call
+                        and not is_plugin_root_call
+                    )
+                )
             ):
                 migrate_hint = (
                     f"; run `python {cli_rel} init --force` to migrate"
-                    if command.strip(" ") in dialect.LEGACY_KIT_COMMANDS
+                    if stripped_cmd in dialect.LEGACY_KIT_COMMANDS
                     else ""
                 )
                 command_errors.append(
                     f"{entry.label}: harness call must be exactly "
+                    f"`kuara hook {CLAUDE_HOOK_EVENTS[entry.event]} --agent {CLAUDE_AGENT}` or "
                     f'`python "{CLAUDE_PROJECT_DIR}/{cli_rel}" hook '
                     f"{CLAUDE_HOOK_EVENTS[entry.event]} --agent {CLAUDE_AGENT}`{migrate_hint}"
                 )
@@ -1943,6 +2027,7 @@ CHECKS: tuple[Callable[[Path], list[str]], ...] = (
     check_agents_template,
     check_claude_md,
     check_rules,
+    check_project_rules_parity,
     check_claude_rules,
     check_skills,
     check_claude_skills,

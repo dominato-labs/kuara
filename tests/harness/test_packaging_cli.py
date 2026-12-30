@@ -530,12 +530,15 @@ def test_extracted_wheel_runs_outside_checkout(tmp_path: Path) -> None:
     assert dry_proc.returncode == 0, dry_proc.stdout + dry_proc.stderr
     assert list(consumer.iterdir()) == []
 
-    init_proc = _run("init", "--target", str(consumer), "--agent", "all", "--profile", "2")
+    init_proc = _run(
+        "init", "--target", str(consumer), "--vendored", "--agent", "all", "--profile", "2"
+    )
     assert init_proc.returncode == 0, init_proc.stdout + init_proc.stderr
     assert (consumer / ".harness" / "config.toml").is_file()
     assert (consumer / ".harness" / "core.toml").is_file()
     assert (consumer / ".harness" / "baseline.json").is_file()
     assert (consumer / ".harness" / "runtime" / "cli.py").is_file()
+    assert (consumer / ".harness" / "project" / "product.md").is_file()
     assert (consumer / ".agents" / "hooks.json").is_file()
     assert (consumer / ".claude" / "settings.json").is_file()
     assert (consumer / "AGENTS.md").is_file()

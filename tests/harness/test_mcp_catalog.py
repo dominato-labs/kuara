@@ -686,7 +686,10 @@ def test_mcp_catalog_supports_dotdir_layout_and_legacy_migration(tmp_path: Path)
         '[project]\nname = "consumer-repo"\n\n[packs]\nenabled = ["github"]\n',
     )
 
-    assert init.main(["--target", str(target), "--packs", "github"], source=REPO_ROOT) == 0
+    assert (
+        init.main(["--target", str(target), "--vendored", "--packs", "github"], source=REPO_ROOT)
+        == 0
+    )
     assert (target / ".harness" / "mcp-catalog.toml").is_file()
     assert not (target / "harness" / "mcp-catalog.toml").exists()
     assert (target / ".harness" / "runtime" / "mcp_catalog.py").is_file()

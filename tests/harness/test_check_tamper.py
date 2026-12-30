@@ -683,3 +683,92 @@ def test_init_generated_consumer_passes_check_tamper(tmp_path: Path, agent: str)
     assert init.main(["--target", str(target), "--agent", agent, "--profile", "1"]) == 0
     assert check_tamper.verify(target) == []
     assert check_tamper.main([], root=target) == 0
+
+
+def test_tamper_thin_repo_verifies_hooks_without_runtime_scripts(tmp_path: Path) -> None:
+    thin = tmp_path / "thin_repo"
+    (thin / ".harness").mkdir(parents=True)
+    (thin / ".harness" / "config.toml").write_text(
+        '[project]\nname = "thin"\nproviders = ["antigravity", "claude"]\n',
+        encoding="utf-8",
+    )
+    ag_doc: Doc = {
+        "harness-guards": {
+            "PreToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "kuara hook pre --agent antigravity",
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    (thin / ".agents").mkdir(parents=True)
+    (thin / ".agents" / "hooks.json").write_bytes(_dump(ag_doc))
+    cl_doc: Doc = {
+        "hooks": {
+            "PreToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "kuara hook pre --agent claude",
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    (thin / ".claude").mkdir(parents=True)
+    (thin / ".claude" / "settings.json").write_bytes(_dump(cl_doc))
+
+    target_baseline, count = check_tamper.write_baseline(thin)
+    assert target_baseline == thin / ".harness" / "baseline.json"
+    assert count == 2
+    baseline_data = json.loads(target_baseline.read_text(encoding="utf-8"))
+    assert set(baseline_data["files"]) == {".agents/hooks.json", ".claude/settings.json"}
+    assert check_tamper.verify(thin) == []
+    assert check_tamper.main([], root=thin) == 0
+
+    # Tampering kit hook in either provider is detected
+    ag_tampered = json.loads(json.dumps(ag_doc))
+    ag_tampered["harness-guards"]["PreToolUse"][0]["hooks"][0]["timeout"] = 1
+    (thin / ".agents" / "hooks.json").write_bytes(_dump(ag_tampered))
+    assert check_tamper.verify(thin) == ["modified protected harness file: .agents/hooks.json"]
+    (thin / ".agents" / "hooks.json").write_bytes(_dump(ag_doc))
+
+    cl_tampered = json.loads(json.dumps(cl_doc))
+    cl_tampered["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 1
+    (thin / ".claude" / "settings.json").write_bytes(_dump(cl_tampered))
+    assert check_tamper.verify(thin) == ["modified protected harness file: .claude/settings.json"]
+    (thin / ".claude" / "settings.json").write_bytes(_dump(cl_doc))
+
+    # Optional .harness/core.toml when present on disk is included in Thin-Repo baseline
+    (thin / ".harness" / "core.toml").write_text(
+        "[controls]\nrequired_gates = []\n", encoding="utf-8"
+    )
+    assert check_tamper.verify(thin) == ["unexpected harness file added: .harness/core.toml"]
+    _, count_with_core = check_tamper.write_baseline(thin)
+    assert count_with_core == 3
+    assert check_tamper.verify(thin) == []
+    (thin / ".harness" / "core.toml").unlink()
+    check_tamper.write_baseline(thin)
+
+    # Unexpected runtime script injection is detected
+    (thin / ".harness" / "runtime").mkdir()
+    (thin / ".harness" / "runtime" / "rogue.py").write_text("x = 1\n", encoding="utf-8")
+    assert check_tamper.verify(thin) == ["unexpected harness file added: .harness/runtime/rogue.py"]
+
+    # SOURCE_LAYOUT still requires *.py and core.toml
+    src_incomplete = tmp_path / "src_incomplete"
+    (src_incomplete / ".agents").mkdir(parents=True)
+    (src_incomplete / ".agents" / "hooks.json").write_text("{}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"cannot generate baseline without"):
+        check_tamper.write_baseline(src_incomplete)

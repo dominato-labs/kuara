@@ -101,8 +101,8 @@ Regras do plano:
 
 ## Fatia 5: Modo Thin-Repo Padrão, `--vendored` e Fonte Canônica `.harness/project/` (`P1.2` + `ARCH-01`)
 
-- [ ] 5. Tornar Thin-Repo padrão em `kuara init`, manter `--vendored`, unificar regras em `.harness/project/` e adaptar `dialect.py`, `check_structure.py` e `check_tamper.py`
-  - [ ] 5.1 Escrever/atualizar testes de Thin-Repo padrão, `--vendored`, `ARCH-01`, `check_hooks` dual-mode e `check_tamper` Thin-Repo (devem falhar)
+- [x] 5. Tornar Thin-Repo padrão em `kuara init`, manter `--vendored`, unificar regras em `.harness/project/` e adaptar `dialect.py`, `check_structure.py` e `check_tamper.py`
+  - [x] 5.1 Escrever/atualizar testes de Thin-Repo padrão, `--vendored`, `ARCH-01`, `check_hooks` dual-mode e `check_tamper` Thin-Repo (devem falhar)
     - Atualizar `tests/harness/test_init.py` com `test_init_default_thin_repo_skips_runtime_and_writes_kuara_hooks` (incluindo projeção leve de `.harness/packs/research-guard/` quando `--packs research-guard` for ativado em Thin-Repo), `test_init_vendored_copies_runtime_and_wires_runtime_cli_hooks`, `test_init_creates_canonical_project_rules_and_never_overwrites_on_force`, `test_init_claude_project_rules_use_at_imports_and_pass_structure` e `test_init_skip_templates_and_legacy_layout_backward_compat`, ajustando casos existentes que assumiam `--vendored` implícito.
     - Adicionar em `tests/harness/test_check_structure.py` os testes `test_check_hooks_accepts_thin_repo_vendored_and_plugin_root` e `test_check_project_rules_parity_detects_mirror_drift`.
     - Adicionar em `tests/harness/test_check_tamper.py` o teste `test_tamper_thin_repo_verifies_hooks_without_runtime_scripts`.
@@ -111,7 +111,7 @@ Regras do plano:
     - _Arquivos:_ `tests/harness/test_init.py`, `tests/harness/test_check_structure.py`, `tests/harness/test_check_tamper.py`
     - _Verificação:_ `uv run pytest tests/harness/test_init.py tests/harness/test_check_structure.py tests/harness/test_check_tamper.py -k "thin_repo or vendored or canonical_project_rules or at_imports or skip_templates or rules_parity or accepts_thin_repo" -q` (deve falhar antes da implementação)
     - Demo: `uv run pytest tests/harness/test_init.py tests/harness/test_check_structure.py tests/harness/test_check_tamper.py -k "thin_repo or vendored or canonical_project_rules or rules_parity" -q`
-  - [ ] 5.2 Implementar Thin-Repo padrão/`--vendored` e `ARCH-01` em `init.py`, `dialect.py`, `check_structure.py` e `check_tamper.py`
+  - [x] 5.2 Implementar Thin-Repo padrão/`--vendored` e `ARCH-01` em `init.py`, `dialect.py`, `check_structure.py` e `check_tamper.py`
     - Atualizar `scripts/harness/dialect.py` adicionando os 4 comandos `kuara hook <event> --agent claude` em `CLAUDE_KIT_COMMANDS`.
     - Atualizar `scripts/harness/init.py` com flag `--vendored` (`Options.vendored = False` por padrão): em Thin-Repo omitir `.harness/runtime/*.py` e `.harness/core.toml`, gerar hooks `kuara hook <event> --agent <provider>` (sem aspas duplas em `.agents/hooks.json`) e preservar projeção leve de `.harness/packs/<pack>/` apenas para packs habilitados via `--packs`; em `--vendored` preservar projeção completa `.harness/runtime/*.py`, `.harness/core.toml` e hooks `.harness/runtime/cli.py`.
     - Implementar em `scripts/harness/init.py` a criação da fonte canônica `.harness/project/{product,tech,structure,anti-patterns}.md` (nunca sobrescrita mesmo com `--force`), ponteiros `@../../../.harness/project/<nome>.md` em `.claude/rules/project/*.md` (`paths:` em `anti-patterns.md`) e espelhos com frontmatter em `.agents/rules/*.md`, respeitando `[init] skip_templates` e retrocompatibilidade com layouts legados.

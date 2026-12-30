@@ -1,7 +1,7 @@
 # Progresso: wave-p1a-marketplace-thin-repo
 
 - **Feature:** `wave-p1a-marketplace-thin-repo` em `specs/wave-p1a-marketplace-thin-repo/`
-- **Fase atual:** Implement (Fatia 4 concluída; aguardando Fatia 5)
+- **Fase atual:** Implement (Fatia 5 concluída; aguardando Fatia 6)
 - **Última atualização:** 2026-12-29
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-A
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1..3 aprovados; Fatia 1 (`ADR-0005`, `e8c42bb`); Fatia 2 (`P1.1` 4 manifestos raiz `0.2.0`, `check_changelog.py`, `check_structure.py`); Fatia 3 (`3.1` e `3.2` — `ARCH-04` remoção de duplicatas em `plugin/scripts/` e materialização determinística em `_build_backend.py`); Fatia 4 (`4.1` e `4.2` — `P1.2` Etapa A: `resolve_repo_root`, `kuara hook`, `verify`/`doctor` Thin-Repo)
-- **Em andamento:** nenhuma (pronto para Fatia 5)
+- **Concluído:** Gates 1..3 aprovados; Fatia 1 (`ADR-0005`, `e8c42bb`); Fatia 2 (`P1.1` 4 manifestos raiz `0.2.0`, `check_changelog.py`, `check_structure.py`); Fatia 3 (`3.1` e `3.2` — `ARCH-04` remoção de duplicatas em `plugin/scripts/` e materialização determinística em `_build_backend.py`); Fatia 4 (`4.1` e `4.2` — `P1.2` Etapa A: `resolve_repo_root`, `kuara hook`, `verify`/`doctor` Thin-Repo); Fatia 5 (`5.1` e `5.2` — `P1.2` + `ARCH-01`: Thin-Repo padrão, `--vendored`, `.harness/project/`, `dialect.py`, `check_structure.py`, `check_tamper.py`)
+- **Em andamento:** nenhuma (pronto para Fatia 6)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Executar Fatia 5 (`5.1`..`5.2` — Thin-Repo padrão, `--vendored`, `.harness/project/`, `dialect.py`, `check_structure.py`, `check_tamper.py`), seguindo até Fatia 7 antes da pausa `WAITING_HUMAN` na Fatia 8 (`8.1` e `8.2`)
+- **Próximo passo:** Executar Fatia 6 (`6.1`..`6.2` — `P1.2` Etapa B: blindagem de `src/kuara/cli.py` em `guards.py` e `check_tamper.py`), seguida de Fatia 7 antes da pausa `WAITING_HUMAN` na Fatia 8 (`8.1` e `8.2`)
 
 ## Gates
 

@@ -71,7 +71,7 @@ def _run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _run_init(target: Path) -> subprocess.CompletedProcess[str]:
-    return _run(target, str(SOURCE_CLI), "init", "--target", str(target), "--force")
+    return _run(target, str(SOURCE_CLI), "init", "--target", str(target), "--vendored", "--force")
 
 
 def _run_sensor(target: Path, script: str, *args: str) -> subprocess.CompletedProcess[str]:

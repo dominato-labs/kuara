@@ -2144,3 +2144,182 @@ def test_check_native_manifests_rejects_missing_fields_mcp_and_leaks(tmp_path: P
     )
     leak_errors = cs.check_leaks(bad_url)
     assert any(".antigravity-plugin/plugin.json" in e for e in leak_errors), leak_errors
+
+
+# --- Fatia 5: check_hooks dual-mode e paridade .harness/project/ (P1.2 + ARCH-01) ---
+
+
+def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) -> None:
+    def _write_ag_hooks(root: Path, cmd_tpl: str) -> None:
+        doc: dict[str, object] = {}
+        for group, event, cli_event in (
+            ("harness-guards", "PreToolUse", "pre"),
+            ("harness-post", "PostToolUse", "post"),
+            ("harness-session-start", "SessionStart", "session-start"),
+            ("harness-stop", "Stop", "stop"),
+        ):
+            handler: dict[str, object] = {
+                "type": "command",
+                "command": cmd_tpl.format(cli_event=cli_event),
+                "timeout": 30,
+            }
+            entry: object = (
+                {"matcher": "", "hooks": [handler]} if event in cs.TOOL_EVENTS else handler
+            )
+            doc[group] = {event: [entry]}
+        write(root, ".agents/hooks.json", json.dumps(doc, indent=2))
+
+    def _write_cl_hooks(
+        root: Path, cmd_tpl: str, *, extra_pre: dict[str, object] | None = None
+    ) -> None:
+        hooks: dict[str, object] = {
+            "PreToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "pre"),
+                            "timeout": 30,
+                        }
+                    ],
+                }
+            ],
+            "PostToolUse": [
+                {
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "post"),
+                            "timeout": 60,
+                        }
+                    ],
+                }
+            ],
+            "SessionStart": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "session-start"),
+                            "timeout": 30,
+                        }
+                    ]
+                }
+            ],
+            "Stop": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "stop"),
+                            "timeout": 300,
+                        }
+                    ]
+                }
+            ],
+        }
+        if extra_pre is not None:
+            cast(list[object], hooks["PreToolUse"]).append(extra_pre)
+        write(root, ".claude/settings.json", json.dumps({"hooks": hooks}, indent=2))
+
+    # 1) Antigravity Thin-Repo
+    ag_thin = tmp_path / "ag_thin"
+    write(ag_thin, ".harness/config.toml", '[project]\nname = "ag-thin"\n')
+    _write_ag_hooks(ag_thin, "kuara hook {cli_event} --agent antigravity")
+    assert cs.check_hooks(ag_thin) == []
+
+    # 2) Antigravity rejects double quotes even on kuara hook
+    ag_quoted = tmp_path / "ag_quoted"
+    write(ag_quoted, ".harness/config.toml", '[project]\nname = "ag-quoted"\n')
+    _write_ag_hooks(ag_quoted, 'kuara hook "{cli_event}" --agent antigravity')
+    quoted_errors = cs.check_hooks(ag_quoted)
+    assert any("double quotes" in e for e in quoted_errors), quoted_errors
+
+    # 3) Antigravity --vendored
+    ag_vendored = tmp_path / "ag_vendored"
+    _write_dotdir_hooks(ag_vendored)
+    assert cs.check_hooks(ag_vendored) == []
+
+    # 4) Claude Thin-Repo + pack hook (CLAUDE_PACK_HOOK_COMMAND_RE)
+    cl_thin = tmp_path / "cl_thin"
+    write(
+        cl_thin,
+        ".harness/config.toml",
+        '[project]\nname = "cl-thin"\nproviders = ["claude"]\n',
+    )
+    write(cl_thin, ".harness/packs/research-guard/scripts/research_guard.py", "# stub\n")
+    _write_cl_hooks(
+        cl_thin,
+        "kuara hook {cli_event} --agent claude",
+        extra_pre={
+            "matcher": "WebSearch|WebFetch",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": (
+                        'python "${CLAUDE_PROJECT_DIR}/'
+                        '.harness/packs/research-guard/scripts/research_guard.py" --agent claude'
+                    ),
+                    "timeout": 30,
+                }
+            ],
+        },
+    )
+    assert cs.check_hooks(cl_thin) == []
+
+    # 5) Claude Plugin Root (${CLAUDE_PLUGIN_ROOT})
+    cl_plugin = tmp_path / "cl_plugin"
+    write(
+        cl_plugin,
+        ".harness/config.toml",
+        '[project]\nname = "cl-plugin"\nproviders = ["claude"]\n',
+    )
+    _write_cl_hooks(
+        cl_plugin,
+        'python "${CLAUDE_PLUGIN_ROOT}/scripts/harness/cli.py" hook {cli_event} --agent claude',
+    )
+    assert cs.check_hooks(cl_plugin) == []
+
+    # 6) Claude --vendored
+    cl_vendored = tmp_path / "cl_vendored"
+    _write_claude_hooks_dotdir(cl_vendored)
+    assert cs.check_hooks(cl_vendored) == []
+
+
+def test_check_project_rules_parity_detects_mirror_drift(tmp_path: Path) -> None:
+    # Backward compat: without .harness/project/ returns []
+    legacy = tmp_path / "legacy"
+    write(legacy, ".agents/rules/product.md", "---\ntrigger: always_on\n---\n\n# Legado\n")
+    assert cs.check_project_rules_parity(legacy) == []
+
+    # Matching canonical and mirror (CRLF vs LF normalized)
+    synced = tmp_path / "synced"
+    write(synced, "AGENTS.md", f"# AGENTS.md\n\n{SECTIONS}\n")
+    write(synced, ".harness/config.toml", '[project]\nname = "synced"\n')
+    write(
+        synced,
+        ".harness/project/product.md",
+        "# Produto\n\nEscopo oficial.\n",
+    )
+    write(
+        synced,
+        ".agents/rules/product.md",
+        "---\ntrigger: always_on\ndescription: Produto\n---\r\n\r\n"
+        "# Produto\r\n\r\nEscopo oficial.\r\n",
+    )
+    assert cs.check_project_rules_parity(synced) == []
+
+    # Drift detected with diagnostic mentioning both files
+    write(
+        synced,
+        ".agents/rules/product.md",
+        "---\ntrigger: always_on\ndescription: Produto\n---\n\n# Produto\n\nDivergente.\n",
+    )
+    parity_errors = cs.check_project_rules_parity(synced)
+    assert parity_errors == [
+        ".agents/rules/product.md: body differs from canonical "
+        ".harness/project/product.md (sync both files)"
+    ]
+    assert any(".harness/project/product.md" in e for e in cs.check_all(synced))

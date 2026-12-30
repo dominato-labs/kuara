@@ -31,7 +31,7 @@ def test_init_accepts_git_worktree_under_antigravity_worktrees(
         git_marker.mkdir()
     monkeypatch.setattr(Path, "home", lambda: home)
 
-    exit_code = init.main(["--target", str(target)], source=SOURCE, cwd=target)
+    exit_code = init.main(["--target", str(target), "--vendored"], source=SOURCE, cwd=target)
 
     assert exit_code == 0
     assert (target / "AGENTS.md").is_file()
@@ -63,7 +63,7 @@ def test_init_still_refuses_non_worktree_paths_under_gemini(
     target.mkdir(parents=True)
     monkeypatch.setattr(Path, "home", lambda: home)
 
-    exit_code = init.main(["--target", str(target)], source=SOURCE, cwd=target)
+    exit_code = init.main(["--target", str(target), "--vendored"], source=SOURCE, cwd=target)
 
     assert exit_code == 1
     assert "~/.gemini/" in capsys.readouterr().out
@@ -77,14 +77,16 @@ def test_dry_run_with_conflict_prints_force_hint_and_exits_one(
     target = tmp_path / "projeto-demo"
     target.mkdir()
     (target / ".git").mkdir()
-    assert init.main(["--target", str(target)], source=SOURCE, cwd=target) == 0
+    assert init.main(["--target", str(target), "--vendored"], source=SOURCE, cwd=target) == 0
 
     guards = target / ".harness" / "runtime" / "guards.py"
     guards.write_text("# local edit\n", encoding="utf-8")
     (target / ".harness" / "core.toml").unlink()
     capsys.readouterr()
 
-    exit_code = init.main(["--target", str(target), "--dry-run"], source=SOURCE, cwd=target)
+    exit_code = init.main(
+        ["--target", str(target), "--vendored", "--dry-run"], source=SOURCE, cwd=target
+    )
 
     assert exit_code == 1
     out = capsys.readouterr().out
