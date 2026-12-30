@@ -58,12 +58,12 @@ Regras do plano:
     - _Requisitos: 4.1, 4.3, 5.1, 5.3, 5.4, 5.5, 6.1, 6.4, 6.5, 9.1_
     - _Depende de: 2.1_
 
-- [ ] 3. Heurísticas de recomendação em `catalog.py` (`PACK-01`..`PACK-16`)
-  - [ ] 3.1 Escrever testes TDD em `tests/harness/test_catalog.py` para todas as heurísticas e `detect_node_package_manager` (devem falhar antes da implementação)
+- [x] 3. Heurísticas de recomendação em `catalog.py` (`PACK-01`..`PACK-16`)
+  - [x] 3.1 Escrever testes TDD em `tests/harness/test_catalog.py` para todas as heurísticas e `detect_node_package_manager` (devem falhar antes da implementação)
     - Cobrir `python` (ignorar `*.py` avulsos sem manifesto; detectar `poetry.lock`, `Pipfile` e demais manifestos), `node` (`detect_node_package_manager` para `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`, `package-lock.json`), `web-ui` (`@angular/core`, `angular.json`, `.html`/`.jsx` fora de `src/`/`app/`), `web-bff` (repositório backend independente sem `web-ui`), `terraform` (`*.tofu` com ou sem `*.tf`), `data-engineering` (não recomendar apenas por `databricks.yml`/`databricks*`), `data-contracts` (rejeitar YAML Kubernetes/Helm sem marcador ODCS; aceitar `apiVersion` + `kind: DataContract` ou `dataContractSpecification`), `ai-agents` (`openai`, `google-genai`, `@google/genai`, `litellm`, `pydantic-ai`, `smolagents`, `mastra`, `@ai-sdk/`), políticas (`docs/links.txt` e `CHANGELOG.md` não recomendam `research`/`release`) e `azure-cloud` (rejeitar `"fabric"` genérico; aceitar `microsoft/fabric`, `fabric_workspace`, `fabric-cicd`, `azurerm`, `azuread`, `azapi`, `azure/login`).
     - _Requisitos: 1.1, 1.2, 2.1, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 5.2, 6.2, 6.3_
     - _Depende de: 2.2_
-  - [ ] 3.2 Implementar heurísticas revisadas e `detect_node_package_manager` em `scripts/harness/catalog.py`
+  - [x] 3.2 Implementar heurísticas revisadas e `detect_node_package_manager` em `scripts/harness/catalog.py`
     - Atualizar `scripts/harness/catalog.py` preservando operação estritamente read-only, limites `MAX_MANIFEST_BYTES` e proteção contra symlinks, eliminando falsos positivos/negativos em `recommend()` e expondo `detect_node_package_manager(root: Path)`.
     - _Demo: `uv run pytest tests/harness/test_catalog.py -q`, `uv run ruff check scripts/harness/catalog.py tests/harness/test_catalog.py`, `uv run pyright scripts/harness/catalog.py tests/harness/test_catalog.py`_
     - _Requisitos: 1.1, 1.2, 2.1, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 5.2, 6.2, 6.3_
