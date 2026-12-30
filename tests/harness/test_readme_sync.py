@@ -149,9 +149,14 @@ def test_catalog_skill_counts_and_web_ui_sync() -> None:
     )
     assert "`frontend-visual-craft`" in web_ui_readme_row
 
-    setup_skill = (ROOT / "plugin" / "skills" / "harness-setup" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    setup_dir = ROOT / "plugin" / "skills" / "harness-setup"
+    setup_parts = [(setup_dir / "SKILL.md").read_text(encoding="utf-8")]
+    setup_refs = setup_dir / "references"
+    if setup_refs.is_dir():
+        setup_parts.extend(
+            path.read_text(encoding="utf-8") for path in sorted(setup_refs.glob("*.md"))
+        )
+    setup_skill = "\n".join(setup_parts)
     web_ui_setup_row = next(
         (line for line in setup_skill.splitlines() if line.startswith("| `web-ui` |")), ""
     )

@@ -1,53 +1,34 @@
 ---
 name: spark-delta-optimization
 license: MIT
-description: "Otimização prática de PySpark e Delta Lake: diagnóstico via Spark UI, AQE, Liquid Clustering (CLUSTER BY), Deletion Vectors, UniForm, Change Data Feed, Spark 4.x/DBR 17.3+ (ANSI e pyspark.testing), Column Mapping, SHALLOW CLONE, LGPD e Functional Core. Use quando diagnosticar gargalos Spark ou definir layout físico Delta. Não use para modelagem Medallion (use medallion-lakeflow) ou CI/CD (use dataops-ci-cd)."
+description: "Otimização prática de PySpark e Delta Lake: Spark UI, AQE, Liquid Clustering (CLUSTER BY), Deletion Vectors, UniForm, CDF, Spark 4.x/DBR 17.3+ (ANSI e pyspark.testing), SHALLOW CLONE, LGPD e Functional Core. Use ao diagnosticar gargalos Spark ou definir layout físico Delta. Não use para modelagem Medallion (use medallion-lakeflow), estágios LLM (use ai-first-pipelines) ou CI/CD (use dataops-ci-cd)."
 ---
 
 # Otimização de PySpark e Delta Lake
 
 Diretrizes práticas para diagnosticar e corrigir gargalos de custo, memória e latência em jobs PySpark e tabelas Delta Lake antes de escalar cluster ou memória de driver.
 
-## Diagnóstico Primeiro (Ordem de Análise)
+- **Protocolo Delta (UniForm, CDF), detalhes Spark 4.x/DBR 17.3+, LGPD, docs oficiais e OWASP:** [Protocolo Delta, UniForm, CDF e Release Notes](references/delta-protocol-and-releases.md)
 
-1. Inspecione o **Spark UI / Query Profile** para localizar o gargalo dominante:
-   - *Skew* (uma tarefa demora muito mais que a mediana do stage).
-   - *Spill* em disco (`Spill (Memory)` / `Spill (Disk)`).
-   - *Small Files* (milhares de arquivos pequenos lidos ou gravados).
-   - *Shuffle* excessivo (troca de dados entre nós antes de filtros).
-2. Verifique o plano físico (`df.explain("formatted")`) para confirmar *predicate pushdown* e poda de partições/arquivos.
+## Quando NÃO usar
 
-## Vetorização, Memória do Driver e Spark 4.x (DBR 17.3+)
+- Para modelagem em camadas Bronze/Silver/Gold, Lakeflow Declarative Pipelines ou SCD Tipo 2 -> use [medallion-lakeflow](../medallion-lakeflow/SKILL.md).
+- Para estágios de inferência LLM em lote (`ai_query`) e pipelines operáveis por agentes -> use [ai-first-pipelines](../ai-first-pipelines/SKILL.md).
+- Para empacotamento DABs, pipelines CI/CD ou contratos ODCS -> use [dataops-ci-cd](../dataops-ci-cd/SKILL.md) ou [data-contracts-odcs](../data-contracts-odcs/SKILL.md).
 
-- **Proibido `.toPandas()` e `.collect()` sem `.limit(...)`:** nunca puxe volumes abertos para a memória do driver (risco de `OutOfMemoryError`). Amostragens usam `.limit(N)` explícito; agregações e exportações permanecem distribuídas.
-- **Substitua UDF Python linha-a-linha (`@udf` / `udf()` / `spark.udf.register`)** por:
-  1. Funções nativas `pyspark.sql.functions` ou expressões Spark SQL (executadas na JVM/Photon).
-  2. `@pandas_udf` com **Apache Arrow** vetorizado quando lógica Python personalizada for inevitável.
-- **Reduza `.cache()` e `.persist()` manuais** quando o motor contar com Photon e Disk Cache gerenciado; cache manual mal dimensionado pressiona a JVM e gera despejo em disco. Quando usar `.persist()` em fluxo iterativo, garanta `.unpersist()` ao final.
-- **Modo ANSI padrão no DBR 17.3+:** `spark.sql.ansi.enabled = true` passa a ser o padrão no Spark 4.x / **DBR 17.3**+; casts inválidos, divisão por zero e overflow falham explicitamente em vez de retornar `NULL` silenciosamente (use `try_cast` apenas quando tolerância a dado sujo for intencional).
-- **Functional Core em memória (`US$ 0,00`):** extraia transformações puras para `src/` e valide localmente com `pyspark.testing` (`assertDataFrameEqual`, `assertSchemaEqual`, `PySparkAssertionError`). Passe explicitamente `ignoreNullable=False` (pois no Spark 4.x o default mudou para `True`) e `includeDiffRows=True` para diagnosticar divergências determinísticas sem subir cluster remoto.
+## Diagnóstico, Vetorização e Spark 4.x (`DBR 17.3+`)
 
-## Layout Físico Delta Lake, Retenção e Shuffle
+1. **Diagnóstico primeiro:** localize *skew*, *spill* (`Memory`/`Disk`), *small files* e *shuffle* no **Spark UI / Query Profile** e confira *predicate pushdown* com `df.explain("formatted")`.
+2. **Memória do driver e UDFs:** proibido `.toPandas()` e `.collect()` sem `.limit(N)` explícito. Substitua `@udf`/`udf()` linha-a-linha por funções nativas `pyspark.sql.functions`, SQL ou `@pandas_udf` (**Apache Arrow**). Evite `.cache()`/`.persist()` manuais onde houver Photon e Disk Cache (use `.unpersist()` se iterativo).
+3. **ANSI e Functional Core (`US$ 0,00`):** no Spark 4.x / **DBR 17.3+**, `spark.sql.ansi.enabled = true` é padrão (use `try_cast` só quando intencional). Teste transformações puras em memória com `pyspark.testing` (`assertDataFrameEqual`, `assertSchemaEqual`, `ignoreNullable=False`, `includeDiffRows=True`).
 
-- **Liquid Clustering (`CLUSTER BY`):** prefira `CLUSTER BY (col_filtro, col_join)` em tabelas novas no lugar de `PARTITIONED BY` rígido ou `ZORDER` legado, acompanhado de `OPTIMIZE` periódico.
-- **Deletion Vectors & Predictive I/O:** mantenha Deletion Vectors habilitados em tabelas com `MERGE`/`UPDATE`/`DELETE` frequentes para evitar reescrita completa de arquivos Parquet (*Copy-on-Write*).
-- **Adaptive Query Execution (AQE):** deixe `spark.sql.adaptive.enabled = true` para coalescência automática de partições pós-shuffle e mitigação dinâmica de *skew joins*.
-- **Salting controlado:** quando houver chave altamente assimétrica não resolvida por AQE ou `broadcast()` de tabela pequena, aplique prefixo aleatório (*salt*) em duas fases de agregação ou join.
-- **SHALLOW CLONE e `VACUUM`:** em Unity Catalog, `VACUUM` é *clone-aware* e preserva arquivos referenciados por clones ativos; em tabelas legadas não-UC, o `VACUUM` na origem pode remover arquivos ainda apontados pelo clone.
-- **Column Mapping (`id` vs. `name`):** em Delta OSS o recurso é irreversível; no Databricks (`DBR 15.4 LTS`+), a desabilitação controlada exige `ALTER TABLE ... DROP FEATURE 'columnMapping'` após reescrita compatível dos arquivos.
-- **Retenção para `RESTORE TABLE`:** alinhe `delta.logRetentionDuration` e `delta.deletedFileRetentionDuration` com a mesma janela operacional para que `RESTORE TABLE` não falhe por ausência de arquivos físicos já removidos pelo `VACUUM`.
-- **Armadilhas de escrita e SQL 3VL:** nunca combine `replaceWhere` com `partitionOverwriteMode = dynamic` (sobrescrita dinâmica conflita com o predicado explícito); substitua `NOT IN (SELECT ...)` por `NOT EXISTS` devido à lógica ternária de `NULL`.
-- **Exclusão física LGPD e criptografia:** em tabelas com Deletion Vectors, execute os 4 passos (`DELETE` -> `REORG TABLE ... APPLY (PURGE)` -> janela de retenção -> `VACUUM`). Evite criptografia **AES-GCM** linha a linha em colunas Parquet, pois destrói compressão colunar e *data skipping* (prefira Identity Vault ou HMAC).
+## Layout Físico Delta, Retenção e Checklist
 
-## Checklist de Revisão Rápida
+- **Layout e shuffle:** use **Liquid Clustering** (`CLUSTER BY`) + `OPTIMIZE` em tabelas novas (no lugar de `PARTITIONED BY` rígido/`ZORDER`), mantenha **Deletion Vectors**, **AQE** (`spark.sql.adaptive.enabled = true`), *salting* controlado para *skew*, **Delta UniForm** e **Change Data Feed (CDF)** com escritas idempotentes (`MERGE INTO` / `replaceWhere`).
+- **Armadilhas, retenção e LGPD:** nunca combine `replaceWhere` com `partitionOverwriteMode = dynamic`; troque `NOT IN (SELECT ...)` por `NOT EXISTS`; alinhe `delta.logRetentionDuration` e `delta.deletedFileRetentionDuration` para `RESTORE TABLE`; atenção a `SHALLOW CLONE` + `VACUUM` fora do UC e `DROP FEATURE 'columnMapping'` (`DBR 15.4 LTS+`). Em exclusão LGPD com DVs, execute `DELETE` -> `REORG TABLE ... APPLY (PURGE)` -> retenção -> `VACUUM` e evite **AES-GCM** linha-a-linha em Parquet (prefira Identity Vault ou HMAC).
 
-- [ ] Nenhuma chamada `.toPandas()` ou `.collect()` sem `.limit(N)` prévio (ou motivo documentado em teste).
-- [ ] Zero `@udf` Python pura para transformações simples de string, data ou matemática.
-- [ ] Filtros e projeções de colunas aplicados o mais cedo possível antes de `join` e `groupBy`, sem `NOT IN (SELECT ...)` nem `replaceWhere` + `partitionOverwriteMode = dynamic`.
-- [ ] Transformações puras testadas no **Functional Core** com `pyspark.testing` (`ignoreNullable=False`) compatíveis com `spark.sql.ansi.enabled = true`.
-- [ ] Tabelas Delta com `MERGE` frequente usam `Liquid Clustering` e Deletion Vectors, com `delta.logRetentionDuration` e `delta.deletedFileRetentionDuration` alinhadas antes de `VACUUM`.
-
-## Protocolo Delta Avançado, Release Notes e Referências
-
-- Habilite **Delta UniForm** para interoperabilidade sem cópia de arquivos e **Change Data Feed (CDF)** para consumidores incrementais, mantendo escritas idempotentes via `MERGE INTO` ou `replaceWhere`.
-- Para detalhes de protocolo (`docs.delta.io`, `spark.apache.org`, `docs.databricks.com`, `learn.microsoft.com`), canais de Release Notes DBR/Platform e guardrails OWASP (`LLM01`, `ASI01`, `MCP03`, `LLM02`), consulte [Protocolo Delta, UniForm, CDF e Release Notes](references/delta-protocol-and-releases.md).
+### Checklist Rápido
+- [ ] Zero `.toPandas()`/`.collect()` sem `.limit(N)` e zero `@udf` simples.
+- [ ] Filtros antes de `join`/`groupBy`, sem `NOT IN (SELECT ...)` nem `replaceWhere` + `partitionOverwriteMode = dynamic`.
+- [ ] Functional Core testado com `pyspark.testing` (`ignoreNullable=False`) compatível com ANSI.
+- [ ] `Liquid Clustering` + Deletion Vectors + retenção alinhada antes de `VACUUM`.

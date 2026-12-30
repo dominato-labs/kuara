@@ -1,12 +1,17 @@
 ---
 name: responsible-scraping
 license: MIT
-description: "Diretrizes para coleta web responsável e estável: conformidade robots.txt (RFC 9309), minimização LGPD, timeout explícito, backoff com jitter em 429, validação de seletores e higiene de sessão."
+description: "Diretrizes para coleta web responsável e estável: conformidade robots.txt (RFC 9309), minimização LGPD, timeout explícito, backoff com jitter em 429, validação de seletores e higiene de sessão. Não use para testes E2E Playwright."
 ---
 
 # Scraping e Coleta Web Responsável
 
 Regras técnicas, de segurança e de conformidade para extratores HTTP e pipelines de ingestão web que precisam operar com previsibilidade, ética e isolamento de falha.
+
+## Quando NÃO usar
+
+- Para testes E2E ou monitoramento sintético de aplicação própria com Playwright -> use [playwright-edge-synthetic](../playwright-edge-synthetic/SKILL.md).
+- Para contornar CAPTCHAs, paywalls ou barreiras anti-bot (proibido em qualquer cenário).
 
 ## Limites Jurídicos, Éticos e de Acesso
 

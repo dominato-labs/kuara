@@ -1,6 +1,6 @@
 # Matriz de Severidade (`P0`–`P3`) e Calibração FinOps
 
-Use esta referência para classificar achados e issues coletados por `../../scripts/ecosystem_ops.py` de forma consistente, auditável e proporcional ao porte real do ecossistema.
+Use esta referência para classificar achados e issues coletados por `../../../scripts/ecosystem_ops.py` de forma consistente, auditável e proporcional ao porte real do ecossistema.
 
 ## 1. Matriz de Severidade (`P0` a `P3`)
 

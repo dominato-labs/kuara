@@ -7,6 +7,7 @@ tmp_path because git cannot store an empty directory.
 from __future__ import annotations
 
 import ast
+import json
 import shutil
 import subprocess
 import sys
@@ -861,3 +862,130 @@ def test_in_progress_and_legacy_specs_exempt(
 
     assert code == 0
     assert capsys.readouterr().out.splitlines() == [f"SPEC VALID: specs/{spec_name}"]
+
+
+# Delta Specs Brownfield (P3.3)
+def test_delta_spec_valid_sections_and_json_output(tmp_path: Path) -> None:
+    root = make_repo(tmp_path / "repo")
+    spec = root / "specs" / "brownfield-delta"
+    spec.mkdir(parents=True)
+    req_text = (
+        "# Requisitos: Brownfield Delta\n\n"
+        "### Requisito 1: Extensão incremental\n\n"
+        "**História:** Como mantenedor, quero registrar deltas, para evoluir sistemas.\n\n"
+        "#### Critérios de Aceite\n\n"
+        "1. QUANDO uma seção delta existir, o validador DEVE aceitar a spec.\n\n"
+        "## 2. ADDED\n\n"
+        "- Novo endpoint de auditoria com paginação por cursor.\n\n"
+        "## MODIFIED\n\n"
+        "### Contrato de resposta\n\n"
+        "- Campo `delta_sections` incluído no JSON.\n\n"
+        "## REMOVED\n\n"
+        "1. Endpoint legado v0 removido após janela de migração.\n\n"
+        "```markdown\n"
+        "## ADDED\n"
+        "```\n\n"
+        "## Fora de Escopo\n\n"
+        "- Alteração de schema de banco legado.\n"
+    )
+    (spec / "requirements.md").write_text(req_text, encoding="utf-8")
+
+    errors, ids = validate_spec.validate_requirements_text(
+        req_text, "specs/brownfield-delta/requirements.md"
+    )
+    assert errors == []
+    assert ids == {"1", "1.1"}
+
+    # Standalone execution via `python -I -X utf8`
+    plugin_scripts = tmp_path / "plugin" / "scripts"
+    plugin_scripts.mkdir(parents=True)
+    standalone = Path(shutil.copy2(SCRIPT, plugin_scripts / "validate_spec.py"))
+    res_text = subprocess.run(
+        [sys.executable, "-I", "-X", "utf8", str(standalone), "specs/brownfield-delta"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert res_text.returncode == 0
+    assert res_text.stdout.strip() == "SPEC VALID: specs/brownfield-delta"
+
+    res_json = subprocess.run(
+        [sys.executable, "-I", "-X", "utf8", str(standalone), "specs/brownfield-delta", "--json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert res_json.returncode == 0
+    payload = json.loads(res_json.stdout)
+    assert payload["validatorPassed"] is True
+    assert payload["delta_sections"] == ["ADDED", "MODIFIED", "REMOVED"]
+
+
+def test_traditional_spec_without_delta_sections_has_empty_delta_sections(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo(tmp_path / "repo")
+    copy_case("valid-ptbr", root / "specs" / "tradicional")
+
+    code = validate_spec.main(["specs/tradicional", "--json"], root=root)
+
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["validatorPassed"] is True
+    assert payload["delta_sections"] == []
+
+
+@pytest.mark.parametrize(
+    ("delta_block", "expected_section"),
+    [
+        ("## MODIFIED\n\n## Fora de Escopo\n- Nada.\n", "MODIFIED"),
+        (
+            "## REMOVED\n\nApenas prosa sem itens ou sub-heading.\n\n## Fora de Escopo\n- Nada.\n",
+            "REMOVED",
+        ),
+        ("## 1. ADDED\n\n```markdown\n- item dentro de fence nao conta\n```\n", "ADDED"),
+    ],
+    ids=["before-heading", "prose-only", "eof-with-fence-only"],
+)
+def test_delta_spec_empty_section_fails(delta_block: str, expected_section: str) -> None:
+    base = (
+        "# Requisitos\n\n### Requisito 1: Item\n\n"
+        "**História:** Como mantenedor, quero delta válido, para testar.\n\n"
+        "#### Critérios de Aceite\n\n"
+        "1. O sistema DEVE validar seções delta.\n\n"
+        "## Fora de Escopo\n\n- Nada.\n\n"
+    )
+    if "## Fora de Escopo" in delta_block:
+        text = base.replace("## Fora de Escopo\n\n- Nada.\n\n", delta_block)
+    else:
+        text = base + delta_block
+
+    errors, _ = validate_spec.validate_requirements_text(text, "requirements.md")
+
+    assert any(
+        "empty delta section" in err.lower() and expected_section in err for err in errors
+    ), errors
+
+
+def test_delta_spec_duplicate_section_fails() -> None:
+    text = (
+        "# Requisitos\n\n### Requisito 1: Item\n\n"
+        "**História:** Como mantenedor, quero delta único, para testar.\n\n"
+        "#### Critérios de Aceite\n\n"
+        "1. O sistema DEVE rejeitar seção delta duplicada.\n\n"
+        "## ADDED\n\n- Item A.\n\n"
+        "## 2. ADDED\n\n- Item B.\n\n"
+        "## Fora de Escopo\n\n- Nada.\n"
+    )
+
+    errors, _ = validate_spec.validate_requirements_text(text, "requirements.md")
+
+    assert any("duplicate delta section" in err.lower() and "ADDED" in err for err in errors), (
+        errors
+    )

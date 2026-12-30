@@ -1,12 +1,17 @@
 ---
 name: json-schema-cross-repo
 license: MIT
-description: "Fluxo produtor-consumidor com JSON Schema Draft 2020-12 entre repositórios independentes: produtor estrito com FormatChecker RFC 3339, consumidor tolerante forward-compatible sem eval/Ajv no bundle de navegador (CSP script-src 'self') e sidecars .sha256."
+description: "Fluxo produtor-consumidor com JSON Schema Draft 2020-12 entre repositórios independentes: produtor estrito com FormatChecker RFC 3339, consumidor tolerante forward-compatible sem eval/Ajv no bundle de navegador (CSP script-src 'self') e sidecars .sha256. Não use para OpenAPI 3.1 ou contratos ODCS."
 ---
 
 # JSON Schema Cross-Repo (Draft 2020-12)
 
 Use esta skill ao definir, evoluir ou validar contratos JSON Schema compartilhados entre repositórios produtores e consumidores sem acoplamento de runtime.
+
+## Quando NÃO usar
+
+- Para contratos REST OpenAPI 3.1 Python -> TypeScript -> use [openapi-contract-first](../openapi-contract-first/SKILL.md).
+- Para contratos de datasets Lakehouse ODCS v3.2.0 -> use [data-contracts-odcs](../data-contracts-odcs/SKILL.md).
 
 ## 1. Produtor Estrito (`contracts/`)
 

@@ -1,7 +1,7 @@
 ---
 name: entra-fabric-oidc
 license: MIT
-description: "Provisionamento de identidade federada sem segredos entre GitHub Actions, Microsoft Entra ID (hashicorp/azuread) e Microsoft Fabric (microsoft/fabric) via OIDC, além de ambientes e rulesets com integrations/github. Use ao configurar autenticação OIDC, Service Principals sem chaves estáticas e governança de acesso em workspaces Fabric."
+description: "Provisionamento de identidade federada sem segredos entre GitHub Actions, Microsoft Entra ID (hashicorp/azuread) e Microsoft Fabric (microsoft/fabric) via OIDC, além de ambientes e rulesets com integrations/github. Use ao configurar autenticação OIDC, Service Principals sem chaves estáticas e governança de acesso em workspaces Fabric. Não use para BFF/OAuth de usuário final."
 ---
 
 # Identidade Federada: GitHub Actions + Entra ID + Microsoft Fabric
@@ -9,6 +9,11 @@ description: "Provisionamento de identidade federada sem segredos entre GitHub A
 Padrão de provisionamento declarativo sem segredos estáticos entre GitHub Actions, Microsoft Entra ID e Microsoft Fabric usando federação OIDC.
 
 > Use apenas placeholders genéricos como `<org>/<repo>`, `<env>` e `<workspace-id>` nos exemplos; nunca versione IDs reais de tenant, organização ou workspace no código de referência.
+
+## Quando NÃO usar
+
+- Para login de usuário final em aplicação web (OAuth 2.1 + PKCE + cookies `__Host-`) -> use [auth-bff-oauth](../auth-bff-oauth/SKILL.md).
+- Para arquitetura genérica de módulos Terraform Azure/WAF sem foco específico em Fabric OIDC -> use [azure-terraform-waf](../azure-terraform-waf/SKILL.md).
 
 ## 1. Microsoft Entra ID (`hashicorp/azuread`)
 

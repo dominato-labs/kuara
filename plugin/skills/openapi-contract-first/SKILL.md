@@ -1,12 +1,17 @@
 ---
 name: openapi-contract-first
 license: MIT
-description: "Fluxo OpenAPI 3.1 contract-first entre backend Python e frontend TypeScript: exportação determinística offline com sort_keys=True, geração tipada com openapi-typescript --read-write-markers, gate de zero drift em CI, cliente openapi-fetch e mocks openapi-msw."
+description: "Fluxo OpenAPI 3.1 contract-first entre backend Python e frontend TypeScript: exportação determinística offline com sort_keys=True, geração tipada com openapi-typescript --read-write-markers, gate de zero drift em CI, cliente openapi-fetch e mocks openapi-msw. Não use para JSON Schema avulso ou ODCS."
 ---
 
 # OpenAPI 3.1 Contract-First
 
 Use esta skill quando uma API HTTP Python (como FastAPI) publica um contrato OpenAPI 3.1 consumido por clientes ou BFFs em TypeScript.
+
+## Quando NÃO usar
+
+- Para esquemas JSON Draft 2020-12 cross-repo sem OpenAPI -> use [json-schema-cross-repo](../json-schema-cross-repo/SKILL.md).
+- Para contratos de dados Lakehouse ODCS v3.2.0 -> use [data-contracts-odcs](../data-contracts-odcs/SKILL.md).
 
 ## 1. Exportação Determinística Offline no Produtor
 

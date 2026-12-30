@@ -1,12 +1,17 @@
 ---
 name: changelog-patch-notes
 license: MIT
-description: "Gera e valida CHANGELOG.md (Keep a Changelog 1.1.0 + SemVer 2.0.0) e Patch Notes factuais orientados a produto a partir de diffs reais do Git, separando entregas visíveis ao usuário (máximo 3) de refatorações internas (held_back). Use ao fechar releases, preparar notas de versão ou roteiros de patch note em vídeo."
+description: "Gera e valida CHANGELOG.md (Keep a Changelog 1.1.0 + SemVer 2.0.0) e Patch Notes factuais orientados a produto a partir de diffs reais do Git, separando entregas visíveis ao usuário (máximo 3) de refatorações internas (held_back). Use ao fechar releases, preparar notas de versão ou roteiros de patch note em vídeo. Não use para formatar commits ou PRs."
 ---
 
 # CHANGELOG e Patch Notes Factuais (`changelog-patch-notes`)
 
 Transforma alterações reais de código (`git diff` e `git log`) em histórico versionado auditável e notas de lançamento claras, sem despejar commits crus nem expor detalhes internos sensíveis.
+
+## Quando NÃO usar
+
+- Para padronizar mensagens de commit ou corpo técnico de Pull Requests -> use [conventional-commits-pr](../conventional-commits-pr/SKILL.md).
+- Para produzir o vídeo em si a partir do manifesto de release -> use [product-video-tutorial](../product-video-tutorial/SKILL.md).
 
 ## 1. Padrão `CHANGELOG.md` (Keep a Changelog 1.1.0 + SemVer 2.0.0)
 

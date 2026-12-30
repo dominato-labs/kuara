@@ -1,12 +1,17 @@
 ---
 name: dtcg-design-tokens
 license: MIT
-description: "Padronização de Design Tokens segundo W3C DTCG ($value, $type, $description), arquitetura em 3 camadas (Primitivo, Semântico, Componente) com espaço OKLCH, aliases com chaves simples e versionamento SemVer."
+description: "Design Tokens W3C DTCG ($value, $type, $description) em 3 camadas (Primitivo, Semântico, Componente), OKLCH, aliases simples e SemVer. Não use para layout CSS ou gráficos."
 ---
 
 # Design Tokens Padrão W3C DTCG
 
 Estrutura agnóstica de plataforma para definir, versionar e distribuir decisões visuais (cores, tipografia, espaçamento, elevação e temas Claro/Escuro) entre CSS, temas BI/PBIP, Figma e frameworks web.
+
+## Quando NÃO usar
+
+- Para composição visual, motion ou crítica de interface web -> use [frontend-visual-craft](../frontend-visual-craft/SKILL.md).
+- Para escolha de paletas categóricas/contínuas em gráficos e dashboards -> use [dataviz-accessibility-darkmode](../dataviz-accessibility-darkmode/SKILL.md).
 
 ## Formato Canônico W3C DTCG
 

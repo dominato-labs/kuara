@@ -1,12 +1,17 @@
 ---
 name: verify-app
 license: MIT
-description: "Protocolo Control-Glass em 5 etapas para verificar aplicações web ou serviços em execução real com Browser integrado, porta isolada por worktree e veredito estrito PASS, FAIL ou BLOCKED."
+description: "Protocolo Control-Glass em 5 etapas para verificar aplicações web ou serviços em execução real com Browser integrado, porta isolada por worktree e veredito estrito PASS, FAIL ou BLOCKED. Não use para testes unitários offline."
 ---
 
 # Verificação de Aplicação Viva (`verify-app`)
 
 Skill universal para validar mudanças de UI, BFF ou serviços em execução real usando o protocolo **Control-Glass**, com evidência observável e limpeza determinística de processos.
+
+## Quando NÃO usar
+
+- Para escrever ou rodar testes unitários determinísticos offline -> use [write-tests](../write-tests/SKILL.md).
+- Para auditoria estática de código, `git diff` e gates de repositório -> use [review](../review/SKILL.md).
 
 ## Pré-condição de Bloqueio (`BLOCKED`)
 

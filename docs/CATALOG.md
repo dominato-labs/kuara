@@ -14,6 +14,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 > [!NOTE]
 > Todos os perfis incluem automaticamente o **Core Bundle** de `6` skills universais (`regime = core`), `4` regras core e `5` subagentes core (`researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor`).
+> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `52/52` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `21` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
 
 ---
 

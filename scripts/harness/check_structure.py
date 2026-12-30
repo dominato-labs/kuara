@@ -26,6 +26,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 import unicodedata
@@ -33,7 +35,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal, Protocol, cast
 
 import config
 import dialect
@@ -57,6 +59,21 @@ REQUIRED_SECTIONS = (
 SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SKILL_NAME_MAX = 64
 DESCRIPTION_MIN, DESCRIPTION_MAX = 30, 1024
+CONTEXT_HOT_WARM_MAX_BYTES = 48_000
+SKILL_FRONTMATTER_BUDGET_MAX_BYTES = 6_500
+SKILL_MAX_BYTES = 5_000
+COMPATIBILITY_MAX = 500
+AAIF_ALLOWED_FRONTMATTER_KEYS = frozenset(
+    {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+)
+NEGATIVE_DESC_RE = re.compile(
+    r"\b(n[aã]o\s+use|n[aã]o\s+se\s+aplica|fora\s+de\s+escopo|evite\s+para|exclu[ií]|exceto)\b",
+    re.IGNORECASE,
+)
+NEGATIVE_BODY_RE = re.compile(
+    r"(quando\s+n[aã]o\s+usar|n[aã]o\s+use\s+quando|fora\s+de\s+escopo|quando\s+n[aã]o\s+aplicar)",
+    re.IGNORECASE,
+)
 RULE_TRIGGERS = ("always_on", "model_decision", "glob", "manual")
 RULE_MAX_BYTES = 24_000  # Antigravity truncates rule files at 24 KB: stay strictly below
 PATH_REF = re.compile(
@@ -577,12 +594,103 @@ def check_rules(root: Path) -> list[str]:
     ]
 
 
+class SkillsRefRunner(Protocol):
+    """Callable protocol matching `subprocess.run` for `skills-ref` invocation."""
+
+    def __call__(
+        self,
+        args: list[str],
+        /,
+        *,
+        capture_output: bool = ...,
+        text: Literal[True] = ...,
+        shell: bool = ...,
+        timeout: int = ...,
+        check: bool = ...,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+
+def has_negative_polarity_description(desc: str) -> bool:
+    """Return True when `desc` declares an explicit negative scope boundary in PT-BR."""
+    return NEGATIVE_DESC_RE.search(desc) is not None
+
+
+def has_negative_polarity_body(body: str) -> bool:
+    """Return True when `body` declares a negative-usage section or clause in PT-BR."""
+    return NEGATIVE_BODY_RE.search(body) is not None
+
+
+def resolve_skills_ref_binary(
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """Locate optional `skills-ref` binary via `which` (never npx -y, uvx, or @latest)."""
+    resolved = which("skills-ref")
+    return resolved if resolved else None
+
+
+def validate_skill_aaif(
+    folder: Path,
+    meta: dict[str, str],
+    body: str,
+    *,
+    raw_lf_bytes: int,
+    which: Callable[[str], str | None] = shutil.which,
+    runner: SkillsRefRunner = subprocess.run,
+) -> list[str]:
+    """Validate AAIF/agentskills.io conformance, negative polarity, and optional `skills-ref`."""
+    slug = folder.name
+    errors: list[str] = []
+    if raw_lf_bytes > SKILL_MAX_BYTES:
+        errors.append(
+            f"{slug}: SKILL.md is {raw_lf_bytes} B LF (max {SKILL_MAX_BYTES} B; "
+            "move details to references/*.md)"
+        )
+    unknown_keys = sorted(set(meta.keys()) - AAIF_ALLOWED_FRONTMATTER_KEYS)
+    if unknown_keys:
+        errors.append(f"{slug}: disallowed AAIF frontmatter keys: {', '.join(unknown_keys)}")
+    compatibility = meta.get("compatibility")
+    if compatibility is not None and not (1 <= len(compatibility) <= COMPATIBILITY_MAX):
+        errors.append(
+            f"{slug}: `compatibility` must be 1-{COMPATIBILITY_MAX} characters "
+            f"(got {len(compatibility)})"
+        )
+    description = meta.get("description", "")
+    if not has_negative_polarity_description(description):
+        errors.append(f"{slug}: missing negative polarity in description")
+    if not has_negative_polarity_body(body):
+        errors.append(
+            f"{slug}: missing negative polarity clause/section (`Quando NÃO usar`) in body"
+        )
+
+    binary = resolve_skills_ref_binary(which)
+    if binary is not None:
+        argv = [binary, "validate", str(folder)]
+        try:
+            completed = runner(
+                argv,
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            errors.append(f"{slug}: skills-ref validate timed out after 30s")
+        else:
+            if completed.returncode != 0:
+                lines = (completed.stderr or completed.stdout or "").strip().splitlines()
+                detail = lines[0] if lines else f"exit code {completed.returncode}"
+                errors.append(f"{slug}: skills-ref validate failed: {detail}")
+    return errors
+
+
 def check_skill_folder(folder: Path, root: Path) -> list[str]:
     skill = folder / "SKILL.md"
     where = rel(skill, root)
     if not skill.is_file():
         return [f"{rel(folder, root)}: SKILL.md is missing"]
-    text = read(skill)
+    raw_lf = skill.read_bytes().replace(b"\r\n", b"\n")
+    text = raw_lf.decode("utf-8-sig", errors="replace")
     meta = parse_front_matter(text)
     if meta is None:
         return [f"{where}: must start with a `---` front-matter block"]
@@ -598,6 +706,11 @@ def check_skill_folder(folder: Path, root: Path) -> list[str]:
             f"{where}: description must be {DESCRIPTION_MIN}-{DESCRIPTION_MAX} characters "
             "and say what the skill does and when to use it"
         )
+    body = body_of(text)
+    errors.extend(
+        f"{where}: {err}"
+        for err in validate_skill_aaif(folder, meta, body, raw_lf_bytes=len(raw_lf))
+    )
     return errors
 
 
@@ -1622,22 +1735,33 @@ def _check_plugin_skills(
     )
     for folder in skill_folders:
         errors += check_skill_folder(folder, root)
+        md_files: list[Path] = []
         skill = folder / "SKILL.md"
-        if not skill.is_file():
-            continue
-        for ref in sorted(_relative_refs(read(skill))):
-            target = (folder / ref).resolve()
-            if not target.is_relative_to(resolved_plugin):
-                errors.append(
-                    f"{rel(skill, root)}: `{ref}` escapes plugin/ and breaks once the plugin is "
-                    "installed globally"
-                )
-            elif target.parent == resolved_plugin_scripts and target.name in SHARED_SCRIPTS:
-                canonical = root / "scripts" / "harness" / target.name
-                if not canonical.is_file():
-                    errors.append(f"{rel(skill, root)}: `{ref}` does not exist")
-            elif not target.exists():
-                errors.append(f"{rel(skill, root)}: `{ref}` does not exist")
+        if skill.is_file():
+            md_files.append(skill)
+        refs_dir = folder / "references"
+        if plugin_tree is not None:
+            md_files.extend(
+                sorted(p for p in plugin_tree.files if p.parent == refs_dir and p.suffix == ".md")
+            )
+        elif refs_dir.is_dir():
+            md_files.extend(sorted(refs_dir.glob("*.md")))
+        for md_file in md_files:
+            content = read(md_file)
+            refs = _relative_refs(content) | _local_markdown_refs(content)
+            for ref in sorted(refs):
+                target = (md_file.parent / ref).resolve()
+                if not target.is_relative_to(resolved_plugin):
+                    errors.append(
+                        f"{rel(md_file, root)}: `{ref}` escapes plugin/ and breaks once the "
+                        "plugin is installed globally"
+                    )
+                elif target.parent == resolved_plugin_scripts and target.name in SHARED_SCRIPTS:
+                    canonical = root / "scripts" / "harness" / target.name
+                    if not canonical.is_file():
+                        errors.append(f"{rel(md_file, root)}: `{ref}` does not exist")
+                elif not target.exists():
+                    errors.append(f"{rel(md_file, root)}: `{ref}` does not exist")
     if skills.is_dir():
         py_files = (
             sorted(p for p in plugin_tree.files if p.suffix == ".py" and p.is_relative_to(skills))
@@ -2089,6 +2213,98 @@ def local_agent_collisions(root: Path, *, providers: Sequence[str] | None = None
     return errors
 
 
+def _lf_bytes(path: Path) -> int:
+    return len(path.read_bytes().replace(b"\r\n", b"\n"))
+
+
+def _frontmatter_lf_bytes(path: Path) -> int:
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    if not raw.startswith(b"---\n"):
+        return 0
+    end_idx = raw.find(b"\n---\n", 4)
+    if end_idx != -1:
+        return end_idx + 5
+    if raw.endswith(b"\n---"):
+        return len(raw)
+    return 0
+
+
+def check_context_budget(root: Path) -> list[str]:
+    """Enforce aggregate Hot+Warm and skill frontmatter context budgets and databricks globs."""
+    errors: list[str] = []
+
+    if (root / PLUGIN / "rules").is_dir() or (root / "harness" / "templates").is_dir():
+        hot_warm_paths = (
+            root / "harness" / "templates" / "AGENTS.md",
+            root / "plugin" / "rules" / "ai-security.md",
+            root / "plugin" / "rules" / "behavior.md",
+            root / "plugin" / "rules" / "security.md",
+            root / "plugin" / "rules" / "testing.md",
+            root / "harness" / "templates" / "product.md",
+            root / "harness" / "templates" / "tech.md",
+            root / "harness" / "templates" / "structure.md",
+            root / "harness" / "templates" / "anti-patterns.md",
+        )
+        hot_warm_total = sum(_lf_bytes(path) for path in hot_warm_paths if path.is_file())
+        if hot_warm_total > CONTEXT_HOT_WARM_MAX_BYTES:
+            errors.append(
+                f"context budget: base Quente+Morna is {hot_warm_total} B LF "
+                f"(max {CONTEXT_HOT_WARM_MAX_BYTES} B)"
+            )
+
+    plugin_skills = root / PLUGIN / "skills"
+    catalog_path = root / config.SOURCE_LAYOUT.catalog_rel
+    if plugin_skills.is_dir() and catalog_path.is_file():
+        try:
+            catalog = config.load_catalog(root, layout=config.SOURCE_LAYOUT)
+        except config.ConfigError:
+            catalog = None
+        if catalog is not None:
+            core_skills = [
+                slug for slug, entry in sorted(catalog.skills.items()) if entry.regime == "core"
+            ]
+            for level, prof in sorted(catalog.profiles.items()):
+                active = tuple(dict.fromkeys([*core_skills, *prof.skills]))
+                profile_total = sum(
+                    _frontmatter_lf_bytes(plugin_skills / slug / "SKILL.md")
+                    for slug in active
+                    if (plugin_skills / slug / "SKILL.md").is_file()
+                )
+                if profile_total > SKILL_FRONTMATTER_BUDGET_MAX_BYTES:
+                    errors.append(
+                        f"context budget: profile {level} ({prof.name}) active skill "
+                        f"frontmatters total {profile_total} B LF "
+                        f"(max {SKILL_FRONTMATTER_BUDGET_MAX_BYTES} B)"
+                    )
+
+    for rel_dir in (".agents/skills", ".claude/skills"):
+        skills_dir = root / rel_dir
+        if not skills_dir.is_dir():
+            continue
+        consumer_total = sum(
+            _frontmatter_lf_bytes(folder / "SKILL.md")
+            for folder in _folders(skills_dir)
+            if (folder / "SKILL.md").is_file()
+        )
+        if consumer_total > SKILL_FRONTMATTER_BUDGET_MAX_BYTES:
+            errors.append(
+                f"context budget: {rel_dir}/ skill frontmatters total {consumer_total} B LF "
+                f"(max {SKILL_FRONTMATTER_BUDGET_MAX_BYTES} B)"
+            )
+
+    databricks_rule = root / "harness" / "packs-contrib" / "databricks" / "rules" / "databricks.md"
+    if databricks_rule.is_file():
+        raw_globs = _raw_front_matter_field(read(databricks_rule), "globs") or ""
+        glob_items = [item.strip().strip("\"'") for item in raw_globs.split(",")]
+        if "**/*.py" in glob_items or "**/*.py" in raw_globs:
+            errors.append(
+                "harness/packs-contrib/databricks/rules/databricks.md: globs must not include "
+                "`**/*.py` (prevents triple Python context collision)"
+            )
+
+    return errors
+
+
 def check_local_agents(root: Path) -> list[str]:
     return local_agent_collisions(root)
 
@@ -2112,6 +2328,7 @@ CHECKS: tuple[Callable[[Path], list[str]], ...] = (
     check_native_manifests,
     check_leaks,
     check_local_agents,
+    check_context_budget,
 )
 
 

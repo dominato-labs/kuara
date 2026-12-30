@@ -1,12 +1,17 @@
 ---
 name: data-contracts-odcs
 license: MIT
-description: "Definição e validação de Contratos de Dados ODCS v3.2.0 (YAML) com esquemas tipados, semântica (context, semanticType, synonyms, vector, deprecated), DQX v0.18, Metric Views, Unity Ontology, SemVer e gate data-contracts-sanity."
+description: "Definição e validação de Contratos de Dados ODCS v3.2.0 (YAML) com esquemas tipados, semântica (context, semanticType, synonyms, vector, deprecated), DQX v0.18, Metric Views, Unity Ontology, SemVer e gate data-contracts-sanity. Não use para APIs REST/OpenAPI ou JSON Schema HTTP."
 ---
 
 # Contratos de Dados (ODCS — Open Data Contract Standard v3.2.0)
 
 Padroniza a fronteira formal entre produtores de dados (pipelines/aplicações) e consumidores (Gold, ML, Metric Views, ontologias de IA e painéis BI/PBIP) por meio de contratos versionados como código.
+
+## Quando NÃO usar
+
+- Para contratos HTTP REST OpenAPI 3.1 ou JSON Schema entre serviços web -> use [openapi-contract-first](../openapi-contract-first/SKILL.md) ou [json-schema-cross-repo](../json-schema-cross-repo/SKILL.md).
+- Para detecção de *schema drift* em código PySpark, streaming ou `.tmdl` -> use [schema-drift-gatekeeper](../schema-drift-gatekeeper/SKILL.md).
 
 ## Estrutura Essencial de um Contrato ODCS `3.2.0` (YAML)
 

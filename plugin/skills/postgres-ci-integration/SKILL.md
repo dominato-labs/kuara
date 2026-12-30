@@ -1,12 +1,18 @@
 ---
 name: postgres-ci-integration
 license: MIT
-description: "Integração real com PostgreSQL, pgvector e Alembic em CI: container pgvector:pg17 em tmpfs (fsync=off), mascaramento ::add-mask::, ciclo completo Alembic (check, downgrade -1, limite VARCHAR(32)), ON DELETE SET NULL seletivo PG 15+, lease fencing em Outbox, SKIP LOCKED com asyncio.Event e branches efêmeros Neon."
+compatibility: "Requer PostgreSQL (pgvector:pg17), Alembic e pytest com marcador integration_db."
+description: "Integração real com PostgreSQL, pgvector e Alembic em CI: container pgvector:pg17 em tmpfs (fsync=off), mascaramento ::add-mask::, ciclo completo Alembic (check, downgrade -1, limite VARCHAR(32)), ON DELETE SET NULL seletivo PG 15+, lease fencing em Outbox, SKIP LOCKED com asyncio.Event e branches efêmeros Neon. Não use para testes unitários sem banco."
 ---
 
 # Integração Real PostgreSQL, pgvector e Alembic em CI
 
 Use esta skill em backends Python com PostgreSQL, Alembic, `asyncpg`/`psycopg` e `pgvector` para eliminar falsos positivos de mocks em memória.
+
+## Quando NÃO usar
+
+- Para testes unitários 100% offline sem serviço de banco de dados -> use [write-tests](../write-tests/SKILL.md).
+- Para workflows genéricos do GitHub Actions sem integração PostgreSQL/Alembic -> use [pipeline-ci-cd](../pipeline-ci-cd/SKILL.md).
 
 ## 1. Separação em 3 Raias e Container Efêmero em `tmpfs`
 

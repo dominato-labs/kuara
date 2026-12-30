@@ -1,12 +1,17 @@
 ---
 name: auth-bff-oauth
 license: MIT
-description: "Padrão Backend-for-Frontend (BFF) com OAuth 2.1 + PKCE, cookies __Host- HttpOnly Secure SameSite=Lax, proteção CSRF, rotação de refresh token e proibição de JWT em localStorage."
+description: "Padrão Backend-for-Frontend (BFF) com OAuth 2.1 + PKCE, cookies __Host- HttpOnly Secure SameSite=Lax, proteção CSRF, rotação de refresh token e proibição de JWT em localStorage. Não use para federação OIDC em CI/IaC (use entra-fabric-oidc)."
 ---
 
 # Autenticação Web Segura: BFF, OAuth 2.1 e Cookies `__Host-`
 
 Padrão de arquitetura para aplicações Web/SPA modernas evitando exposição de tokens de acesso ou refresh ao JavaScript do navegador (proteção contra XSS e roubo de sessão).
+
+## Quando NÃO usar
+
+- Para federação OIDC de pipelines CI/CD com Entra ID, Azure ou Microsoft Fabric -> use [entra-fabric-oidc](../entra-fabric-oidc/SKILL.md).
+- Para testes sintéticos E2E de cookies e redirecionamentos OAuth no navegador -> use [playwright-edge-synthetic](../playwright-edge-synthetic/SKILL.md).
 
 ## Arquitetura Recomendada: Backend-for-Frontend (BFF)
 

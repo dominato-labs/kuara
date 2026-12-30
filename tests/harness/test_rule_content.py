@@ -708,7 +708,7 @@ def test_spec_driven_skill_ships_its_templates(name: str) -> None:
 
 
 def test_review_skill_uses_the_binary_verdict_and_severities() -> None:
-    text = (PLUGIN / "skills" / "review" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_bundle_text("review")
 
     for term in ("VEREDITO: PASS", "VEREDITO: FAIL", "blocker", "major", "minor", "git diff"):
         assert term in text, term
@@ -741,7 +741,7 @@ def test_plugin_ships_only_five_core_subagents() -> None:
 
 def test_specialist_exemplar_and_creator_skill_cover_hybrid_grounding() -> None:
     skill_dir = PLUGIN / "skills" / "create-specialist"
-    skill_text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    skill_text = _skill_bundle_text("create-specialist")
     template_text = (skill_dir / "resources" / "specialist-template.md").read_text(encoding="utf-8")
     for label, content in (
         ("create-specialist/SKILL.md", skill_text),
@@ -759,7 +759,7 @@ def test_specialist_exemplar_and_creator_skill_cover_hybrid_grounding() -> None:
 
 def test_harness_setup_skill_covers_context_layers_and_profiles() -> None:
     skill_dir = PLUGIN / "skills" / "harness-setup"
-    skill_text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    skill_text = _skill_bundle_text("harness-setup")
     templates_path = skill_dir / "resources" / "context-templates.md"
     assert templates_path.is_file()
     templates_text = templates_path.read_text(encoding="utf-8")
@@ -837,7 +837,11 @@ def test_git_rules_describe_worktree_as_optional() -> None:
         "harness/templates/AGENTS.md",
         "plugin/skills/git-worktree-flow/SKILL.md",
     ):
-        text = (ROOT / rel).read_text(encoding="utf-8").lower()
+        text = (
+            _skill_bundle_text("git-worktree-flow")
+            if rel == "plugin/skills/git-worktree-flow/SKILL.md"
+            else (ROOT / rel).read_text(encoding="utf-8")
+        ).lower()
         assert "opcional" in text, rel
         assert "branch de feature" in text, rel
         assert "`main`/`master`" in text, rel
@@ -847,7 +851,7 @@ def test_git_rules_describe_worktree_as_optional() -> None:
 
 def test_subagent_concurrency_caps_in_behavior_and_spec_driven() -> None:
     behavior_text = (PLUGIN / "rules" / "behavior.md").read_text(encoding="utf-8")
-    skill_text = (PLUGIN / "skills" / "spec-driven" / "SKILL.md").read_text(encoding="utf-8")
+    skill_text = _skill_bundle_text("spec-driven")
 
     for label, text in (
         ("plugin/rules/behavior.md", behavior_text),
@@ -1188,7 +1192,7 @@ def test_agents_template_lists_13_packs_and_local_specialists() -> None:
 
 def test_harness_setup_and_adocao_reflect_retired_specialists_and_migration() -> None:
     """Requisito 7.4: harness-setup e adocao.md refletem remoção dos 5 agentes e migração."""
-    setup_text = (HARNESS_SETUP / "SKILL.md").read_text(encoding="utf-8")
+    setup_text = _skill_bundle_text("harness-setup")
     adoption_text = ADOPTION_PATH.read_text(encoding="utf-8")
 
     for retired in (
@@ -1217,7 +1221,12 @@ def test_harness_setup_and_adocao_reflect_retired_specialists_and_migration() ->
 @pytest.mark.parametrize("rel_path", REGISTRY_MENTION_FILES)
 def test_registry_mentions_defer_to_agents_md(rel_path: str) -> None:
     """Requisito 6.10: every mention of the default path names the registry set in AGENTS.md."""
-    lines = (ROOT / rel_path).read_text(encoding="utf-8").splitlines()
+    content = (
+        _skill_bundle_text("review")
+        if rel_path == "plugin/skills/review/SKILL.md"
+        else (ROOT / rel_path).read_text(encoding="utf-8")
+    )
+    lines = content.splitlines()
     mentions = [line for line in lines if REGISTRY_DEFAULT in line]
 
     assert mentions, f"{rel_path} must name the default path `{REGISTRY_DEFAULT}`"
@@ -1253,10 +1262,11 @@ def test_terraform_iac_skill_covers_required_safeguards() -> None:
     """Requisitos 1.1 e 1.2: state remoto, zero segredos no state, cross-repo e refatoração."""
     skill_path = PLUGIN / "skills" / "terraform-iac" / "SKILL.md"
     assert skill_path.is_file(), "missing plugin/skills/terraform-iac/SKILL.md"
-    text = skill_path.read_text(encoding="utf-8")
-    meta = front_matter(text)
+    skill_text = skill_path.read_text(encoding="utf-8")
+    meta = front_matter(skill_text)
     assert "name: terraform-iac" in meta
     assert 'description: "' in meta
+    text = _skill_bundle_text("terraform-iac")
 
     required_terms = (
         ".terraform.lock.hcl",
@@ -1319,7 +1329,7 @@ def test_dataops_ci_cd_and_universal_pipeline_ci_cd() -> None:
     """Requisito 3.5: dataops-ci-cd concentrates DataOps while pipeline-ci-cd stays universal."""
     dataops_path = PLUGIN / "skills" / "dataops-ci-cd" / "SKILL.md"
     assert dataops_path.is_file(), "missing plugin/skills/dataops-ci-cd/SKILL.md"
-    dataops_text = dataops_path.read_text(encoding="utf-8")
+    dataops_text = _skill_bundle_text("dataops-ci-cd")
     assert (
         missing_terms(
             dataops_text,
@@ -1334,7 +1344,7 @@ def test_dataops_ci_cd_and_universal_pipeline_ci_cd() -> None:
         == []
     )
 
-    pipeline_text = (PLUGIN / "skills" / "pipeline-ci-cd" / "SKILL.md").read_text(encoding="utf-8")
+    pipeline_text = _skill_bundle_text("pipeline-ci-cd")
     assert (
         missing_terms(
             pipeline_text,
@@ -1454,10 +1464,16 @@ LEGACY_IMPLEMENTER_FLASH_PATTERNS = (
 )
 
 
+def _read_governance_target(rel_path: str) -> str:
+    if rel_path == "plugin/skills/spec-driven/SKILL.md":
+        return _skill_bundle_text("spec-driven")
+    return (ROOT / rel_path).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("rel_path", IMPLEMENTER_HELIUM_FILES)
 def test_implementer_defaults_to_gemini_helium(rel_path: str) -> None:
     """Requisitos 1.1-1.5: implementer defaults to Gemini Helium (High) across governance docs."""
-    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    text = _read_governance_target(rel_path)
     assert "Gemini Helium (High)" in text, f"{rel_path} missing `Gemini Helium (High)`"
     lowered = text.lower()
     for legacy in LEGACY_IMPLEMENTER_FLASH_PATTERNS:
@@ -1489,7 +1505,7 @@ LEGACY_HYDROGEN_LABELS = (
 @pytest.mark.parametrize("rel_path", HYBRID_ROUTING_FILES)
 def test_hybrid_routing_evolution_in_rules_skills_and_principles(rel_path: str) -> None:
     """Requisito 2.1: governance docs evolve from Hydrogen Routing to Roteamento Híbrido."""
-    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    text = _read_governance_target(rel_path)
     assert missing_terms(text, ("Roteamento Híbrido", "Gemini Helium", "Orchestrator")) == []
     lowered = text.lower()
     for legacy in LEGACY_HYDROGEN_LABELS:
@@ -1502,7 +1518,7 @@ def test_hybrid_routing_evolution_in_rules_skills_and_principles(rel_path: str) 
 )
 def test_swarm_light_models_and_xhigh_extra_block_documented(rel_path: str) -> None:
     """Requisito 2.2: /swarm light Helium models and xhigh/extra block are explicit."""
-    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    text = _read_governance_target(rel_path)
     required = (
         "/swarm",
         "gemini-helium-medium",
@@ -1524,7 +1540,7 @@ def test_swarm_light_models_and_xhigh_extra_block_documented(rel_path: str) -> N
 )
 def test_orchestrator_does_not_replace_independent_tier2_review(rel_path: str) -> None:
     """Requisito 2.3: Orchestrator shares session/history and never replaces Tier 2 review."""
-    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    text = _read_governance_target(rel_path)
     required = (
         "Orchestrator",
         "Neon",
@@ -1615,7 +1631,11 @@ def test_terraform_rule_and_skill_cover_hardening_checklist() -> None:
         "terraform fmt -check -recursive",
     )
     for target in targets:
-        text = target.read_text(encoding="utf-8")
+        text = (
+            _skill_bundle_text("terraform-iac")
+            if target.parent.name == "terraform-iac"
+            else target.read_text(encoding="utf-8")
+        )
         assert missing_terms(text, required) == [], f"{target.name} missing terraform checklist"
 
 
@@ -1669,7 +1689,7 @@ def test_node_rule_documents_monorepo_harness_toml_override() -> None:
 
 def test_spec_driven_skill_documents_same_repo_waves_and_spec_sync() -> None:
     """Requisitos 3.2 e 6.2: spec-driven documenta ondas same-repo e spec_sync.py."""
-    text = (PLUGIN / "skills" / "spec-driven" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_bundle_text("spec-driven")
     required = (
         "same-repo",
         "spec_sync.py",
@@ -1698,7 +1718,7 @@ def test_progress_template_has_sync_fields_and_core_state_under_40_lines() -> No
 
 def test_cross_repo_handoff_documents_full_spec_sync_protocol() -> None:
     """Requisitos 3.2, 5.1 e 6.4: cross-repo-handoff cobre o protocolo completo de spec_sync.py."""
-    text = (PLUGIN / "skills" / "cross-repo-handoff" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_bundle_text("cross-repo-handoff")
     required = (
         "spec_sync.py",
         "init",
@@ -1727,7 +1747,7 @@ def test_cross_repo_handoff_documents_full_spec_sync_protocol() -> None:
 
 def test_git_worktree_flow_documents_coordinated_pr_closeout() -> None:
     """Requisitos 5.1 e 6.5: git-worktree-flow documenta fechamento coordenado de PRs."""
-    text = (PLUGIN / "skills" / "git-worktree-flow" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_bundle_text("git-worktree-flow")
     required = (
         "git rev-list --left-right --count origin/main...HEAD",
         "pr_confirmation",
@@ -1750,14 +1770,15 @@ def test_frontend_visual_craft_skill_structure_and_pillars() -> None:
     assert skill_path.is_file(), "missing plugin/skills/frontend-visual-craft/SKILL.md"
     assert list(skill_dir.rglob("*.py")) == []
 
-    text = skill_path.read_text(encoding="utf-8")
-    meta = check_structure.parse_front_matter(text)
+    skill_text = skill_path.read_text(encoding="utf-8")
+    meta = check_structure.parse_front_matter(skill_text)
     assert meta is not None, "missing YAML frontmatter in frontend-visual-craft/SKILL.md"
-    assert check_structure.yaml_problems(text) == []
+    assert check_structure.yaml_problems(skill_text) == []
     assert meta.get("name") == "frontend-visual-craft"
     description = meta.get("description", "")
     assert isinstance(description, str)
     assert 30 <= len(description) <= 1024
+    text = _skill_bundle_text("frontend-visual-craft")
     assert "../" not in text
 
     required_terms = (
@@ -1834,7 +1855,7 @@ def test_frontend_visual_craft_skill_structure_and_pillars() -> None:
 
 def test_pipeline_ci_cd_covers_finops_2026() -> None:
     """Requisitos 1.1 a 1.5 e 5.2: pipeline-ci-cd cobre FinOps de CI/CD Agêntico (2026)."""
-    text = (PLUGIN / "skills" / "pipeline-ci-cd" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_bundle_text("pipeline-ci-cd")
     required = (
         "$12",
         "$18",
@@ -1884,12 +1905,15 @@ def test_pipeline_ci_cd_covers_finops_2026() -> None:
 
 
 def _skill_bundle_text(slug: str) -> str:
-    """Return concatenated text of a skill's SKILL.md and all `references/*.md` files."""
+    """Return concatenated text of a skill's SKILL.md, `references/*.md` and `resources/*.md`."""
     skill_dir = PLUGIN / "skills" / slug
     parts = [(skill_dir / "SKILL.md").read_text(encoding="utf-8")]
-    refs_dir = skill_dir / "references"
-    if refs_dir.is_dir():
-        parts.extend(path.read_text(encoding="utf-8") for path in sorted(refs_dir.glob("*.md")))
+    for subdir in ("references", "resources"):
+        target_dir = skill_dir / subdir
+        if target_dir.is_dir():
+            parts.extend(
+                path.read_text(encoding="utf-8") for path in sorted(target_dir.glob("*.md"))
+            )
     return "\n".join(parts)
 
 
@@ -2256,8 +2280,8 @@ def test_affected_domain_skills_have_positive_and_negative_triggers(
 
 def test_create_specialist_is_strictly_local_only() -> None:
     """Requisito 6.1: create-specialist define apenas .agents/agents/<dominio>-architect.md."""
-    skill_path = PLUGIN / "skills" / "create-specialist" / "SKILL.md"
-    text = skill_path.read_text(encoding="utf-8")
+    assert (PLUGIN / "skills" / "create-specialist" / "SKILL.md").is_file()
+    text = _skill_bundle_text("create-specialist")
 
     assert ".agents/agents/<dominio>-architect.md" in text
     assert "plugin/agents/" not in text
@@ -2267,8 +2291,8 @@ def test_create_specialist_is_strictly_local_only() -> None:
 
 def test_create_specialist_requires_four_triage_criteria() -> None:
     """Requisito 6.2: create-specialist exige triagem objetiva com os 4 critérios pré-criação."""
-    skill_path = PLUGIN / "skills" / "create-specialist" / "SKILL.md"
-    text = skill_path.read_text(encoding="utf-8")
+    assert (PLUGIN / "skills" / "create-specialist" / "SKILL.md").is_file()
+    text = _skill_bundle_text("create-specialist")
     lowered = text.lower()
 
     assert "triagem" in lowered
@@ -2283,7 +2307,7 @@ def test_create_specialist_requires_four_triage_criteria() -> None:
 def test_create_specialist_uses_internal_anonymous_example() -> None:
     """Requisito 6.3: substitui ../../agents/databricks-architect.md por exemplar interno."""
     skill_dir = PLUGIN / "skills" / "create-specialist"
-    skill_text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    skill_text = _skill_bundle_text("create-specialist")
     example_rel = "resources/specialist-example.md"
     example_path = skill_dir / example_rel
 
@@ -2475,9 +2499,10 @@ def test_ecosystem_delivery_orchestrator_skill_structure_and_contracts() -> None
         "changelog-patch-notes",
         "product-video-tutorial",
     )
+    bundle_text = _skill_bundle_text("ecosystem-delivery-orchestrator")
     assert (
         missing_terms(
-            skill_text,
+            bundle_text,
             (
                 "../../scripts/ecosystem_ops.py",
                 "batch-plan",
@@ -2562,7 +2587,7 @@ def test_plugin_agents_map_and_harness_setup_mention_ecosystem_skills() -> None:
     ]
     assert len(ecosystem_rows) == 1
 
-    setup_text = (PLUGIN / "skills" / "harness-setup" / "SKILL.md").read_text(encoding="utf-8")
+    setup_text = _skill_bundle_text("harness-setup")
     assert (
         missing_terms(
             setup_text,
@@ -2598,7 +2623,7 @@ def test_consumer_templates_and_setup_reference_dotdir() -> None:
     assert ".harness/config.toml" in harness_toml
     assert ".harness/core.toml" in harness_toml
 
-    setup_skill = (HARNESS_SETUP / "SKILL.md").read_text(encoding="utf-8")
+    setup_skill = _skill_bundle_text("harness-setup")
     assert (
         missing_terms(
             setup_skill,
@@ -2820,9 +2845,7 @@ def test_2026_medallion_lakeflow_skill_and_reference() -> None:
 
 def test_2026_spark_delta_optimization_and_dataops_ci_cd() -> None:
     """Requisitos 5.2, 5.3, 7.2, 7.4, 7.5: Spark 4.x, Delta DVs, DABs, FinOps e System Tables."""
-    spark_text = (PLUGIN / "skills" / "spark-delta-optimization" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    spark_text = _skill_bundle_text("spark-delta-optimization")
     spark_required = (
         "pyspark.testing",
         "assertDataFrameEqual",
@@ -2849,7 +2872,7 @@ def test_2026_spark_delta_optimization_and_dataops_ci_cd() -> None:
     )
     assert missing_terms(spark_text, spark_required) == []
 
-    dataops_text = (PLUGIN / "skills" / "dataops-ci-cd" / "SKILL.md").read_text(encoding="utf-8")
+    dataops_text = _skill_bundle_text("dataops-ci-cd")
     dataops_required = (
         "SHALLOW CLONE",
         "DROP TABLE IF EXISTS",
@@ -2933,7 +2956,7 @@ def test_2026_data_contracts_odcs_and_schema_drift_gatekeeper() -> None:
 
 def test_2026_mcp_governance_secure_rag_and_harness_setup() -> None:
     """Requisitos 5.6, 5.7 e 5.8: Unity Gateway MCP, RAG fail-closed e harness-setup 16 packs."""
-    mcp_text = (PLUGIN / "skills" / "mcp-governance" / "SKILL.md").read_text(encoding="utf-8")
+    mcp_text = _skill_bundle_text("mcp-governance")
     mcp_required = (
         "Unity Gateway",
         "/ai-gateway/mcp-services/",
@@ -2965,7 +2988,7 @@ def test_2026_mcp_governance_secure_rag_and_harness_setup() -> None:
     )
     assert missing_terms(rag_text, rag_required) == []
 
-    setup_text = (HARNESS_SETUP / "SKILL.md").read_text(encoding="utf-8")
+    setup_text = _skill_bundle_text("harness-setup")
     setup_required = (
         "13",
         "databricks",
@@ -3035,7 +3058,7 @@ def test_2026_harness_principles_pack_sync() -> None:
 
 def test_multi_provider_skills_document_agent_flag_and_semantic_tiers() -> None:
     """Requisito 6.1: as 5 skills acopladas documentam --agent e tiers semânticos por provedor."""
-    setup_text = (PLUGIN / "skills" / "harness-setup" / "SKILL.md").read_text(encoding="utf-8")
+    setup_text = _skill_bundle_text("harness-setup")
     assert (
         missing_terms(
             setup_text,
@@ -3053,9 +3076,7 @@ def test_multi_provider_skills_document_agent_flag_and_semantic_tiers() -> None:
         == []
     )
 
-    git_flow_text = (PLUGIN / "skills" / "git-worktree-flow" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    git_flow_text = _skill_bundle_text("git-worktree-flow")
     assert (
         missing_terms(
             git_flow_text,
@@ -3069,9 +3090,7 @@ def test_multi_provider_skills_document_agent_flag_and_semantic_tiers() -> None:
         == []
     )
 
-    eco_text = (PLUGIN / "skills" / "ecosystem-delivery-orchestrator" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    eco_text = _skill_bundle_text("ecosystem-delivery-orchestrator")
     assert (
         missing_terms(
             eco_text,
@@ -3088,7 +3107,7 @@ def test_multi_provider_skills_document_agent_flag_and_semantic_tiers() -> None:
         "plugin/skills/spec-driven/SKILL.md",
         "plugin/skills/spec-fast-track/SKILL.md",
     ):
-        text = (ROOT / rel).read_text(encoding="utf-8")
+        text = _read_governance_target(rel)
         assert (
             missing_terms(
                 text,
@@ -3131,4 +3150,23 @@ def test_consumer_agents_template_is_multi_provider_and_within_budget() -> None:
             ),
         )
         == []
+    )
+
+
+def test_core_rules_reduced_below_baseline_pt_br() -> None:
+    """Requisitos 3.5 e 3.6 (CTX-05): as 4 regras core em PT-BR ficam < 24.000 B LF."""
+    core_rules = ("ai-security.md", "behavior.md", "security.md", "testing.md")
+    pt_br_markers = ("não", "nunca", "para", "com", "quando", "regras", "sempre", "proibido")
+    total_lf_bytes = 0
+    for filename in core_rules:
+        raw_lf = (PLUGIN / "rules" / filename).read_bytes().replace(b"\r\n", b"\n")
+        total_lf_bytes += len(raw_lf)
+        lowered = raw_lf.decode("utf-8").lower()
+        matched = [marker for marker in pt_br_markers if marker in lowered]
+        assert len(matched) >= 4, f"{filename} lost PT-BR markers: {matched}"
+        assert any(word in lowered for word in ("não", "nunca", "proibido")), (
+            f"{filename} missing PT-BR imperative marker"
+        )
+    assert total_lf_bytes < 24_000, (
+        f"core rules total LF bytes {total_lf_bytes} must be < 24000 (baseline 24638)"
     )
