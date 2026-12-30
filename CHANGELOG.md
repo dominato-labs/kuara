@@ -4,6 +4,20 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.4.0] - 2026-12-30
+
+### Adicionado
+
+- **Operação multi-repositório `kuara fleet` (`ARCH-07b`):** adiciona `scripts/harness/fleet.py` (`stdlib-only`) com os subcomandos `status` e `upgrade` sobre `--repos`, `--manifest` (TOML/JSON) e `--root`, operando em `--dry-run` por padrão, preservando arquivos `project-owned`, respeitando modos `thin-repo`/`vendored` e provedores existentes, bloqueando `SOURCE_LAYOUT`, isolando `state_dir` em `0o700` e incluindo `"fleet.py"` em `OMITTED_CONSUMER_SCRIPTS` de `scripts/harness/init.py`.
+- **Módulo compartilhado de tokenização shell (`ARCH-05`):** extrai o módulo plano `stdlib-only` `scripts/harness/_shell_tokens.py` (segmentação top-level, tokenização tolerante a aspas desbalanceadas, subshells `$(...)`/backticks e resolução segura nos quatro contextos de execução com validação anti-symlink) e migra os três consumidores (`scripts/harness/guards.py`/`_guards_shell.py`, `harness/packs/terraform/scripts/terraform_guard.py` e `harness/packs/github/scripts/check_github_workflows.py`).
+- **ADR de controles da Onda P1-B (`docs/adr/0006`):** documenta `ARCH-02`, `ARCH-05`, `ARCH-06`, `ARCH-07a`, `ARCH-07b`, a restrição de módulos planos sob `scripts/harness/`, o bump SemVer `0.3.0 -> 0.4.0` e a fatia humana consolidada (`scripts/harness/cli.py`, `src/kuara/cli.py` e `harness/baseline.json`).
+
+### Alterado
+
+- **Tabelas semânticas declarativas de dialetos (`ARCH-02`):** substitui as cadeias `.replace()` implícitas em `scripts/harness/dialect.py` por `_TranslationRule`, `_apply_translation_rules` e tabelas imutáveis (`MappingProxyType` e tuplas) com cobertura determinística verificada sobre símbolos e caminhos de `plugin/`.
+- **Decomposição de `payload.py` e fatiamento plano com *lazy import* em `guards.py` (`ARCH-06`):** reduz a complexidade ciclomática de `scripts/harness/payload.py::parse` e das guardas críticas para `CC <= 20`, divide `scripts/harness/guards.py` em seis módulos planos `scripts/harness/_guards_*.py` (`paths`, `shell`, `secrets`, `egress`, `integrity`, `workflow`) preservando fachada retrocompatível (`_facade()`, `ALL`, `CONFIRM`) e aplica *lazy import* por domínio para eventos `Read`/`Edit`/`Write` em `guards.py`/`hook.py`.
+- **Modularização da UI do `spec-board-mcp` (`ARCH-07a`):** divide `packages/spec-board-mcp/src/ui/shell.ts` em 10 módulos coesos (`types`, `state`, `dom`, `header`, `tab-overview`, `tab-tasks`, `tab-specs`, `tab-progress`, `controller` e fachada `shell.ts`), mantendo builders DOM seguros sem `innerHTML`/`eval`, CSP `default-src 'none'`, geração de `dist/` via `scripts/verify.mjs` e aderência a `harness/mcp-catalog.toml`.
+
 ## [0.3.0] - 2026-12-29
 
 ### Adicionado

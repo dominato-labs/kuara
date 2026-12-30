@@ -12,7 +12,7 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.3.0"
+EXPECTED_VERSION = "0.4.0"
 BOOTSTRAP_VERSION = "0.1.0"
 
 
@@ -252,3 +252,46 @@ def test_adr_0005_documents_wave_p1a_controls() -> None:
         "check_tamper.py --update",
     ):
         assert term in text, f"ADR-0005 misses {term}"
+
+
+def test_adr_0006_documents_wave_p1b_controls() -> None:
+    adr_0006 = REPO_ROOT / "docs" / "adr" / "0006-wave-p1b-arch-refactor-and-fleet.md"
+    assert adr_0006.is_file(), f"missing {adr_0006.relative_to(REPO_ROOT)}"
+    text = adr_0006.read_text(encoding="utf-8")
+    for term in (
+        "# ADR-0006",
+        "- Date: 2026-12-30",
+        "- Status: Accepted",
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        "ARCH-02",
+        "ARCH-05",
+        "ARCH-06",
+        "ARCH-07a",
+        "ARCH-07b",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "_shell_tokens.py",
+        "_guards_paths.py",
+        "_guards_shell.py",
+        "_guards_secrets.py",
+        "_guards_egress.py",
+        "_guards_integrity.py",
+        "_guards_workflow.py",
+        "fleet.py",
+        "_facade()",
+        "lazy import",
+        "packages/spec-board-mcp/dist/",
+        "kuara fleet",
+        "scripts/harness/cli.py",
+        "src/kuara/cli.py",
+        "harness/baseline.json",
+        "check_tamper.py --update",
+    ):
+        assert term in text, f"ADR-0006 misses {term}"

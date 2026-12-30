@@ -58,7 +58,7 @@ from config import Catalog, ConfigError, Pack
 
 SOURCE_ROOT = config.REPO_ROOT
 TARGET_LAYOUT = config.DOTDIR_LAYOUT
-OMITTED_CONSUMER_SCRIPTS = frozenset({"init.py", "catalog.py"})
+OMITTED_CONSUMER_SCRIPTS = frozenset({"init.py", "catalog.py", "fleet.py"})
 EXTRA_LEGACY_RUNTIME_SCRIPTS = frozenset({"init.py", "catalog.py", "dag_runner.py"})
 TARGET_RUNTIME = TARGET_LAYOUT.runtime_rel.as_posix()
 TARGET_CORE = TARGET_LAYOUT.core_rel.as_posix()

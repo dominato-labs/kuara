@@ -1,6 +1,8 @@
 """Tests for Antigravity hook payload normalization (scripts/harness/payload.py)."""
 
+import ast
 import json
+from pathlib import Path
 
 import hook
 import payload
@@ -511,3 +513,75 @@ def test_claude_stop_payload_fully_idle_contract() -> None:
     )
     assert default_ev.fully_idle is True
     assert not_idle_ev.fully_idle is False
+
+
+_CC_BRANCH_NODES = (
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.ExceptHandler,
+    ast.With,
+    ast.AsyncWith,
+    ast.Assert,
+    ast.IfExp,
+    ast.match_case,
+)
+
+
+def _cyclomatic_complexity(fn_node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    """Compute cyclomatic complexity (1 + branch count), ignoring nested functions/classes."""
+    complexity = 1
+    stack = list(ast.iter_child_nodes(fn_node))
+    while stack:
+        current = stack.pop()
+        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(current, _CC_BRANCH_NODES):
+            complexity += 1
+        elif isinstance(current, ast.comprehension):
+            complexity += len(current.ifs)
+        elif isinstance(current, ast.BoolOp):
+            complexity += len(current.values) - 1
+        stack.extend(ast.iter_child_nodes(current))
+    return complexity
+
+
+def _collect_functions_cc(source: str) -> list[tuple[str, int]]:
+    tree = ast.parse(source)
+    results: list[tuple[str, int]] = []
+    scope: list[str] = []
+
+    class _Visitor(ast.NodeVisitor):
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            qualname = ".".join((*scope, node.name))
+            results.append((qualname, _cyclomatic_complexity(node)))
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            qualname = ".".join((*scope, node.name))
+            results.append((qualname, _cyclomatic_complexity(node)))
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+    _Visitor().visit(tree)
+    return results
+
+
+def test_payload_functions_cyclomatic_complexity_within_limit() -> None:
+    payload_path = Path(__file__).resolve().parents[2] / "scripts" / "harness" / "payload.py"
+    source = payload_path.read_text(encoding="utf-8")
+
+    measured = _collect_functions_cc(source)
+    exceeded = [(name, cc) for name, cc in measured if cc > 20]
+
+    assert measured, "expected functions in scripts/harness/payload.py"
+    assert not exceeded, f"functions exceed CC <= 20: {exceeded}"

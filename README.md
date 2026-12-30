@@ -1,6 +1,6 @@
 # Kûara (`kuara`)
 
-Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.3.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
+Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.4.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
 
 O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e verificável para agentes: regras universais em PT-BR, `52 skills` sob demanda, `5 subagentes` nativos, hooks de ciclo de vida, `10` guardas de segurança em tempo real e gates determinísticos — extraído do núcleo limpo do `ai-harness v0.27.0` ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)).
 

@@ -11,7 +11,7 @@ from kuara import __version__
 
 USAGE = (
     "usage: kuara [--version | --help] "
-    "<init | hook | verify | doctor | catalog | recommend> [args...]"
+    "<init | hook | verify | doctor | catalog | recommend | fleet> [args...]"
 )
 
 
@@ -85,6 +85,17 @@ def _run_hook_subcommand(
         )
 
 
+def _run_fleet_subcommand(
+    rest: Sequence[str],
+    *,
+    source_root: Path,
+    cwd: Path,
+) -> int:
+    import fleet
+
+    return fleet.main(rest, source=source_root, cwd=cwd)
+
+
 def main(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help"):
@@ -136,6 +147,8 @@ def main(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> int:
         )
         cfg_path = None if has_root else config.resolve_config_path(effective_cwd)
         return doctor.main(rest, root=effective_cwd, config_path=cfg_path, harness_root=source_root)
+    if command == "fleet":
+        return _run_fleet_subcommand(rest, source_root=source_root, cwd=effective_cwd)
 
     print(f"kuara: unknown command `{command}`\n{USAGE}", file=sys.stderr)
     return 1

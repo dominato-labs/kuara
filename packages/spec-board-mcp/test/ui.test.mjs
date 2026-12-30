@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { runValidateSpecJson } from "../src/validate.ts";
 import {
   createSpecBoardController,
+  formatUiWorkspaceLine,
   normalizeSyncLedger,
   parseToolResultState,
   renderSpecBoard,
@@ -2499,5 +2500,65 @@ test("test_render_spec_board_surfaces_status_message_when_failing_without_initia
   assert.ok(rootCtrl.textContent.includes("VALIDATOR_UNSUPPORTED"));
   assert.ok(rootCtrl.textContent.includes("Workspace: /repo/legacy (branch: main @ abcdef1)"));
   assert.equal(rootCtrl.textContent.includes("Payload spec-state.v1 inválido."), false);
+  ctrl.destroy();
+});
+
+test("ui shell is modularized into 10 files with safe DOM APIs and preserved exports", () => {
+  const expectedFiles = [
+    "types.ts",
+    "state.ts",
+    "dom.ts",
+    "header.ts",
+    "tab-overview.ts",
+    "tab-tasks.ts",
+    "tab-specs.ts",
+    "tab-progress.ts",
+    "controller.ts",
+    "shell.ts",
+  ];
+  for (const filename of expectedFiles) {
+    const fullPath = path.join(UI_SRC_DIR, filename);
+    assert.ok(fs.existsSync(fullPath), `Arquivo esperado ausente em src/ui/: ${filename}`);
+  }
+
+  const tsFiles = fs.readdirSync(UI_SRC_DIR).filter((f) => f.endsWith(".ts"));
+  for (const filename of tsFiles) {
+    const content = fs.readFileSync(path.join(UI_SRC_DIR, filename), "utf8");
+    for (const forbidden of ["innerHTML", "outerHTML", "eval(", "new Function"]) {
+      assert.equal(content.includes(forbidden), false, `${filename} não pode conter ${forbidden}`);
+    }
+  }
+
+  const exportedFns = {
+    validateSpecState,
+    parseToolResultState,
+    snapshotSignature,
+    normalizeSyncLedger,
+    formatUiWorkspaceLine,
+    renderSpecBoard,
+    createSpecBoardController,
+  };
+  for (const [name, fn] of Object.entries(exportedFns)) {
+    assert.equal(typeof fn, "function", `Export público ${name} de shell.ts deve ser função`);
+  }
+
+  const sample = createSampleSpecState();
+  assert.equal(validateSpecState(sample).ok, true);
+  assert.equal(parseToolResultState({ structuredContent: sample }).ok, true);
+  assert.ok(snapshotSignature(sample).includes("alpha-spec"));
+  assert.equal(normalizeSyncLedger(sample.sync).active, true);
+  assert.equal(
+    formatUiWorkspaceLine("/repo/wt", { branch: "feat/x", commit: "abc1234", detached: false }),
+    "Workspace: /repo/wt (branch: feat/x @ abc1234)",
+  );
+
+  const { doc } = createFakeDom();
+  const root = doc.createElement("div");
+  const rendered = renderSpecBoard(doc, root, sample);
+  assert.equal(rendered.valid, true);
+
+  const { bridge } = createFakeBridge();
+  const ctrl = createSpecBoardController({ doc, root, bridge, initialState: sample });
+  assert.equal(ctrl.getState()?.feature, "alpha-spec");
   ctrl.destroy();
 });
