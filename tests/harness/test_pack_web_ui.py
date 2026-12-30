@@ -38,6 +38,12 @@ class _WebUiModule(Protocol):
         is_windows: bool | None = None,
     ) -> str | None: ...
 
+    def collect_target_files(
+        self,
+        root: Path,
+        explicit_paths: Sequence[str] = (),
+    ) -> tuple[list[Path], list[Path], list[Path]]: ...
+
     def main(
         self,
         argv: Sequence[str] | None = None,
@@ -537,3 +543,32 @@ def test_stdlib_checks_still_run_when_external_binary_passes(tmp_path: Path) -> 
     )
 
     assert rc == 1
+
+
+def test_collect_target_files_ignores_symlink_escaping_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mod = _load_module()
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside.css"
+    outside.write_text(".x { transition: all 1s; }\n", encoding="utf-8")
+    escaped_file = project / "escaped.css"
+    escaped_file.write_text("/* placeholder */\n", encoding="utf-8")
+    safe_file = project / "safe.css"
+    safe_file.write_text(".ok { color: inherit; }\n", encoding="utf-8")
+
+    real_resolve = Path.resolve
+
+    def fake_resolve(self: Path, strict: bool = False) -> Path:
+        if self.name == "escaped.css":
+            return real_resolve(outside, strict=strict)
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+    ui_files, token_files, axe_specs = mod.collect_target_files(project)
+
+    assert ui_files == [safe_file.resolve()]
+    assert token_files == []
+    assert axe_specs == []

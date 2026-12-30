@@ -192,6 +192,17 @@ def _is_axe_spec(path: Path) -> bool:
     )
 
 
+def _resolve_contained(path: Path, resolved_root: Path) -> Path | None:
+    """Return `path.resolve(strict=True)` when it stays inside `resolved_root`, else None."""
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_file() or not resolved.is_relative_to(resolved_root):
+        return None
+    return resolved
+
+
 def collect_target_files(
     root: Path, explicit_paths: Sequence[str] = ()
 ) -> tuple[list[Path], list[Path], list[Path]]:
@@ -216,7 +227,9 @@ def collect_target_files(
                 for dirpath, dirnames, filenames in os.walk(resolved):
                     dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_DIRS)
                     for name in sorted(filenames):
-                        candidates.append(Path(dirpath) / name)
+                        contained = _resolve_contained(Path(dirpath) / name, resolved_root)
+                        if contained is not None:
+                            candidates.append(contained)
         seen: set[Path] = set()
         for file_path in candidates:
             if file_path in seen:
@@ -234,7 +247,9 @@ def collect_target_files(
         dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_DIRS)
         base = Path(dirpath)
         for name in sorted(filenames):
-            file_path = base / name
+            file_path = _resolve_contained(base / name, resolved_root)
+            if file_path is None:
+                continue
             if file_path.suffix.lower() in UI_EXTENSIONS:
                 ui_files.append(file_path)
             if _is_token_file(file_path):

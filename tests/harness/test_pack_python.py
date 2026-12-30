@@ -2663,3 +2663,50 @@ def test_python_pack_stdlib_scripts_remain_intact_and_stdlib_only(
     pack = config.load_pack(config.REPO_ROOT, "python")
     gate = next(g for g in pack.gates if g.name == gate_name)
     assert gate.command == ("python", f"harness/packs/python/scripts/{script_name}")
+
+
+def test_osv_scanner_ignores_stderr_progress_messages_via_subprocess_runner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lockfile = tmp_path / "uv.lock"
+    lockfile.write_text("version = 1\n", encoding="utf-8")
+
+    def fake_run(
+        command: list[str],
+        *,
+        cwd: Path,
+        capture_output: bool,
+        text: bool,
+        encoding: str,
+        errors: str,
+        shell: bool,
+        check: bool,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]:
+        assert shell is False
+        assert capture_output is True
+        assert text is True
+        assert check is False
+        assert timeout > 0
+        assert cwd == tmp_path
+        assert encoding == "utf-8"
+        assert errors == "replace"
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout='{"results": []}\n',
+            stderr="Scanned uv.lock file and found 5 packages\n",
+        )
+
+    monkeypatch.setattr(audit_deps.subprocess, "run", fake_run)
+    runner = audit_deps.subprocess_runner(tmp_path)
+    ok, report = audit_deps.audit(
+        runner,
+        tmp_path,
+        lockfile=lockfile,
+        which=lambda name: "/usr/bin/osv-scanner" if name == "osv-scanner" else None,
+    )
+
+    assert ok is True
+    assert "DEPENDENCY AUDIT OK" in report

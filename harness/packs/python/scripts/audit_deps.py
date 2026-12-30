@@ -141,6 +141,7 @@ class AuditEvaluation:
 class Completed:
     returncode: int
     output: str
+    stdout: str | None = None
 
 
 Runner = Callable[[Sequence[str]], Completed]
@@ -334,7 +335,7 @@ def subprocess_runner(root: Path) -> Runner:
             return Completed(124, f"{command[0]}: timed out after {timeout}s")
         except OSError as exc:
             return Completed(1, f"{command[0]}: {type(exc).__name__}: {exc}")
-        return Completed(done.returncode, done.stdout + done.stderr)
+        return Completed(done.returncode, done.stdout + done.stderr, stdout=done.stdout)
 
     return run
 
@@ -829,7 +830,8 @@ def _audit_with_osv_scanner(
             f"(exit code {result.returncode}){detail}",
         )
     try:
-        vulnerabilities = parse_osv_scanner_json(result.output)
+        json_source = result.output if result.stdout is None else result.stdout
+        vulnerabilities = parse_osv_scanner_json(json_source)
     except AuditReportError as exc:
         detail = f"\n{output[-2000:]}" if output else ""
         return False, f"{FAIL_BANNER}: osv-scanner JSON report is missing or invalid: {exc}{detail}"
