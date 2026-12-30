@@ -82,7 +82,7 @@ Regras do plano:
     - _Requisitos: 9.1, 9.2, 9.3, 9.4, 10.1, 10.2, 10.5_
     - _Depende de: 4.2_
 
-- [ ] 5. Bloco 5 — Contrato Transversal, Documentação, `ADR-0008` e Bump `0.5.0 -> 0.6.0` (pré-humano)
+- [x] 5. Bloco 5 — Contrato Transversal, Documentação, `ADR-0008` e Bump `0.5.0 -> 0.6.0` (pré-humano)
   - [x] 5.1 Criar suíte transversal `tests/harness/test_binary_tools_contract.py` validando todos os 9 domínios e invariantes do harness
     - Inspecionar via AST/regex todos os scripts dos 9 domínios (`TOOL-01` a `TOOL-09`) verificando: ausência de `npx -y`, `uvx`, `pip install`, `@latest` e `shell=True`; presença de `timeout` numérico explícito em toda chamada `subprocess.run`; ausência de imports fora da stdlib.
     - Validar comportamentalmente o helper `resolve_node_binary` nos domínios Node (`TOOL-04`, `TOOL-05`, `TOOL-09`) em simulação Windows (`.cmd`, `.exe`) e POSIX, incluindo rejeição de symlink escapando de `resolved_root`.
@@ -90,7 +90,7 @@ Regras do plano:
     - _Verificação: `uv run pytest tests/harness/test_binary_tools_contract.py tests/harness/test_security_fitness.py tests/harness/test_check_structure.py -q && uv run ruff check tests/harness/test_binary_tools_contract.py && uv run pyright tests/harness/test_binary_tools_contract.py`_
     - _Requisitos: 10.1, 10.2, 10.3, 10.4, 10.5_
     - _Depende de: 4.3_
-  - [ ] 5.2 Redigir `ADR-0008`, atualizar documentação (`README.md`, `docs/CATALOG.md`, `CHANGELOG.md`) e executar o bump sincronizado `0.5.0 -> 0.6.0`
+  - [x] 5.2 Redigir `ADR-0008`, atualizar documentação (`README.md`, `docs/CATALOG.md`, `CHANGELOG.md`) e executar o bump sincronizado `0.5.0 -> 0.6.0`
     - Criar `docs/adr/0008-prefer-binary-fallback-stdlib.md` documentando o padrão **Prefer Binary, Fallback `stdlib`**, a Decisão D1 (helper autocontido + contrato transversal), a matriz dos 9 domínios (`TOOL-01`..`TOOL-09`) e os controles de segurança.
     - Atualizar `README.md`, `docs/CATALOG.md` (novos gates `node-dead-code`, `web-ui-sanity`, `openapi-lint`, `pbip-bpa`, `ai-agents-sanity`, `run_typecheck.py` e `*.tofu`) e `CHANGELOG.md` (seção `[0.6.0]`).
     - Aplicar o bump sincronizado `0.5.0 -> 0.6.0` em `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py` (`KIT_VERSION = "0.6.0"`) e testes de versão (`tests/harness/test_packaging_cli.py`, `tests/harness/test_doctor.py` e demais referências verificadas por `version-bump`).

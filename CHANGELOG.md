@@ -4,6 +4,18 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.6.0] - 2026-12-30
+
+### Adicionado
+
+- **Padrão *Prefer Binary, Fallback `stdlib`* nos 9 domínios de gates (`TOOL-01..09`, `docs/adr/0008-prefer-binary-fallback-stdlib.md`):** adota descoberta segura local (`shutil.which` + `<root>/node_modules/.bin/` validado anti-symlink com contenção em `resolved_root`), invocação `shell=False` com `timeout` explícito e fallback `stdlib-only` garantido sem instaladores automáticos (`npx -y`, `uvx`, `pip install`, `@latest`), coberto transversalmente por `tests/harness/test_binary_tools_contract.py`.
+- **Novos gates e verificadores especializados:** adiciona `harness/packs/python/scripts/run_typecheck.py` (`ty -> basedpyright -> pyright`), `node-dead-code` (`knip`) em `harness/packs/node/scripts/run_node_gate.py`, `web-ui-sanity` (`harness/packs/web-ui/scripts/check_web_ui.py` com `biome`/`stylelint`/`playwright` + `@axe-core/playwright` e analisador CSS/DTCG/WCAG `stdlib`), `openapi-lint` (`harness/packs/api-contracts/scripts/check_openapi_contracts.py` com `vacuum`/`oasdiff` e validador `stdlib`), `pbip-bpa` (`harness/packs-contrib/bi-pbip/scripts/check_tabular_editor.py` com `TabularEditor3`/`TabularEditor` e `SKIP` limpo em Linux zero-.NET) e `ai-agents-sanity` (`harness/packs/ai-agents/scripts/check_ai_agents.py` com `promptfoo` local e validação estática de schemas).
+
+### Alterado
+
+- **Segurança offline em `secrets`, `github`, `python`, `node` e `terraform`:** integra `zizmor`/`actionlint` preservando `FINOPS-001..010` e `AGENT-CI-001..004` em `check_github_workflows.py` (`TOOL-01`); integra `gitleaks detect --no-git` e `trufflehog filesystem --no-verification --no-update --json` com pós-filtragem `[secrets]`, deduplicação e `--no-external-tools` em `scripts/harness/check_secrets.py` (`TOOL-02`); adiciona `osv-scanner` preferencial compartilhando waivers `[[audit.exceptions]]` em `audit_deps.py` (`TOOL-03`); endurece `load_package_scripts` (`MAX_PACKAGE_JSON_BYTES = 1_000_000`, bloqueio de symlink/escape) e prioriza `biome`/`oxlint` em `node-lint` (`TOOL-04`); expande `check_terraform_sanity.py` para `*.tofu` e `tflint`/`trivy config` (`TOOL-06`).
+- **Documentação e bump sincronizado para `0.6.0`:** atualiza `README.md`, `docs/CATALOG.md`, `scripts/harness/doctor.py` e manifestos de pacote/plugin (`ADR-0008`).
+
 ## [0.5.0] - 2026-12-30
 
 ### Adicionado

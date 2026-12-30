@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P2-B (`0.5.0 -> 0.6.0`, `ADR-0008`)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Mapeamento de contratos; `requirements.md` (Gate 1); `design.md` (Gate 2); `tasks.md` (Gate 3); Tarefas `1.1`..`5.1` (todos os 9 domínios `TOOL-01..09` + contrato transversal `test_binary_tools_contract.py`)
-- **Em andamento:** Tarefa `5.2` (`ADR-0008`, `README.md`, `docs/CATALOG.md`, `CHANGELOG.md` e bump `0.5.0 -> 0.6.0`)
-- **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Executar Tarefa `5.2` e pausar em `WAITING_HUMAN` para `6.1` (`check_tamper.py --update`)
+- **Concluído:** Mapeamento de contratos; `requirements.md` (Gate 1); `design.md` (Gate 2); `tasks.md` (Gate 3); Tarefas `1.1`..`5.2` (todos os 9 domínios `TOOL-01..09`, `test_binary_tools_contract.py`, `ADR-0008`, documentação e bump sincronizado `0.5.0 -> 0.6.0`)
+- **Em andamento:** `WAITING_HUMAN` aguardando `6.1` (`uv run python scripts/harness/check_tamper.py --update`)
+- **Bloqueios e anti-loop:** `tests/harness/test_issue_46_bi_pbip_fast.py:61` (`assert len(pack.gates) == 1`) precisa ajuste para `2` (regra da tarefa `4.2`, que adicionou `pbip-bpa` em `bi-pbip`); `26` testes de tamper (`test_check_controls`, `test_check_tamper`, `test_hook_lifecycle`) aguardam selagem humana em `6.1`.
+- **Próximo passo:** Resolver achado `test_issue_46_bi_pbip_fast.py:61` e executar `6.1` (`- _Executor: humano_`: `uv run python scripts/harness/check_tamper.py --update`), seguido de `7.1` (`verify.py` + revisão independente)
 
 ## Gates
 
