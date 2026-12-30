@@ -46,7 +46,7 @@ Regras do plano:
     - _Demo: uv run pytest tests/harness/test_issue_craft.py -q && uv run ruff check harness/packs/github/scripts/scaffold_issue_templates.py && uv run pyright harness/packs/github/scripts/scaffold_issue_templates.py && uv run python scripts/harness/verify.py --fast_
     - _Requisitos: 4.1, 4.2, 4.3, 4.4, 4.5_
     - _Depende de: 2.1_
-- [ ] 3. Versionamento SemVer `0.8.0`, selagem humana e checkpoint final
+- [x] 3. Versionamento SemVer `0.8.0`, selagem humana e checkpoint final
   - [x] 3.1 Sincronizar versão SemVer MINOR `0.7.3 -> 0.8.0` nos 10 manifestos, `uv.lock` e testes de versão
     - Atualizar a versão de `0.7.3` para `0.8.0` em `CHANGELOG.md`, `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `uv.lock` e constantes de versão nos testes (`tests/harness/test_version_sync.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_check_structure.py`).
     - Conferir via `git diff --name-only` que `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json` permanecem intactos.
@@ -60,7 +60,7 @@ Regras do plano:
     - _Demo: uv run python scripts/harness/check_tamper.py_
     - _Requisitos: 5.3, 5.4_
     - _Depende de: 3.1_
-  - [ ] 3.3 Checkpoint final: `verify.py` completo, inspeção de diff, revisões independentes e fechamento de `progress.md`
+  - [x] 3.3 Checkpoint final: `verify.py` completo, inspeção de diff, revisões independentes e fechamento de `progress.md`
     - Executar `uv run python scripts/harness/verify.py` completo e confirmar saída `0` (`ALL GATES PASSED`), incluindo `changelog-version-sync`, `release-version-bump`, `check_controls` e `check_tamper`.
     - Reler `git diff --stat` confirmando escopo cirúrgico, zero segredos/PII e integridade dos arquivos protegidos.
     - Obter `VEREDITO: PASS` independente de `code-reviewer` e `security-auditor` em contexto novo e atualizar `specs/issue-craft/progress.md` com as evidências finais.
