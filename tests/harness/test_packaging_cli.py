@@ -18,7 +18,7 @@ import config
 import pytest
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.7.2"
+EXPECTED_VERSION = "0.7.3"
 EXPECTED_DIST_INFO = f"kuara-{EXPECTED_VERSION}.dist-info"
 EXPECTED_WHEEL = f"kuara-{EXPECTED_VERSION}-py3-none-any.whl"
 EXPECTED_SDIST = f"kuara-{EXPECTED_VERSION}.tar.gz"
@@ -388,9 +388,9 @@ def test_build_backend_pep639_wheel_metadata_and_sdist(
         "License-Expression: MIT",
         "License-File: LICENSE",
         "Author: Matheus Rodrigues",
-        "Project-URL: Homepage, https://github.com/MatheusR0drigues/kuara",
-        "Project-URL: Repository, https://github.com/MatheusR0drigues/kuara",
-        "Project-URL: Issues, https://github.com/MatheusR0drigues/kuara/issues",
+        "Project-URL: Homepage, https://github.com/dominato-labs/kuara",
+        "Project-URL: Repository, https://github.com/dominato-labs/kuara",
+        "Project-URL: Issues, https://github.com/dominato-labs/kuara/issues",
         "Classifier: Programming Language :: Python :: 3.11",
         "Requires-Python: >=3.11",
     ):

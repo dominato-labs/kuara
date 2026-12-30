@@ -12,7 +12,7 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.7.2"
+EXPECTED_VERSION = "0.7.3"
 BOOTSTRAP_VERSION = "0.1.0"
 
 
@@ -174,8 +174,8 @@ def test_plugin_json_mit_metadata() -> None:
         json.loads((REPO_ROOT / "plugin" / "plugin.json").read_text(encoding="utf-8")),
     )
     assert plugin_data.get("license") == "MIT"
-    assert plugin_data.get("repository") == "https://github.com/MatheusR0drigues/kuara"
-    assert plugin_data.get("homepage") == "https://github.com/MatheusR0drigues/kuara"
+    assert plugin_data.get("repository") == "https://github.com/dominato-labs/kuara"
+    assert plugin_data.get("homepage") == "https://github.com/dominato-labs/kuara"
 
 
 def test_all_52_skills_declare_mit_license() -> None:

@@ -4,6 +4,12 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.7.3] - 2026-12-30
+
+### Alterado
+
+- **URL canônica da organização (`dominato-labs/kuara`):** atualiza a URL canônica do repositório para `https://github.com/dominato-labs/kuara` em `pyproject.toml`, `README.md`, `harness/mcp-catalog.toml`, `scripts/harness/check_structure.py` (`CANONICAL_REPO_URL`), manifestos de marketplace (`plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`) e suíte de testes de estrutura/empacotamento.
+
 ## [0.7.2] - 2026-12-30
 
 ### Corrigido
