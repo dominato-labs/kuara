@@ -134,15 +134,15 @@ Regras do plano:
     - _Requisitos: 5.1, 5.2, 5.3, 5.4, 5.5_
     - _Depende de: 7.1_
 
-- [ ] 8. Fatia 8 — Bump SemVer sincronizado `0.3.0 -> 0.4.0` (última fatia pré-humana)
-  - [ ] 8.1 Atualizar versão esperada em `tests/harness/test_check_structure.py` para `0.4.0` (deve falhar)
+- [x] 8. Fatia 8 — Bump SemVer sincronizado `0.3.0 -> 0.4.0` (última fatia pré-humana)
+  - [x] 8.1 Atualizar versão esperada em `tests/harness/test_check_structure.py` para `0.4.0` (deve falhar)
     - Alterar `expected_version = "0.4.0"` em `tests/harness/test_check_structure.py` e comprovar falha antes da sincronização dos demais manifestos.
     - _Arquivos: `tests/harness/test_check_structure.py`_
     - _Verificação: `uv run pytest tests/harness/test_check_structure.py -q` (deve falhar acusando divergência `0.3.0 != 0.4.0`)_
     - Demo: `uv run pytest tests/harness/test_check_structure.py -q` falha sinalizando que os manifestos ainda estão em `0.3.0`.
     - _Requisitos: 6.2_
     - _Depende de: 7.2_
-  - [ ] 8.2 Aplicar bump sincronizado `0.3.0 -> 0.4.0` nos 12 arquivos monitorados e validar sensores de versão
+  - [x] 8.2 Aplicar bump sincronizado `0.3.0 -> 0.4.0` nos 12 arquivos monitorados e validar sensores de versão
     - Atualizar para `0.4.0` (incluindo seção `0.4.0` em `CHANGELOG.md` e `uv lock` para `uv.lock`) todos os 12 arquivos monitorados: `pyproject.toml`, `src/kuara/__init__.py`, `CHANGELOG.md`, `plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `uv.lock` e `tests/harness/test_check_structure.py`.
     - _Arquivos: `pyproject.toml`, `src/kuara/__init__.py`, `CHANGELOG.md`, `plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `uv.lock`, `tests/harness/test_check_structure.py`_
     - _Verificação: `uv run python harness/packs/release-craft/scripts/check_changelog.py --check-version-sync && uv run python scripts/harness/check_structure.py && uv run pytest tests/harness/test_version_sync.py tests/harness/test_check_structure.py -q && uv run ruff check . && uv run pyright`_
