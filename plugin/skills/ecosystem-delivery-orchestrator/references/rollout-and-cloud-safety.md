@@ -4,7 +4,7 @@ Regras operacionais para promoções multi-repositório seguras em conformidade 
 
 ## 1. Ordem Topológica de Rollout Cross-Repo
 
-Respeite a ordem topológica produzida por `../../scripts/ecosystem_ops.py batch-plan` segundo `cross_repo_deps`:
+Respeite a ordem topológica produzida por `../../../scripts/ecosystem_ops.py batch-plan` segundo `cross_repo_deps`:
 
 1. **Pré-requisitos de infraestrutura (quando declarados em `cross_repo_deps`):** apenas recursos base exigidos pelo código (ex.: novo tópico/fila, parâmetro ou permissão aditiva sem remover recursos ativos).
 2. **Lote 1 (`code`):** bibliotecas compartilhadas e produtores de contrato primeiro, seguidos pelos consumidores após validação de sidecars `.sha256` e testes de contrato.
@@ -29,11 +29,11 @@ Respeite a ordem topológica produzida por `../../scripts/ecosystem_ops.py batch
 
 ## 4. Limpeza Pós-Merge Segura (`cleanup-worktrees`)
 
-Após confirmação de merge dos PRs, remova worktrees residuais usando exclusivamente `../../scripts/ecosystem_ops.py cleanup-worktrees` em duas etapas obrigatórias:
+Após confirmação de merge dos PRs, remova worktrees residuais usando exclusivamente `../../../scripts/ecosystem_ops.py cleanup-worktrees` em duas etapas obrigatórias:
 
 1. **Simulação padrão (`--dry-run`):** execute sem `--apply` para conferir os caminhos validados contra `git worktree list --porcelain` e confirmar que o checkout principal não foi incluído:
    ```bash
-   python ../../scripts/ecosystem_ops.py cleanup-worktrees --repo <dir-repo> --paths <wt1,wt2> --json
+   python ../../../scripts/ecosystem_ops.py cleanup-worktrees --repo <dir-repo> --paths <wt1,wt2> --json
    ```
 2. **Aplicação segura (`--apply`):** somente após revisar o dry-run, execute com `--apply` (adicionando `--delete-branches` apenas quando as branches já estiverem mescladas; o script usa estritamente `git worktree remove` e `git branch -d`, nunca `-D` nem remoção recursiva de diretório, e finaliza com `git worktree prune`).
 

@@ -57,13 +57,13 @@ Regras do plano:
     - _Requisitos: 2.1, 2.2, 2.4, 3.1, 3.3, 3.6_
     - _Depende de: 4.1_
 
-- [ ] 5. Gate de Orçamento Agregado (`CTX-01`), Polaridade (`CTX-02`) e Conformidade AAIF/`skills-ref` (`CTX-03`) em `scripts/harness/check_structure.py`
-  - [ ] 5.1 Escrever testes (Red) em `tests/harness/test_check_structure.py` e atualizar fixtures sintéticas de `SKILL.md`
+- [x] 5. Gate de Orçamento Agregado (`CTX-01`), Polaridade (`CTX-02`) e Conformidade AAIF/`skills-ref` (`CTX-03`) em `scripts/harness/check_structure.py`
+  - [x] 5.1 Escrever testes (Red) em `tests/harness/test_check_structure.py` e atualizar fixtures sintéticas de `SKILL.md`
     - Atualizar `LONG_DESCRIPTION`, `SKILL`, `PLUGIN_SKILL` e `test_skill_description_bounds` com polaridade negativa válida; adicionar testes para orçamento `Quente + Morna <= 48.000 B`, frontmatters por perfil base e consumidor `<= 6.500 B`, proteção anti-regressão de `databricks.md` sem `**/*.py`, polaridade obrigatória, `SKILL_MAX_BYTES = 5_000`, `AAIF_ALLOWED_FRONTMATTER_KEYS`, `compatibility <= 500`, links em `references/*.md` e `skills-ref` opcional (*Prefer Binary, Fallback `stdlib`* com `which`/`runner` injetados).
     - Demo: `uv run pytest tests/harness/test_check_structure.py` falha nos novos testes confirmando Red.
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 2.3, 3.4_
     - _Depende de: 4.2_
-  - [ ] 5.2 Implementar `check_context_budget`, polaridade obrigatória e validador AAIF/`skills-ref` em `scripts/harness/check_structure.py` (Green)
+  - [x] 5.2 Implementar `check_context_budget`, polaridade obrigatória e validador AAIF/`skills-ref` em `scripts/harness/check_structure.py` (Green)
     - Implementar validação `stdlib-only` em `check_structure.py` + `resolve_skills_ref_binary` / `validate_skill_aaif` (`shell=False`, `timeout=30`, sem `npx -y`/`uvx`/`@latest`), garantindo aprovação no repositório canônico e nos testes de consumidor (`test_init.py`).
     - Demo: `uv run pytest tests/harness/test_check_structure.py tests/harness/test_init.py tests/harness/test_skill_polarity.py` e `uv run python scripts/harness/verify.py --fast` retornam código `0`.
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 2.3, 3.4_

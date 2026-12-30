@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P3
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1, 2 e 3 aprovados pelo coordenador; Fatia 1 (`1.1` e `1.2`) concluída (`plugin/rules/*.md` `24.638 B -> 17.436 B` LF em PT-BR, `_skill_bundle_text` atualizado e `245 passed` em `test_rule_content.py`); Fatia 2 (`2.1` Lote A — `11` maiores skills `<= 4.800 B` LF em PT-BR, polaridade negativa, `compatibility:` nas `8` elegíveis, `375 passed` e `verify.py --fast` verde); Fatia 3 (`3.1` Lote B — `11` skills restantes `<= 4.800 B` LF em PT-BR, `0/52` skills `> 5.000 B` LF, polaridade negativa, `compatibility:` nas `4` elegíveis, leitura de bundle ajustada em `test_mcp_catalog.py`/`test_init.py` para `harness-setup`, `test_rule_content.py` e `verify.py --fast` verdes); Fatia 4 (`4.1` e `4.2` Lote C — `tests/harness/test_skill_polarity.py` criado com Red confirmado e Green `52/52` skills em PT-BR com polaridade negativa, `<= 5.000 B` LF, `compatibility:` nas `21` elegíveis, frontmatter Perfil 2 + 7 packs `5.877 B <= 6.500 B`, `334 passed` e `verify.py --fast` verde)
-- **Em andamento:** nenhum
-- **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Avançar para Fatia 5 (`5.1` e `5.2` — Gate de orçamento agregado `CTX-01`, polaridade `CTX-02` e conformidade AAIF/`skills-ref` `CTX-03` em `scripts/harness/check_structure.py`)
+- **Concluído:** Gates 1–3; Fatias 1, 2, 3, 4 e 5 (`1.1`, `1.2`, `2.1`, `3.1`, `4.1`, `4.2`, `5.1`, `5.2` — `check_structure.py` com orçamento agregado `48KB/6.5KB`, polaridade obrigatória, AAIF/`skills-ref` opcional, `STRUCTURE VALID` e `test_init.py` ajustado)
+- **Em andamento:** Fatia 6 (`6.1` e `6.2`) — Delta Specs em `validate_spec.py` e `docs/solutions/`
+- **Bloqueios e anti-loop:** `check_controls.py` sinaliza `scripts/harness/check_structure.py` modificado até a selagem humana única em `8.2` (`check_tamper.py --update`) — esperado pelo plano
+- **Próximo passo:** Commitar Fatia 5 e executar Fatia 6 (`6.1` Red + `6.2` Green)
 
 ## Gates
 

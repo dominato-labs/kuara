@@ -35,12 +35,12 @@ Referência operacional para preparação de branches/worktrees, sincronização
 
 ## 3. Fechamento Coordenado de PRs Sincronizados
 
-Em entregas `cross-repo` ou ondas `same-repo` coordenadas por `../../scripts/spec_sync.py`, mantenha estritamente `1` sessão por repositório:
+Em entregas `cross-repo` ou ondas `same-repo` coordenadas por `../../../scripts/spec_sync.py`, mantenha estritamente `1` sessão por repositório:
 
 1. Confirme zero defasagem executando `git fetch origin; git rev-list --left-right --count origin/main...HEAD` e reexecute `verify` se houver rebase/merge.
-2. Execute `python ../../scripts/spec_sync.py parity --correlation-id <id>` e exija `PARITY VALID` antes de prosseguir.
-3. Gere o bloco de vínculo com `python ../../scripts/spec_sync.py pr-links --correlation-id <id> --participant <chave>` e peça aprovação explícita ao usuário via `pr_confirmation` (ou `pr_via_rest_api.py --request-approval`).
-4. Após abrir o PR aprovado, registre-o com `python ../../scripts/spec_sync.py record-pr --correlation-id <id> --participant <chave> --pr-number <N> --pr-url <URL> --head-sha <SHA>`. Se o Ledger sinalizar `cross_ref_pending` no PR irmão, atualize a descrição do PR irmão somente após confirmação explícita do usuário e finalize com `record-pr --cross-ref-synced`.
+2. Execute `python ../../../scripts/spec_sync.py parity --correlation-id <id>` e exija `PARITY VALID` antes de prosseguir.
+3. Gere o bloco de vínculo com `python ../../../scripts/spec_sync.py pr-links --correlation-id <id> --participant <chave>` e peça aprovação explícita ao usuário via `pr_confirmation` (ou `pr_via_rest_api.py --request-approval`).
+4. Após abrir o PR aprovado, registre-o com `python ../../../scripts/spec_sync.py record-pr --correlation-id <id> --participant <chave> --pr-number <N> --pr-url <URL> --head-sha <SHA>`. Se o Ledger sinalizar `cross_ref_pending` no PR irmão, atualize a descrição do PR irmão somente após confirmação explícita do usuário e finalize com `record-pr --cross-ref-synced`.
 
 ## 4. Limpeza Pós-Merge
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import cast
 
@@ -15,8 +16,13 @@ from config_fixtures import write_pack
 from test_check_hooks import write_hook_configs
 
 SECTIONS = "\n\n".join(cs.REQUIRED_SECTIONS)
-SKILL = "---\nname: {name}\ndescription: {description}\n---\n\n# Skill\n"
-LONG_DESCRIPTION = "Faz uma coisa. Use quando o usuario pedir essa coisa neste repositorio."
+SKILL = (
+    "---\nname: {name}\ndescription: {description}\n---\n\n# Skill\n\n"
+    "## Quando NÃO usar\n\n- Fora deste escopo.\n"
+)
+LONG_DESCRIPTION = (
+    "Faz uma coisa. Use quando o usuario pedir essa coisa. Nao use para outros dominios."
+)
 AGENT = """---
 name: {name}
 description: {description}
@@ -40,7 +46,8 @@ AGENT_TOOLS = {
 PLUGIN_SKILL = (
     "---\nname: spec-driven\ndescription: {description}\n---\n\n# Spec\n\n"
     "Valide com `../../scripts/validate_spec.py specs/x` e veja "
-    "[o scanner](../../scripts/check_secrets.py#uso).\n"
+    "[o scanner](../../scripts/check_secrets.py#uso).\n\n"
+    "## Quando NÃO usar\n\n- Fora deste escopo.\n"
 )
 
 
@@ -207,10 +214,12 @@ def test_invalid_skill_is_reported(tmp_path: Path, folder: str, text: str, messa
     ("length", "valid"), [(29, False), (30, True), (1024, True), (1025, False)]
 )
 def test_skill_description_bounds(tmp_path: Path, length: int, valid: bool) -> None:
+    prefix = "Nao use fora. "
+    description = prefix + "d" * (length - len(prefix))
     write(
         tmp_path,
         ".agents/skills/demo/SKILL.md",
-        SKILL.format(name="demo", description="d" * length),
+        SKILL.format(name="demo", description=description),
     )
 
     assert (cs.check_skills(tmp_path) == []) is valid
@@ -454,7 +463,11 @@ def test_plugin_rules_follow_the_rule_contract(tmp_path: Path) -> None:
 
 def test_plugin_skill_description_bounds_are_enforced(tmp_path: Path) -> None:
     root = make_plugin(tmp_path)
-    write(root, "plugin/skills/spec-driven/SKILL.md", PLUGIN_SKILL.format(description="curta"))
+    write(
+        root,
+        "plugin/skills/spec-driven/SKILL.md",
+        PLUGIN_SKILL.format(description="Nao use curta."),
+    )
 
     errors = cs.check_plugin(root)
 
@@ -2393,3 +2406,349 @@ def test_adr_0007_exists_and_invariants_preserved() -> None:
     pyproject = tomllib.loads((cs.REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = cast(dict[str, object], pyproject["project"])
     assert project["dependencies"] == []
+
+
+# --- Fatia 5: Orçamento Agregado (CTX-01), Polaridade (CTX-02) e AAIF/skills-ref (CTX-03) ---
+
+
+def _write_hot_warm_base(root: Path, *, extra_bytes: int = 0) -> None:
+    files = (
+        "harness/templates/AGENTS.md",
+        "plugin/rules/ai-security.md",
+        "plugin/rules/behavior.md",
+        "plugin/rules/security.md",
+        "plugin/rules/testing.md",
+        "harness/templates/product.md",
+        "harness/templates/tech.md",
+        "harness/templates/structure.md",
+        "harness/templates/anti-patterns.md",
+    )
+    base_chunk = "# Regra\n\nConteudo.\n"
+    for rel_path in files[:-1]:
+        write(root, rel_path, base_chunk)
+    used = len(base_chunk.encode("utf-8")) * (len(files) - 1)
+    target_last = cs.CONTEXT_HOT_WARM_MAX_BYTES + extra_bytes - used
+    assert target_last > 0
+    # Use CRLF on disk to verify LF normalization ignores CR bytes.
+    last_path = root / files[-1]
+    last_path.parent.mkdir(parents=True, exist_ok=True)
+    last_path.write_bytes(("x" * (target_last - 1) + "\r\n").encode("utf-8"))
+
+
+def test_context_budget_base_hot_warm_passes_and_rejects_overflow(tmp_path: Path) -> None:
+    under = tmp_path / "at_limit"
+    _write_hot_warm_base(under, extra_bytes=0)
+    assert cs.check_context_budget(under) == []
+
+    over = tmp_path / "over_limit"
+    _write_hot_warm_base(over, extra_bytes=1)
+    errors = cs.check_context_budget(over)
+    assert len(errors) == 1
+    assert "48001" in errors[0]
+    assert "48000" in errors[0]
+
+
+def test_context_budget_profile_frontmatters_passes_and_rejects_overflow(tmp_path: Path) -> None:
+    def _build_profile_repo(root: Path, *, extra_desc_len: int) -> None:
+        make_plugin(root)
+        for slug in sorted(cs.CORE_SKILL_NAMES - {"spec-driven"}):
+            write(
+                root,
+                f"plugin/skills/{slug}/SKILL.md",
+                SKILL.format(name=slug, description=LONG_DESCRIPTION),
+            )
+        write(
+            root,
+            "plugin/skills/repo-map/SKILL.md",
+            SKILL.format(name="repo-map", description=LONG_DESCRIPTION),
+        )
+        write(
+            root,
+            "plugin/skills/pr-impact-analysis/SKILL.md",
+            SKILL.format(name="pr-impact-analysis", description=LONG_DESCRIPTION),
+        )
+        huge_desc = "Nao use fora do escopo. " + ("a" * extra_desc_len)
+        write(
+            root,
+            "plugin/skills/create-specialist/SKILL.md",
+            SKILL.format(name="create-specialist", description=huge_desc),
+        )
+        catalog = [
+            '[profiles.1]\nname = "essential"\ndescription = "Minimo"\nskills = []',
+            '[profiles.2]\nname = "standard"\ndescription = "Padrao"\n'
+            'skills = ["repo-map", "pr-impact-analysis"]',
+            '[profiles.3]\nname = "platform"\ndescription = "Plataforma"\n'
+            'skills = ["repo-map", "pr-impact-analysis", "create-specialist"]',
+            *[f'[skills.{slug}]\nregime = "core"' for slug in sorted(cs.CORE_SKILL_NAMES)],
+            '[skills.repo-map]\nregime = "profile"',
+            '[skills.pr-impact-analysis]\nregime = "profile"',
+            '[skills.create-specialist]\nregime = "profile"',
+        ]
+        write(root, "harness/catalog.toml", "\n\n".join(catalog) + "\n")
+
+    ok_root = tmp_path / "ok"
+    _build_profile_repo(ok_root, extra_desc_len=100)
+    assert cs.check_context_budget(ok_root) == []
+
+    over_root = tmp_path / "over"
+    _build_profile_repo(over_root, extra_desc_len=6_000)
+    errors = cs.check_context_budget(over_root)
+    assert any("profile 3" in err and "6500" in err for err in errors), errors
+
+
+def test_context_budget_consumer_skills_rejects_frontmatter_overflow(tmp_path: Path) -> None:
+    def _seed_skill_dir(root: Path, base_rel: str, count: int, desc_len: int) -> None:
+        desc = "Nao use fora do escopo. " + ("b" * desc_len)
+        for idx in range(count):
+            slug = f"skill-{idx:02d}"
+            write(root, f"{base_rel}/{slug}/SKILL.md", SKILL.format(name=slug, description=desc))
+
+    # Both .agents/skills and .claude/skills under 6500 B individually (even > 6500 B combined) pass
+    split_ok = tmp_path / "split_ok"
+    _seed_skill_dir(split_ok, ".agents/skills", 6, 600)
+    _seed_skill_dir(split_ok, ".claude/skills", 6, 600)
+    assert cs.check_context_budget(split_ok) == []
+
+    # Overflow only in .agents/skills/ fails naming .agents/skills/
+    agents_over = tmp_path / "agents_over"
+    _seed_skill_dir(agents_over, ".agents/skills", 10, 650)
+    _seed_skill_dir(agents_over, ".claude/skills", 2, 100)
+    ag_errors = cs.check_context_budget(agents_over)
+    assert len(ag_errors) == 1
+    assert ".agents/skills/" in ag_errors[0]
+    assert "6500" in ag_errors[0]
+
+    # Overflow only in .claude/skills/ fails naming .claude/skills/
+    claude_over = tmp_path / "claude_over"
+    _seed_skill_dir(claude_over, ".agents/skills", 2, 100)
+    _seed_skill_dir(claude_over, ".claude/skills", 10, 650)
+    cl_errors = cs.check_context_budget(claude_over)
+    assert len(cl_errors) == 1
+    assert ".claude/skills/" in cl_errors[0]
+    assert "6500" in cl_errors[0]
+
+
+def test_databricks_rule_rejects_python_glob_regression(tmp_path: Path) -> None:
+    assert cs.check_context_budget(cs.REPO_ROOT) == []
+
+    bad = tmp_path / "bad_databricks"
+    write(
+        bad,
+        "harness/packs-contrib/databricks/rules/databricks.md",
+        '---\ntrigger: glob\nglobs: "databricks.yml, **/*.py, **/*.sql"\n---\n\n# Databricks\n',
+    )
+    errors = cs.check_context_budget(bad)
+    assert len(errors) == 1
+    assert "databricks.md" in errors[0]
+    assert "**/*.py" in errors[0]
+
+
+def test_skill_missing_negative_polarity_is_reported(tmp_path: Path) -> None:
+    no_desc_polarity = (
+        "---\n"
+        "name: demo\n"
+        "description: Executa validacao deterministica de contratos de dados.\n"
+        "---\n\n"
+        "# Demo\n\n"
+        "## Quando NÃO usar\n\n"
+        "- Fora deste escopo.\n"
+    )
+    no_body_polarity = (
+        "---\n"
+        "name: demo\n"
+        "description: Valida contratos. Nao use para scripts genericos.\n"
+        "---\n\n"
+        "# Demo\n\n"
+        "## Uso\n\n"
+        "- Execute sempre.\n"
+    )
+
+    ag_desc = tmp_path / "ag_desc"
+    write(ag_desc, ".agents/skills/demo/SKILL.md", no_desc_polarity)
+    assert any("demo" in err and "description" in err for err in cs.check_skills(ag_desc))
+
+    cl_body = tmp_path / "cl_body"
+    write(cl_body, ".claude/skills/demo/SKILL.md", no_body_polarity)
+    assert any("demo" in err and "body" in err for err in cs.check_claude_skills(cl_body))
+
+    pl_desc = make_plugin(tmp_path / "pl_desc")
+    write(
+        pl_desc,
+        "plugin/skills/spec-driven/SKILL.md",
+        no_desc_polarity.replace("name: demo", "name: spec-driven"),
+    )
+    assert any("spec-driven" in err and "description" in err for err in cs.check_plugin(pl_desc))
+
+
+def test_skill_aaif_limits_and_allowed_keys(tmp_path: Path) -> None:
+    assert cs.SKILL_MAX_BYTES == 5_000
+    assert cs.COMPATIBILITY_MAX == 500
+    expected_allowed_keys = frozenset(
+        {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+    )
+    assert expected_allowed_keys == cs.AAIF_ALLOWED_FRONTMATTER_KEYS
+
+    # 1) Exact 5000 B LF passes; 5001 B LF fails (with CRLF ignored)
+    header = (
+        "---\n"
+        "name: demo\n"
+        f"description: {LONG_DESCRIPTION}\n"
+        "---\n\n"
+        "# Demo\n\n"
+        "## Quando NÃO usar\n\n"
+        "- Fora de escopo.\n\n"
+    )
+    exact_pad = cs.SKILL_MAX_BYTES - len(header.encode("utf-8"))
+    exact_root = tmp_path / "exact_5000"
+    exact_file = exact_root / ".agents" / "skills" / "demo" / "SKILL.md"
+    exact_file.parent.mkdir(parents=True)
+    exact_file.write_bytes((header + ("z" * (exact_pad - 1)) + "\r\n").encode("utf-8"))
+    assert cs.check_skills(exact_root) == []
+
+    over_root = tmp_path / "over_5000"
+    write(over_root, ".agents/skills/demo/SKILL.md", header + ("z" * (exact_pad + 1)))
+    over_errors = cs.check_skills(over_root)
+    assert any("5001" in err and "5000" in err for err in over_errors), over_errors
+
+    # 2) Disallowed frontmatter key fails
+    bad_key_root = tmp_path / "bad_key"
+    write(
+        bad_key_root,
+        ".agents/skills/demo/SKILL.md",
+        "---\n"
+        "name: demo\n"
+        f"description: {LONG_DESCRIPTION}\n"
+        "author: someone\n"
+        "---\n\n"
+        "## Quando NÃO usar\n\n- Nao use fora.\n",
+    )
+    key_errors = cs.check_skills(bad_key_root)
+    assert any("author" in err for err in key_errors), key_errors
+
+    # 3) compatibility > 500 chars fails, == 500 passes
+    compat_ok = tmp_path / "compat_ok"
+    write(
+        compat_ok,
+        ".agents/skills/demo/SKILL.md",
+        "---\n"
+        "name: demo\n"
+        f"description: {LONG_DESCRIPTION}\n"
+        f"compatibility: {'c' * 500}\n"
+        "---\n\n"
+        "## Quando NÃO usar\n\n- Nao use fora.\n",
+    )
+    assert cs.check_skills(compat_ok) == []
+
+    compat_over = tmp_path / "compat_over"
+    write(
+        compat_over,
+        ".agents/skills/demo/SKILL.md",
+        "---\n"
+        "name: demo\n"
+        f"description: {LONG_DESCRIPTION}\n"
+        f"compatibility: {'c' * 501}\n"
+        "---\n\n"
+        "## Quando NÃO usar\n\n- Nao use fora.\n",
+    )
+    compat_errors = cs.check_skills(compat_over)
+    assert any("compatibility" in err and "500" in err for err in compat_errors), compat_errors
+
+    # 4) Broken link in references/*.md fails in _check_plugin_skills / check_plugin
+    broken_ref_root = make_plugin(tmp_path / "broken_ref")
+    write(
+        broken_ref_root,
+        "plugin/skills/spec-driven/references/guia.md",
+        "# Guia\n\nVeja [ausente](../../scripts/ghost.py) e [quebrado](../missing.md).\n",
+    )
+    ref_errors = cs.check_plugin(broken_ref_root)
+    assert any("references/guia.md" in err and "ghost.py" in err for err in ref_errors), ref_errors
+    assert any("references/guia.md" in err and "missing.md" in err for err in ref_errors), (
+        ref_errors
+    )
+
+
+def test_skills_ref_prefer_binary_and_fallback_stdlib(tmp_path: Path) -> None:
+    folder = tmp_path / "demo"
+    write(
+        tmp_path,
+        "demo/SKILL.md",
+        SKILL.format(name="demo", description=LONG_DESCRIPTION),
+    )
+    raw_lf_bytes = len((folder / "SKILL.md").read_bytes().replace(b"\r\n", b"\n"))
+    text = (folder / "SKILL.md").read_text(encoding="utf-8")
+    meta = cs.parse_front_matter(text)
+    assert meta is not None
+    body = cs.body_of(text)
+
+    # 1) Binary absent -> fallback stdlib OK
+    assert cs.resolve_skills_ref_binary(which=lambda _name: None) is None
+    assert (
+        cs.validate_skill_aaif(
+            folder,
+            meta,
+            body,
+            raw_lf_bytes=raw_lf_bytes,
+            which=lambda _name: None,
+        )
+        == []
+    )
+
+    # 2) Binary present returning 0 -> OK and verified safe argv/flags
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def ok_runner(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="OK\n", stderr="")
+
+    assert (
+        cs.validate_skill_aaif(
+            folder,
+            meta,
+            body,
+            raw_lf_bytes=raw_lf_bytes,
+            which=lambda name: "/usr/local/bin/skills-ref" if name == "skills-ref" else None,
+            runner=ok_runner,
+        )
+        == []
+    )
+    assert len(calls) == 1
+    assert calls[0][0] == ["/usr/local/bin/skills-ref", "validate", str(folder)]
+    assert calls[0][1]["shell"] is False
+    assert calls[0][1]["timeout"] == 30
+    assert calls[0][1]["capture_output"] is True
+    assert calls[0][1]["text"] is True
+    assert calls[0][1]["check"] is False
+
+    # 3) Binary returning 1 -> reports error with slug
+    def fail_runner(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=argv, returncode=1, stdout="", stderr="invalid frontmatter"
+        )
+
+    fail_errors = cs.validate_skill_aaif(
+        folder,
+        meta,
+        body,
+        raw_lf_bytes=raw_lf_bytes,
+        which=lambda _name: "/usr/local/bin/skills-ref",
+        runner=fail_runner,
+    )
+    assert len(fail_errors) == 1
+    assert "demo" in fail_errors[0]
+    assert "invalid frontmatter" in fail_errors[0]
+
+    # 4) subprocess.TimeoutExpired -> reports error with slug without crashing
+    def timeout_runner(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(cmd=argv, timeout=30)
+
+    timeout_errors = cs.validate_skill_aaif(
+        folder,
+        meta,
+        body,
+        raw_lf_bytes=raw_lf_bytes,
+        which=lambda _name: "/usr/local/bin/skills-ref",
+        runner=timeout_runner,
+    )
+    assert len(timeout_errors) == 1
+    assert "demo" in timeout_errors[0]
+    assert "timed out" in timeout_errors[0].lower() or "timeout" in timeout_errors[0].lower()
