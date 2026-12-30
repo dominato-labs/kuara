@@ -1347,3 +1347,96 @@ def test_pre_hook_invalid_repo_root_or_env_fails_closed(
     )
     assert other_stop == hook.Response(0, json.dumps({"decision": "stop"}))
     assert seen_roots == [linked_wt.resolve(), main_repo.resolve()]
+
+
+def test_read_and_write_events_lazy_load_guards(tmp_path: Path) -> None:
+    scripts_dir = str(ROOT / "scripts" / "harness")
+    state_dir = str(tmp_path / "state")
+    work_dir = tmp_path / "repo"
+    work_dir.mkdir()
+    (work_dir / "notes.md").write_text("# ok\n", encoding="utf-8")
+    read_payload = json.dumps(
+        {
+            "toolCall": {
+                "name": "view_file",
+                "args": {"AbsolutePath": str(work_dir / "notes.md")},
+            },
+            "conversationId": "c-lazy",
+            "workspacePaths": [str(work_dir)],
+        }
+    )
+    write_payload = json.dumps(
+        {
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {
+                    "TargetFile": str(work_dir / "notes.md"),
+                    "CodeContent": "# updated\n",
+                    "Overwrite": True,
+                },
+            },
+            "conversationId": "c-lazy",
+            "workspacePaths": [str(work_dir)],
+        }
+    )
+    deny_read_payload = json.dumps(
+        {
+            "toolCall": {
+                "name": "view_file",
+                "args": {"AbsolutePath": str(work_dir / ".env")},
+            },
+            "conversationId": "c-lazy",
+            "workspacePaths": [str(work_dir)],
+        }
+    )
+    deny_write_payload = json.dumps(
+        {
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {
+                    "TargetFile": str(work_dir / "notes.md"),
+                    "CodeContent": "token = 'AKIA" + "ABCDEFGHIJKLMNOP'\n",
+                    "Overwrite": True,
+                },
+            },
+            "conversationId": "c-lazy",
+            "workspacePaths": [str(work_dir)],
+        }
+    )
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"sys.path.insert(0, {scripts_dir!r})\n"
+        "import guards\n"
+        "import hook\n"
+        "assert len(guards.ALL) == 9\n"
+        "assert len(guards.CONFIRM) == 1\n"
+        f"root = Path({str(work_dir)!r})\n"
+        f"state = Path({state_dir!r})\n"
+        f"r_read = hook.run('antigravity', 'pre', {read_payload!r}, "
+        "repo_root=root, state_dir=state)\n"
+        f"r_write = hook.run('antigravity', 'pre', {write_payload!r}, "
+        "repo_root=root, state_dir=state)\n"
+        f"r_deny_read = hook.run('antigravity', 'pre', {deny_read_payload!r}, "
+        "repo_root=root, state_dir=state)\n"
+        f"r_deny_write = hook.run('antigravity', 'pre', {deny_write_payload!r}, "
+        "repo_root=root, state_dir=state)\n"
+        "assert r_read.code == 0 and r_read.stdout == ''\n"
+        "assert r_write.code == 0 and r_write.stdout == ''\n"
+        "assert r_deny_read.code == 0 and '\"deny\"' in r_deny_read.stdout\n"
+        "assert r_deny_write.code == 0 and '\"deny\"' in r_deny_write.stdout\n"
+        "for loaded in ('_guards_paths', '_guards_secrets'):\n"
+        "    assert loaded in sys.modules, f'{loaded} was not loaded on Read/Write'\n"
+        "for mod in ('_guards_shell', '_guards_egress', '_guards_workflow'):\n"
+        "    assert mod not in sys.modules, f'{mod} was imported eagerly on Read/Write'\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        env=conftest.isolated_env(tmp_path / "home"),
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout

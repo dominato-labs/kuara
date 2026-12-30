@@ -11,18 +11,72 @@ Allowed calls exit 0 with empty stdout. Any unreadable or unparseable payload fa
 from __future__ import annotations
 
 import fnmatch
+import importlib
+import importlib.util
 import json
 import os
 import posixpath
 import re
-import shlex
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import Literal, cast
 
 Dialect = Literal["antigravity", "claude"]
+
+
+def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
+    """Resolve and load `_shell_tokens` across source, vendored, thin-repo, and standalone modes."""
+    cached = sys.modules.get("_shell_tokens")
+    if cached is not None:
+        return cached
+
+    here = (Path(__file__) if script_path is None else script_path).resolve()
+    candidates: list[tuple[Path, Path]] = []
+    if len(here.parents) > 4:
+        src_base = here.parents[4] / "scripts" / "harness"
+        candidates.append((src_base, src_base / "_shell_tokens.py"))
+    if len(here.parents) > 3:
+        vendored_base = here.parents[3] / "runtime"
+        candidates.append((vendored_base, vendored_base / "_shell_tokens.py"))
+    try:
+        kuara_cli = importlib.import_module("kuara.cli")
+        src_root = cast(Path, kuara_cli.resolve_source_root())
+    except (ImportError, FileNotFoundError, OSError):
+        src_root = None
+    if src_root is not None:
+        thin_base = src_root / "scripts" / "harness"
+        candidates.append((thin_base, thin_base / "_shell_tokens.py"))
+
+    for base_dir, candidate in candidates:
+        if candidate.is_symlink():
+            raise RuntimeError(f"Refusing symlinked _shell_tokens candidate: {candidate}")
+        if not candidate.exists():
+            continue
+        try:
+            resolved_base = base_dir.resolve()
+            resolved_candidate = candidate.resolve()
+        except OSError as exc:
+            raise RuntimeError(f"Could not resolve _shell_tokens candidate: {candidate}") from exc
+        if not resolved_candidate.is_relative_to(resolved_base):
+            raise RuntimeError(f"Refusing _shell_tokens outside authorized root: {candidate}")
+        if not candidate.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location("_shell_tokens", candidate)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Could not create import spec for {candidate}")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["_shell_tokens"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    try:
+        return importlib.import_module("_shell_tokens")
+    except ImportError as exc:
+        raise RuntimeError("Could not locate authorized _shell_tokens module") from exc
+
 
 SHELL_TOOLS = frozenset({"run_command", "send_command_input", "Bash", "PowerShell"})
 SHELL_HINT = re.compile(r"bash|shell|pwsh|powershell|terminal|execute", re.IGNORECASE)
@@ -263,9 +317,7 @@ def _extract_command(args: dict[str, object]) -> str:
 
 
 def _strip_quotes(token: str) -> str:
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
-        return token[1:-1]
-    return token
+    return cast(str, _load_shell_tokens().strip_outer_quotes(token))
 
 
 def _cmd_name_variants(token: str) -> tuple[str, ...]:
@@ -509,65 +561,6 @@ def _is_sensitive_tf_path(raw_path: str) -> bool:
     return _is_strictly_sensitive_tf_path(raw_path) or _is_tfplan_path(raw_path)
 
 
-def _is_shell_operator(token: str) -> bool:
-    return token in STATEMENT_SEPS or token == "|" or token in REDIR_OPS or token in ("<", "<<")
-
-
-def _tokenize_shell(command: str) -> list[str] | None:
-    lexer = shlex.shlex(command, posix=False, punctuation_chars=";|&><\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    try:
-        raw_tokens = list(lexer)
-    except ValueError:
-        return None
-    # shlex(posix=False) splits adjacent quoted pieces (e.g. `'tf'plan`); rejoin them.
-    merged: list[str] = []
-    pos = 0
-    for tok in raw_tokens:
-        found = command.find(tok, pos)
-        adjacent = found == pos and found > 0
-        if (
-            adjacent
-            and merged
-            and not _is_shell_operator(merged[-1])
-            and not _is_shell_operator(tok)
-        ):
-            merged[-1] += tok
-        else:
-            merged.append(tok)
-        if found != -1:
-            pos = found + len(tok)
-    return merged
-
-
-def _split_pipelines(tokens: Sequence[str]) -> list[list[list[str]]]:
-    pipelines: list[list[list[str]]] = []
-    current_pipeline: list[list[str]] = []
-    current_stage: list[str] = []
-
-    for tok in tokens:
-        if tok in STATEMENT_SEPS:
-            if current_stage:
-                current_pipeline.append(current_stage)
-                current_stage = []
-            if current_pipeline:
-                pipelines.append(current_pipeline)
-                current_pipeline = []
-        elif tok == "|":
-            if current_stage:
-                current_pipeline.append(current_stage)
-                current_stage = []
-        else:
-            current_stage.append(tok)
-
-    if current_stage:
-        current_pipeline.append(current_stage)
-    if current_pipeline:
-        pipelines.append(current_pipeline)
-    return pipelines
-
-
 def _skip_wrappers(stage: Sequence[str]) -> list[str]:
     idx = 0
     n = len(stage)
@@ -600,17 +593,8 @@ def _skip_wrappers(stage: Sequence[str]) -> list[str]:
 
 
 def _stage_has_file_redirection(stage: Sequence[str]) -> bool:
-    for idx, tok in enumerate(stage):
-        if tok not in REDIR_OPS:
-            continue
-        prev = stage[idx - 1] if idx > 0 else ""
-        target = _strip_quotes(stage[idx + 1]).lower() if idx + 1 < len(stage) else ""
-        if prev == "2" and target in SAFE_REDIR_TARGETS:
-            continue
-        if target in SAFE_REDIR_TARGETS:
-            continue
-        return True
-    return False
+    _args, redirs = _load_shell_tokens().extract_redirections(stage)
+    return any(_strip_quotes(target).lower() not in SAFE_REDIR_TARGETS for target in redirs)
 
 
 def _is_runner_inline_flag(token: str) -> bool:
@@ -626,7 +610,7 @@ def _is_runner_inline_flag(token: str) -> bool:
     )
 
 
-def _find_matching_delim(command: str, start: int, open_ch: str, close_ch: str) -> int:
+def _find_matching_paren(command: str, start: int) -> int:
     i = start
     n = len(command)
     depth = 1
@@ -657,36 +641,14 @@ def _find_matching_delim(command: str, start: int, open_ch: str, close_ch: str) 
             in_single = True
         elif ch == '"':
             in_double = True
-        elif ch == open_ch:
+        elif ch == "(":
             depth += 1
-        elif ch == close_ch:
+        elif ch == ")":
             depth -= 1
             if depth == 0:
                 return i
         i += 1
     return n
-
-
-def _find_closing_backtick(command: str, start: int) -> int:
-    i = start
-    n = len(command)
-    escaped = False
-    while i < n:
-        ch = command[i]
-        if escaped:
-            escaped = False
-            i += 1
-            continue
-        if ch == "\\":
-            escaped = True
-        elif ch == "`":
-            return i
-        i += 1
-    return n
-
-
-def _is_simple_ps_interpolation(expr: str) -> bool:
-    return bool(PS_SIMPLE_INTERP_RE.match(expr.strip()))
 
 
 def _extract_ps_herestring_subexprs(body: str) -> list[str]:
@@ -698,9 +660,9 @@ def _extract_ps_herestring_subexprs(body: str) -> list[str]:
             j += 2
             continue
         if body[j] == "$" and j + 1 < n and body[j + 1] == "(":
-            end = _find_matching_delim(body, j + 2, "(", ")")
+            end = _find_matching_paren(body, j + 2)
             inner = body[j + 2 : end]
-            if not _is_simple_ps_interpolation(inner):
+            if not PS_SIMPLE_INTERP_RE.match(inner.strip()):
                 subexprs.append(inner)
             j = end + 1
             continue
@@ -797,64 +759,6 @@ def _preprocess_ps_herestrings(command: str) -> tuple[str, list[str], list[str]]
         out.append(ch)
         i += 1
     return "".join(out), extracted, bodies
-
-
-def _extract_subshells(command: str) -> list[str]:
-    subshells: list[str] = []
-    i = 0
-    n = len(command)
-    in_single = False
-    in_double = False
-    escaped = False
-    while i < n:
-        ch = command[i]
-        nxt = command[i + 1] if i + 1 < n else ""
-        if escaped:
-            escaped = False
-            i += 1
-            continue
-        if in_single:
-            if ch == "'":
-                in_single = False
-            i += 1
-            continue
-        if ch == "\\":
-            escaped = True
-            i += 1
-            continue
-        if ch == "$" and nxt == "(":
-            end = _find_matching_delim(command, i + 2, "(", ")")
-            inner = command[i + 2 : end]
-            if not _is_simple_ps_interpolation(inner):
-                subshells.append(inner)
-            i = end + 1
-            continue
-        if ch == "`":
-            end = _find_closing_backtick(command, i + 1)
-            subshells.append(command[i + 1 : end])
-            i = end + 1
-            continue
-        if in_double:
-            if ch == '"':
-                in_double = False
-            i += 1
-            continue
-        if ch == "'":
-            in_single = True
-        elif ch == '"':
-            in_double = True
-        elif ch == "(":
-            end = _find_matching_delim(command, i + 1, "(", ")")
-            subshells.append(command[i + 1 : end])
-            i = end + 1
-            continue
-        elif ch == "{" and not (i > 0 and command[i - 1] == "$"):
-            end = _find_matching_delim(command, i + 1, "{", "}")
-            subshells.append(command[i + 1 : end])
-            i = end + 1
-            continue
-        i += 1
-    return subshells
 
 
 def _token_matches_path(token: str, predicate: Callable[[str], bool]) -> bool:
@@ -1228,15 +1132,24 @@ def _extract_env_chdir(
 def _check_command_with_tf(command: str, depth: int = 0) -> tuple[Decision | None, bool]:
     if depth > 6:
         return Decision("deny", "BLOCKED: nested shell command depth exceeded."), True
+    shell_tokens = _load_shell_tokens()
     command, herestring_subexprs, herestring_bodies = _preprocess_ps_herestrings(command)
     subshell_has_tf = False
-    for nested in [*herestring_subexprs, *_extract_subshells(command)]:
+    extracted_subshells = cast(
+        list[str],
+        shell_tokens.extract_subshells(
+            command,
+            windows_syntax=True,
+            include_groupings=True,
+            skip_ps_interp="all",
+        ),
+    )
+    for nested in [*herestring_subexprs, *extracted_subshells]:
         decision, nested_tf = _check_command_with_tf(nested, depth + 1)
         if decision is not None:
             return decision, True
         subshell_has_tf = subshell_has_tf or nested_tf
-    tokens = _tokenize_shell(command)
-    if tokens is None:
+    if shell_tokens.has_unbalanced_quotes(command, windows_syntax=True):
         for body in herestring_bodies:
             decision, body_tf = _check_command_with_tf(body, depth + 1)
             if decision is not None:
@@ -1266,7 +1179,24 @@ def _check_command_with_tf(command: str, depth: int = 0) -> tuple[Decision | Non
                 True,
             )
         return None, subshell_has_tf
-    pipelines = _split_pipelines(tokens)
+    segments = shell_tokens.split_top_level(
+        command, windows_syntax=True, respect_subshells=True, strip_comments=True
+    )
+    pipelines: list[list[list[str]]] = []
+    current_pipeline: list[list[str]] = []
+    for seg in segments:
+        _clean, raw = cast(
+            tuple[list[str], list[str]],
+            shell_tokens.tokenize_with_raw(seg.text, windows_syntax=True),
+        )
+        if not raw:
+            continue
+        if not seg.piped_in and current_pipeline:
+            pipelines.append(current_pipeline)
+            current_pipeline = []
+        current_pipeline.append(raw)
+    if current_pipeline:
+        pipelines.append(current_pipeline)
     in_tf_cmd = subshell_has_tf or any(
         bool(stripped := _skip_wrappers(stage))
         and _cmd_matches(stripped[0], frozenset({"terraform", "tofu"}))
@@ -1305,12 +1235,15 @@ def _check_command_with_tf(command: str, depth: int = 0) -> tuple[Decision | Non
             allows_exclude = bool(stripped_stage) and _cmd_matches(
                 stripped_stage[0], LISTING_EXCLUDE_CMDS
             )
+            _stage_args, stage_redirs = cast(
+                tuple[list[str], list[str]], shell_tokens.extract_redirections(stage)
+            )
             check_tokens = [
                 tok
                 for tok_idx, tok in enumerate(stage)
                 if tok_idx == 0
                 or not (allows_exclude and _strip_quotes(stage[tok_idx - 1]).lower() == "-exclude")
-            ]
+            ] + stage_redirs
 
             def _matches_broad_plan(raw_path: str) -> bool:
                 return _is_plan_json_path(raw_path, allow_broad_glob=True)

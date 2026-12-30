@@ -36,12 +36,68 @@ Exit code: 0 when clean or only warnings (without `--strict-finops`), 1 when err
 from __future__ import annotations
 
 import argparse
+import importlib
+import importlib.util
 import math
 import re
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
+from typing import cast
+
+
+def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
+    """Resolve and load `_shell_tokens` across source, vendored, thin-repo, and standalone modes."""
+    cached = sys.modules.get("_shell_tokens")
+    if cached is not None:
+        return cached
+
+    here = (Path(__file__) if script_path is None else script_path).resolve()
+    candidates: list[tuple[Path, Path]] = []
+    if len(here.parents) > 4:
+        src_base = here.parents[4] / "scripts" / "harness"
+        candidates.append((src_base, src_base / "_shell_tokens.py"))
+    if len(here.parents) > 3:
+        vendored_base = here.parents[3] / "runtime"
+        candidates.append((vendored_base, vendored_base / "_shell_tokens.py"))
+    try:
+        kuara_cli = importlib.import_module("kuara.cli")
+        src_root = cast(Path, kuara_cli.resolve_source_root())
+    except (ImportError, FileNotFoundError, OSError):
+        src_root = None
+    if src_root is not None:
+        thin_base = src_root / "scripts" / "harness"
+        candidates.append((thin_base, thin_base / "_shell_tokens.py"))
+
+    for base_dir, candidate in candidates:
+        if candidate.is_symlink():
+            raise RuntimeError(f"Refusing symlinked _shell_tokens candidate: {candidate}")
+        if not candidate.exists():
+            continue
+        try:
+            resolved_base = base_dir.resolve()
+            resolved_candidate = candidate.resolve()
+        except OSError as exc:
+            raise RuntimeError(f"Could not resolve _shell_tokens candidate: {candidate}") from exc
+        if not resolved_candidate.is_relative_to(resolved_base):
+            raise RuntimeError(f"Refusing _shell_tokens outside authorized root: {candidate}")
+        if not candidate.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location("_shell_tokens", candidate)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Could not create import spec for {candidate}")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["_shell_tokens"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    try:
+        return importlib.import_module("_shell_tokens")
+    except ImportError as exc:
+        raise RuntimeError("Could not locate authorized _shell_tokens module") from exc
+
 
 WORKFLOW_SUFFIXES = frozenset({".yml", ".yaml"})
 BLOCK_SCALAR_RE = re.compile(r"^[|>](?:[+-][1-9]?|[1-9][+-]?)?$")
@@ -1049,344 +1105,6 @@ def _evaluate_finops_rules(
     return out
 
 
-def _has_trailing_unescaped_backslash(line: str) -> bool:
-    count = 0
-    idx = len(line) - 1
-    while idx >= 0 and line[idx] == "\\":
-        count += 1
-        idx -= 1
-    return (count % 2) == 1
-
-
-def _logical_shell_lines(
-    run_entries: Sequence[tuple[int, str]],
-) -> list[tuple[int, tuple[int, ...], str]]:
-    """Join backslash-continued shell lines while keeping exact source line spans."""
-    logical: list[tuple[int, tuple[int, ...], str]] = []
-    buf: list[str] = []
-    span: list[int] = []
-    for lineno, raw in run_entries:
-        cleaned = raw.rstrip("\r")
-        if not buf:
-            stripped = cleaned.lstrip(" \t")
-            if stripped.startswith("#"):
-                logical.append((lineno, (lineno,), cleaned))
-                continue
-        if _has_trailing_unescaped_backslash(cleaned.rstrip(" \t")):
-            without_bs = cleaned.rstrip(" \t")[:-1]
-            buf.append(without_bs)
-            span.append(lineno)
-            continue
-        buf.append(cleaned)
-        span.append(lineno)
-        logical.append((span[0], tuple(span), " ".join(buf)))
-        buf.clear()
-        span.clear()
-    if buf:
-        logical.append((span[0], tuple(span), " ".join(buf)))
-    return logical
-
-
-def _split_shell_segments(line: str) -> list[str]:
-    """Split a shell line on `;`, `&&`, `||`, `|`, `&` outside quotes/substitutions."""
-    segments: list[str] = []
-    buf: list[str] = []
-    quote: str | None = None
-    subst_depth = 0
-    in_backtick = False
-    i = 0
-    n = len(line)
-    while i < n:
-        ch = line[i]
-        if quote == "'":
-            buf.append(ch)
-            if ch == "'":
-                quote = None
-            i += 1
-            continue
-        if quote == '"':
-            buf.append(ch)
-            if ch == "\\" and i + 1 < n:
-                buf.append(line[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                quote = None
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            buf.append(ch)
-            buf.append(line[i + 1])
-            i += 2
-            continue
-        if ch in ('"', "'") and not in_backtick:
-            quote = ch
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == "`":
-            in_backtick = not in_backtick
-            buf.append(ch)
-            i += 1
-            continue
-        if not in_backtick:
-            if ch == "$" and i + 1 < n and line[i + 1] == "(":
-                subst_depth += 1
-                buf.append("$(")
-                i += 2
-                continue
-            if subst_depth > 0:
-                if ch == "(":
-                    subst_depth += 1
-                elif ch == ")":
-                    subst_depth -= 1
-                buf.append(ch)
-                i += 1
-                continue
-            if ch == "#" and (not buf or buf[-1] in (" ", "\t", ";", "&", "|", "(", "{")):
-                break
-            if ch in ("&", "|") and i + 1 < n and line[i + 1] == ch:
-                seg = "".join(buf).strip()
-                if seg:
-                    segments.append(seg)
-                buf.clear()
-                i += 2
-                continue
-            if ch in (";", "|", "&"):
-                seg = "".join(buf).strip()
-                if seg:
-                    segments.append(seg)
-                buf.clear()
-                i += 1
-                continue
-        buf.append(ch)
-        i += 1
-    tail = "".join(buf).strip()
-    if tail:
-        segments.append(tail)
-    return segments
-
-
-def _scan_dollar_paren(text: str, start: int) -> int:
-    """Return index of matching `)` for `$(` starting at `start`, or `len(text)` if unclosed."""
-    depth = 1
-    quote: str | None = None
-    i = start
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if quote == "'":
-            if ch == "'":
-                quote = None
-            i += 1
-            continue
-        if quote == '"':
-            if ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                quote = None
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            i += 2
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            i += 1
-            continue
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return n
-
-
-def _extract_command_substitutions(segment: str) -> tuple[list[str], str]:
-    """Extract `$(...)` and backtick substitutions in O(N) and return `(subs, masked_segment)`."""
-    subs: list[str] = []
-    masked: list[str] = []
-    in_single = False
-    in_double = False
-    i = 0
-    n = len(segment)
-    while i < n:
-        ch = segment[i]
-        if in_single:
-            masked.append(ch)
-            if ch == "'":
-                in_single = False
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            masked.append(ch)
-            masked.append(segment[i + 1])
-            i += 2
-            continue
-        if not in_double and ch == "'":
-            in_single = True
-            masked.append(ch)
-            i += 1
-            continue
-        if ch == '"':
-            in_double = not in_double
-            masked.append(ch)
-            i += 1
-            continue
-        if ch == "$" and i + 1 < n and segment[i + 1] == "(":
-            if i + 2 < n and segment[i + 2] == "(":
-                masked.append("$((")
-                i += 3
-                continue
-            end = _scan_dollar_paren(segment, i + 2)
-            inner = segment[i + 2 : end].strip()
-            if inner:
-                subs.append(inner)
-            masked.append("_SUB_")
-            i = end + 1 if end < n else n
-            continue
-        if ch == "`":
-            j = i + 1
-            inner_buf: list[str] = []
-            while j < n:
-                if segment[j] == "\\" and j + 1 < n and segment[j + 1] in ("`", "\\", "$"):
-                    inner_buf.append(segment[j + 1])
-                    j += 2
-                    continue
-                if segment[j] == "`":
-                    break
-                inner_buf.append(segment[j])
-                j += 1
-            inner = "".join(inner_buf).strip()
-            if inner:
-                subs.append(inner)
-            masked.append("_SUB_")
-            i = j + 1 if j < n else n
-            continue
-        masked.append(ch)
-        i += 1
-    return subs, "".join(masked)
-
-
-def _unquoted_delimiter_balance(text: str, open_ch: str, close_ch: str) -> tuple[int, bool]:
-    """Return `(open_count - close_count, last_char_is_unquoted_close)` outside quotes."""
-    balance = 0
-    quote: str | None = None
-    last_unquoted_close = False
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        is_last = i == n - 1
-        if quote == "'":
-            if ch == "'":
-                quote = None
-            i += 1
-            continue
-        if quote == '"':
-            if ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                quote = None
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            i += 2
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            i += 1
-            continue
-        if ch == open_ch:
-            balance += 1
-        elif ch == close_ch:
-            balance -= 1
-            if is_last:
-                last_unquoted_close = True
-        i += 1
-    return balance, last_unquoted_close
-
-
-def _strip_shell_grouping_and_flow(segment: str) -> str:
-    """Unwrap leading grouping/control-flow prefixes and trailing unmatched `)` / `}`."""
-    s = segment.strip()
-    while s:
-        changed = False
-        if s.startswith(("(", "{")) or (
-            s.startswith("!") and (len(s) == 1 or s[1] in (" ", "\t", "(", "{"))
-        ):
-            s = s[1:].lstrip()
-            changed = True
-        else:
-            parts = s.split(None, 1)
-            if parts and parts[0] in SHELL_FLOW_KEYWORDS:
-                s = parts[1].lstrip() if len(parts) == 2 else ""
-                changed = True
-
-        if s.endswith(")"):
-            bal, unquoted = _unquoted_delimiter_balance(s, "(", ")")
-            if unquoted and bal < 0:
-                s = s[:-1].rstrip()
-                changed = True
-        if s.endswith("}"):
-            bal, unquoted = _unquoted_delimiter_balance(s, "{", "}")
-            if unquoted and bal < 0:
-                s = s[:-1].rstrip()
-                changed = True
-
-        if not changed:
-            break
-    return s
-
-
-def _tokenize_shell_words(segment: str) -> list[tuple[str, bool]]:
-    """Tokenize a shell command segment into `(word, was_quoted)` without crashing on odd quotes."""
-    words: list[tuple[str, bool]] = []
-    i = 0
-    n = len(segment)
-    while i < n:
-        while i < n and segment[i] in (" ", "\t", "\r", "\n"):
-            i += 1
-        if i >= n:
-            break
-        buf: list[str] = []
-        was_quoted = False
-        while i < n and segment[i] not in (" ", "\t", "\r", "\n"):
-            ch = segment[i]
-            if ch == "'":
-                was_quoted = True
-                i += 1
-                while i < n and segment[i] != "'":
-                    buf.append(segment[i])
-                    i += 1
-                if i < n and segment[i] == "'":
-                    i += 1
-            elif ch == '"':
-                was_quoted = True
-                i += 1
-                while i < n and segment[i] != '"':
-                    if segment[i] == "\\" and i + 1 < n and segment[i + 1] in ('"', "\\", "$", "`"):
-                        buf.append(segment[i + 1])
-                        i += 2
-                    else:
-                        buf.append(segment[i])
-                        i += 1
-                if i < n and segment[i] == '"':
-                    i += 1
-            elif ch == "\\" and i + 1 < n:
-                buf.append(segment[i + 1])
-                i += 2
-            else:
-                buf.append(ch)
-                i += 1
-        words.append(("".join(buf), was_quoted))
-    return words
-
-
 def _resolve_command_exe(words: Sequence[tuple[str, bool]]) -> tuple[str, int]:
     """Return `(executable_basename, first_arg_index)` for a tokenized shell command."""
     i = 0
@@ -1551,22 +1269,36 @@ def _collect_shell_commands(
     script: str, *, max_depth: int = SHELL_RECURSION_MAX_DEPTH
 ) -> list[_ShellCommand]:
     """Collect executed shell commands, recursively unwrapping `$(...)`, backticks, and `sh -c`."""
+    shell_tokens = _load_shell_tokens()
     commands: list[_ShellCommand] = []
 
     def _walk(text: str, depth: int) -> None:
         if depth > max_depth or not text.strip():
             return
         for raw_line in text.splitlines():
-            for segment in _split_shell_segments(raw_line):
-                subs, masked_segment = _extract_command_substitutions(segment)
+            segments = shell_tokens.split_top_level(
+                raw_line, respect_subshells=True, strip_comments=True
+            )
+            for seg in segments:
+                subs, masked_segment = cast(
+                    tuple[list[str], str],
+                    shell_tokens.extract_subshells_with_mask(
+                        seg.text,
+                        posix_mode=True,
+                        skip_ps_interp="none",
+                        skip_arithmetic=True,
+                        unescape_backticks=True,
+                        strip_inner=True,
+                    ),
+                )
                 if depth < max_depth:
                     for sub in subs:
                         _walk(sub, depth + 1)
 
-                cleaned = _strip_shell_grouping_and_flow(masked_segment)
+                cleaned = cast(str, shell_tokens.strip_shell_grouping_and_flow(masked_segment))
                 if not cleaned:
                     continue
-                words = _tokenize_shell_words(cleaned)
+                words = cast(list[tuple[str, bool]], shell_tokens.tokenize_words(cleaned))
                 if not words:
                     continue
                 exe, arg_idx = _resolve_command_exe(words)
@@ -1599,7 +1331,12 @@ def _is_zero_audit_skip_command(cmd: _ShellCommand) -> bool:
 
 
 def _step_has_zero_audit_skip_before(step: _StepState, before_line: int | None = None) -> bool:
-    for cmd_line, _span, line_text in _logical_shell_lines(step.run_entries):
+    shell_tokens = _load_shell_tokens()
+    lines = cast(
+        list[tuple[int, tuple[int, ...], str]],
+        shell_tokens.split_shell_lines_with_spans(step.run_entries),
+    )
+    for cmd_line, _span, line_text in lines:
         if before_line is not None and cmd_line >= before_line:
             break
         for cmd in _collect_shell_commands(line_text):
@@ -1619,9 +1356,14 @@ class _AgentInvocation:
 
 
 def _inspect_step_agent_invocations(step: _StepState) -> list[_AgentInvocation]:
+    shell_tokens = _load_shell_tokens()
     invocations: list[_AgentInvocation] = []
 
-    for cmd_line, span, line_text in _logical_shell_lines(step.run_entries):
+    lines = cast(
+        list[tuple[int, tuple[int, ...], str]],
+        shell_tokens.split_shell_lines_with_spans(step.run_entries),
+    )
+    for cmd_line, span, line_text in lines:
         for cmd in _collect_shell_commands(line_text):
             if cmd.exe not in AGENT_CLI_NAMES:
                 continue
@@ -1659,7 +1401,8 @@ def _inspect_step_agent_invocations(step: _StepState) -> list[_AgentInvocation]:
         for key in AGENT_ACTION_ARGS_KEYS:
             raw_args = step.with_values.get(key, "")
             if raw_args:
-                arg_tokens = [w for w, _ in _tokenize_shell_words(raw_args)]
+                words = cast(list[tuple[str, bool]], shell_tokens.tokenize_words(raw_args))
+                arg_tokens = [w for w, _ in words]
                 ht, tv, hb, bv = _extract_turns_and_budget_from_tokens(arg_tokens)
                 if ht:
                     has_turns = True
@@ -1687,8 +1430,10 @@ def _inspect_step_agent_invocations(step: _StepState) -> list[_AgentInvocation]:
 
 def _collect_forbidden_flags_from_action_args(raw_args: str) -> list[str]:
     """Scan action `with:` argument strings (and nested shell commands) for forbidden flags."""
+    shell_tokens = _load_shell_tokens()
     bad_flags: list[str] = []
-    for word, _ in _tokenize_shell_words(raw_args):
+    words = cast(list[tuple[str, bool]], shell_tokens.tokenize_words(raw_args))
+    for word, _ in words:
         flag = word.split("=", 1)[0]
         if flag in FORBIDDEN_AGENT_FLAGS and flag not in bad_flags:
             bad_flags.append(flag)
@@ -1747,7 +1492,12 @@ def _evaluate_agent_ci_rules(
                         )
                     )
 
-            for cmd_line, span, line_text in _logical_shell_lines(step.run_entries):
+            shell_tokens = _load_shell_tokens()
+            lines = cast(
+                list[tuple[int, tuple[int, ...], str]],
+                shell_tokens.split_shell_lines_with_spans(step.run_entries),
+            )
+            for cmd_line, span, line_text in lines:
                 for cmd in _collect_shell_commands(line_text):
                     if cmd.exe in ("echo", "printf", "true", "false", ":"):
                         continue
@@ -2899,7 +2649,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (OSError, UnicodeDecodeError) as exc:
             fatal_errors.append(f"{rel}: could not read file ({type(exc).__name__}: {exc})")
             continue
-        all_violations.extend(lint_workflow_text(text, rel, strict_finops=strict_finops))
+        try:
+            all_violations.extend(lint_workflow_text(text, rel, strict_finops=strict_finops))
+        except RuntimeError as exc:
+            print(f"GITHUB WORKFLOWS CHECK FAILED: {exc}")
+            return 1
 
     if fatal_errors:
         for err in fatal_errors:

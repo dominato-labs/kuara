@@ -257,7 +257,7 @@ def test_dotdir_cli_derives_runtime_rel_protected_modules_and_crash_hint(
     spec.loader.exec_module(mod)
 
     assert mod.RUNTIME_REL == ".harness/runtime"
-    assert len(mod.PROTECTED_MODULES) == 13
+    assert len(mod.PROTECTED_MODULES) == 20
     assert all(path.startswith(".harness/runtime/") for path in mod.PROTECTED_MODULES)
     assert ".harness/runtime/cli.py" in mod.PROTECTED_MODULES
     assert ".harness/runtime/guards.py" in mod.PROTECTED_MODULES
@@ -275,9 +275,9 @@ def test_dotdir_cli_derives_runtime_rel_protected_modules_and_crash_hint(
 
 def test_source_cli_preserves_scripts_harness_prefix() -> None:
     assert getattr(cli, "RUNTIME_REL", None) == "scripts/harness"
-    assert len(cli.PROTECTED_MODULES) == 14
+    assert len(cli.PROTECTED_MODULES) == 21
     harness_mods = [path for path in cli.PROTECTED_MODULES if path != "src/kuara/cli.py"]
-    assert len(harness_mods) == 13
+    assert len(harness_mods) == 20
     assert all(path.startswith("scripts/harness/") for path in harness_mods)
     assert "scripts/harness/cli.py" in cli.PROTECTED_MODULES
     assert "scripts/harness/guards.py" in cli.PROTECTED_MODULES

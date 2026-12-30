@@ -5,14 +5,17 @@ dispatcher, so a guard that only works for one tool shape fails here. Fake secre
 at runtime and every path under the user's home is redirected to `tmp_path`.
 """
 
+import ast
 import json
 import os
 import re
 import sys
 import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
+from typing import cast
 
 import config
 import guards
@@ -3660,3 +3663,145 @@ def test_harness_integrity_protects_src_kuara_cli(tmp_path: Path) -> None:
     assert hook.run(
         "antigravity", "pre", ag_dotdir_shell, repo_root=dotdir_root, state_dir=state_dir
     ) == hook.Response(0)
+
+
+_GUARD_CC_BRANCH_NODES = (
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.ExceptHandler,
+    ast.With,
+    ast.AsyncWith,
+    ast.Assert,
+    ast.IfExp,
+    ast.match_case,
+)
+
+
+def _guard_cyclomatic_complexity(fn_node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    """Compute cyclomatic complexity (1 + branch count), ignoring nested functions/classes."""
+    complexity = 1
+    stack = list(ast.iter_child_nodes(fn_node))
+    while stack:
+        current = stack.pop()
+        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(current, _GUARD_CC_BRANCH_NODES):
+            complexity += 1
+        elif isinstance(current, ast.comprehension):
+            complexity += len(current.ifs)
+        elif isinstance(current, ast.BoolOp):
+            complexity += len(current.values) - 1
+        stack.extend(ast.iter_child_nodes(current))
+    return complexity
+
+
+def _collect_guard_functions_cc(source: str) -> list[tuple[str, int]]:
+    tree = ast.parse(source)
+    results: list[tuple[str, int]] = []
+    scope: list[str] = []
+
+    class _Visitor(ast.NodeVisitor):
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            qualname = ".".join((*scope, node.name))
+            results.append((qualname, _guard_cyclomatic_complexity(node)))
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            qualname = ".".join((*scope, node.name))
+            results.append((qualname, _guard_cyclomatic_complexity(node)))
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+    _Visitor().visit(tree)
+    return results
+
+
+def test_guard_modules_are_flat_under_scripts_harness() -> None:
+    harness_dir = Path(__file__).resolve().parents[2] / "scripts" / "harness"
+    expected_modules = (
+        "_guards_paths.py",
+        "_guards_shell.py",
+        "_guards_secrets.py",
+        "_guards_egress.py",
+        "_guards_integrity.py",
+        "_guards_workflow.py",
+    )
+    missing = [name for name in expected_modules if not (harness_dir / name).is_file()]
+    subdirs = [
+        entry.name
+        for entry in sorted(harness_dir.iterdir())
+        if entry.is_dir() and entry.name != "__pycache__"
+    ]
+    assert not missing, f"missing flat guard modules under scripts/harness: {missing}"
+    assert not subdirs, f"unexpected subdirectories under scripts/harness: {subdirs}"
+
+
+def test_cyclomatic_complexity_within_limit() -> None:
+    harness_dir = Path(__file__).resolve().parents[2] / "scripts" / "harness"
+    targets = (
+        "guards.py",
+        "_guards_paths.py",
+        "_guards_shell.py",
+        "_guards_secrets.py",
+        "_guards_egress.py",
+        "_guards_integrity.py",
+        "_guards_workflow.py",
+    )
+    missing = [name for name in targets if not (harness_dir / name).is_file()]
+    assert not missing, f"missing guard module(s): {missing}"
+
+    exceeded: list[tuple[str, str, int]] = []
+    for name in targets:
+        source = (harness_dir / name).read_text(encoding="utf-8")
+        measured = _collect_guard_functions_cc(source)
+        for fn_name, cc in measured:
+            if cc > 20:
+                exceeded.append((name, fn_name, cc))
+    assert not exceeded, f"guard functions exceed CC <= 20: {exceeded}"
+
+
+def test_new_runtime_modules_are_protected() -> None:
+    import _guards_integrity
+    import cli
+
+    new_modules = (
+        "_shell_tokens.py",
+        "_guards_paths.py",
+        "_guards_shell.py",
+        "_guards_secrets.py",
+        "_guards_egress.py",
+        "_guards_integrity.py",
+        "_guards_workflow.py",
+    )
+    is_protected_rel = cast(
+        Callable[[str | None], bool],
+        guards._is_protected_script_rel,  # pyright: ignore[reportPrivateUsage]  # verify lazy export protects new flat modules
+    )
+    runtime_prefixes = _guards_integrity._RUNTIME_PREFIXES  # pyright: ignore[reportPrivateUsage]  # verify runtime prefix coverage for flat modules
+    baseline = cast(
+        dict[str, dict[str, str]],
+        json.loads((ROOT / "harness" / "baseline.json").read_text(encoding="utf-8")),
+    )
+    baseline_files = baseline["files"]
+
+    for name in new_modules:
+        rel_source = f"scripts/harness/{name}"
+        rel_dotdir = f".harness/runtime/{name}"
+        assert rel_source in cli.PROTECTED_MODULES
+        assert is_protected_rel(rel_source)
+        assert is_protected_rel(rel_dotdir)
+        assert any(rel_source.startswith(prefix) for prefix in runtime_prefixes)
+        assert any(rel_dotdir.startswith(prefix) for prefix in runtime_prefixes)
+        assert rel_source in baseline_files
+
+    assert "scripts/harness/fleet.py" in baseline_files

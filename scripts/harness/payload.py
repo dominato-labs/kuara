@@ -137,6 +137,14 @@ def _str(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _first_str(mapping: dict[str, object], *keys: str) -> str:
+    for key in keys:
+        val = _str(mapping.get(key))
+        if val:
+            return val
+    return ""
+
+
 def _paths(args: dict[str, object]) -> tuple[str, ...]:
     found: list[str] = []
     for key in PATH_KEYS:
@@ -222,11 +230,7 @@ def _first_workspace(data: dict[str, object]) -> str:
     return ""
 
 
-def parse(agent: str, event: str, raw: str) -> Event:
-    if agent not in AGENTS:
-        raise PayloadError(f"unknown agent `{agent}` (expected one of {', '.join(AGENTS)})")
-    if event not in EVENTS:
-        raise PayloadError(f"unknown event `{event}` (expected one of {', '.join(EVENTS)})")
+def _parse_raw_json(raw: str) -> dict[str, object]:
     try:
         loaded: object = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError as exc:
@@ -235,11 +239,103 @@ def parse(agent: str, event: str, raw: str) -> Event:
         raise PayloadError("payload is nested too deeply to inspect") from exc
     if not isinstance(loaded, dict):
         raise PayloadError("payload is not a JSON object")
+    return cast(dict[str, object], loaded)
 
-    data = cast(dict[str, object], loaded)
+
+def _extract_tool_call(data: dict[str, object]) -> tuple[str, dict[str, object]]:
     call = _obj(data.get("toolCall"))
     tool = _str(data.get("tool_name")) or _str(call.get("name"))
     args = _obj(data.get("tool_input")) if "tool_input" in data else _obj(call.get("args"))
+    return tool, args
+
+
+def _grep_glob_paths(tool: str, args: dict[str, object]) -> tuple[str, ...]:
+    paths_found: list[str] = []
+    search_path = _first_str(
+        args, "path", "pathPattern", "SearchPath", "SearchDirectory", "DirectoryPath"
+    )
+    sub_inputs: list[str] = []
+    for key in ("path", "glob", "pathPattern", "includePattern"):
+        val = _str(args.get(key))
+        if val:
+            paths_found.append(val)
+            if key in ("glob", "includePattern"):
+                sub_inputs.append(val)
+    if tool == "Glob":
+        pat = _first_str(args, "pattern", "Pattern")
+        if pat:
+            paths_found.append(pat)
+            sub_inputs.append(pat)
+    if search_path:
+        base = search_path.rstrip("/\\")
+        for sub in sub_inputs:
+            cleaned_sub = sub.lstrip("/\\")
+            if cleaned_sub:
+                paths_found.append(f"{base}/{cleaned_sub}" if base else cleaned_sub)
+    paths_found.extend(_search_targets(tool, args))
+    return tuple(dict.fromkeys(p for p in paths_found if p))
+
+
+def _normalize_search_tool(tool: str, args: dict[str, object]) -> tuple[tuple[str, ...], bool]:
+    paths = (
+        _grep_glob_paths(tool, args) if tool in ("Grep", "Glob") else _search_targets(tool, args)
+    )
+    include_ignored = args.get("includeIgnoredFiles") in (True, "yes", "true")
+    return paths, include_ignored
+
+
+def _normalize_shell_or_subagent(
+    tool: str,
+    kind: str,
+    args: dict[str, object],
+    command: str,
+    content: str,
+) -> tuple[str, str, str, str, str]:
+    subagent_type = ""
+    model = ""
+    action = ""
+    if tool == "send_command_input" and not command and args.get("Terminate") is True:
+        kind = "other"
+    if kind == "subagent":
+        content = "\n".join(_all_strings(args))
+        subagent_type = _first_str(args, "subagent_type", "TypeName")
+        model = _first_str(args, "model", "Model")
+        action = _first_str(args, "action", "Action")
+    elif kind == "other" and tool not in KNOWN_KINDS:
+        # Unknown and MCP tools: inspect every argument string (messages, issue bodies, ...).
+        content = "\n".join(_all_strings(args))
+    return kind, content, subagent_type, model, action
+
+
+def _validate_pre_event(
+    tool: str,
+    kind: str,
+    paths: tuple[str, ...],
+    command: str,
+    subagent_type: str,
+    action: str,
+) -> None:
+    if not tool:
+        raise PayloadError("pre-tool payload has no tool name")
+    if kind in ("write", "read") and not paths:
+        raise PayloadError(f"{kind} tool `{tool}` without a target path")
+    if kind == "shell" and not command:
+        raise PayloadError(f"shell tool `{tool}` without a command")
+    if kind == "subagent":
+        if tool == "swarm" and not action:
+            raise PayloadError(f"subagent tool `{tool}` without an action")
+        if tool != "swarm" and not subagent_type:
+            raise PayloadError(f"subagent tool `{tool}` without a subagent type")
+
+
+def parse(agent: str, event: str, raw: str) -> Event:
+    if agent not in AGENTS:
+        raise PayloadError(f"unknown agent `{agent}` (expected one of {', '.join(AGENTS)})")
+    if event not in EVENTS:
+        raise PayloadError(f"unknown event `{event}` (expected one of {', '.join(EVENTS)})")
+
+    data = _parse_raw_json(raw)
+    tool, args = _extract_tool_call(data)
     session = _str(data.get("session_id")) or _str(data.get("conversationId"))
     cwd = _str(data.get("cwd")) or _str(args.get("Cwd")) or _first_workspace(data)
     raw_stop = data.get("stop_hook_active")
@@ -254,70 +350,17 @@ def parse(agent: str, event: str, raw: str) -> Event:
     command = _command(args)
     kind = _classify(tool, paths, command)
     include_ignored = False
-    subagent_type = ""
-    model = ""
-    action = ""
 
     if kind == "search":
-        if tool in ("Grep", "Glob"):
-            paths_found: list[str] = []
-            search_path = (
-                _str(args.get("path"))
-                or _str(args.get("pathPattern"))
-                or _str(args.get("SearchPath"))
-                or _str(args.get("SearchDirectory"))
-                or _str(args.get("DirectoryPath"))
-            )
-            sub_inputs: list[str] = []
-            for key in ("path", "glob", "pathPattern", "includePattern"):
-                val = _str(args.get(key))
-                if val:
-                    paths_found.append(val)
-                    if key in ("glob", "includePattern"):
-                        sub_inputs.append(val)
-            if tool == "Glob":
-                pat = _str(args.get("pattern")) or _str(args.get("Pattern"))
-                if pat:
-                    paths_found.append(pat)
-                    sub_inputs.append(pat)
-            if search_path:
-                base = search_path.rstrip("/\\")
-                for sub in sub_inputs:
-                    cleaned_sub = sub.lstrip("/\\")
-                    if cleaned_sub:
-                        paths_found.append(f"{base}/{cleaned_sub}" if base else cleaned_sub)
-            paths_found.extend(_search_targets(tool, args))
-            paths = tuple(dict.fromkeys(p for p in paths_found if p))
-        else:
-            paths = _search_targets(tool, args)
+        paths, include_ignored = _normalize_search_tool(tool, args)
         command = ""
-        include_ignored = args.get("includeIgnoredFiles") in (True, "yes", "true")
 
-    if tool == "send_command_input" and not command and args.get("Terminate") is True:
-        kind = "other"
-
-    if kind == "subagent":
-        content = "\n".join(_all_strings(args))
-        subagent_type = _str(args.get("subagent_type")) or _str(args.get("TypeName"))
-        model = _str(args.get("model")) or _str(args.get("Model"))
-        action = _str(args.get("action")) or _str(args.get("Action"))
-
-    if kind == "other" and tool not in KNOWN_KINDS:
-        # Unknown and MCP tools: inspect every argument string (messages, issue bodies, ...).
-        content = "\n".join(_all_strings(args))
+    kind, content, subagent_type, model, action = _normalize_shell_or_subagent(
+        tool, kind, args, command, content
+    )
 
     if event == "pre":
-        if not tool:
-            raise PayloadError("pre-tool payload has no tool name")
-        if kind in ("write", "read") and not paths:
-            raise PayloadError(f"{kind} tool `{tool}` without a target path")
-        if kind == "shell" and not command:
-            raise PayloadError(f"shell tool `{tool}` without a command")
-        if kind == "subagent":
-            if tool == "swarm" and not action:
-                raise PayloadError(f"subagent tool `{tool}` without an action")
-            if tool != "swarm" and not subagent_type:
-                raise PayloadError(f"subagent tool `{tool}` without a subagent type")
+        _validate_pre_event(tool, kind, paths, command, subagent_type, action)
 
     return Event(
         agent=agent,

@@ -18,7 +18,7 @@ import config
 import pytest
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.3.0"
+EXPECTED_VERSION = "0.4.0"
 EXPECTED_DIST_INFO = f"kuara-{EXPECTED_VERSION}.dist-info"
 EXPECTED_WHEEL = f"kuara-{EXPECTED_VERSION}-py3-none-any.whl"
 EXPECTED_SDIST = f"kuara-{EXPECTED_VERSION}.tar.gz"
@@ -878,3 +878,31 @@ def test_kuara_verify_and_doctor_thin_repo_use_harness_root(
     assert "DOCTOR PASSED" in doctor_out
     assert ".harness/core.toml + .harness/config.toml loaded" in doctor_out
     assert seen_doctor["harness_root"] == source_root
+
+
+def test_kuara_fleet_dispatch(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from kuara import cli
+
+    assert cli.main(["fleet", "--help"]) == 0
+    help_out = capsys.readouterr().out
+    assert "status" in help_out
+    assert "upgrade" in help_out
+
+    repo = tmp_path / "thin_fleet_repo"
+    repo.mkdir()
+    assert (
+        cli.main(["init", "--target", str(repo), "--agent", "antigravity", "--profile", "2"]) == 0
+    )
+    capsys.readouterr()
+
+    assert cli.main(["fleet", "status", "--repos", str(repo), "--json"]) == 0
+    payload = cast(dict[str, object], json.loads(capsys.readouterr().out))
+    assert payload["command"] == "status"
+    assert payload["kit_version"] == EXPECTED_VERSION
+    repos = cast(list[dict[str, object]], payload["repos"])
+    assert len(repos) == 1
+    assert repos[0]["mode"] == "thin-repo"
+    assert repos[0]["kit_version"] == EXPECTED_VERSION
