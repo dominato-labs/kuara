@@ -572,3 +572,69 @@ def test_collect_target_files_ignores_symlink_escaping_root(
     assert ui_files == [safe_file.resolve()]
     assert token_files == []
     assert axe_specs == []
+
+
+def test_collect_target_files_ignores_test_and_docs_files_but_keeps_axe_specs(
+    tmp_path: Path,
+) -> None:
+    mod = _load_module()
+    prod_tsx = _write(tmp_path / "src" / "App.tsx", 'export const App = () => <img src="a.png" />;')
+    prod_html = _write(tmp_path / "index.html", "<html><body>Hi</body></html>")
+    _write(
+        tmp_path / "src" / "test" / "aboutSectionCarousel.test.tsx",
+        'const xssPayload = "<img src=x onerror=alert(1)>";\n',
+    )
+    _write(
+        tmp_path / "src" / "components" / "Card.spec.tsx",
+        'const html = "<img src=x>";\n',
+    )
+    _write(tmp_path / "tests" / "unit" / "helper.tsx", '<img src="x" />')
+    _write(tmp_path / "__tests__" / "widget.jsx", '<img src="x" />')
+    _write(tmp_path / "e2e" / "fixture.tsx", '<img src="x" />')
+    _write(tmp_path / "fixtures" / "sample.html", "<html><body>fixture</body></html>")
+    _write(
+        tmp_path / "docs" / "brand_kit" / "Kit de Marca Sakura.dc.html",
+        "<html><body>Brand Kit</body></html>",
+    )
+    axe_spec = _write(tmp_path / "tests" / "home.a11y.spec.ts", "test('a11y', () => {});\n")
+
+    ui_files, token_files, axe_specs = mod.collect_target_files(tmp_path)
+
+    assert set(ui_files) == {prod_tsx.resolve(), prod_html.resolve()}
+    assert token_files == []
+    assert axe_specs == [axe_spec.resolve()]
+
+
+def test_main_ignores_test_and_docs_false_positives_and_catches_prod_violations(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "index.html", '<html lang="pt-BR"><body><main>OK</main></body></html>')
+    _write(
+        tmp_path / "src" / "App.tsx",
+        'export const App = () => <img src="logo.png" alt="Logo" />;\n',
+    )
+    _write(
+        tmp_path / "src" / "test" / "aboutSectionCarousel.test.tsx",
+        'const xssPayload = "<img src=x onerror=alert(1)>";\n',
+    )
+    _write(
+        tmp_path / "src" / "test" / "faqSection.test.tsx",
+        "const item = { title: '<img src=x onerror=alert(\"title\")>' };\n",
+    )
+    _write(
+        tmp_path / "docs" / "brand_kit" / "Kit de Marca Sakura.dc.html",
+        "<html><body>Brand Kit</body></html>\n",
+    )
+
+    rc_clean = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_clean = capsys.readouterr().out
+    assert rc_clean == 0, out_clean
+
+    _write(tmp_path / "src" / "App.tsx", 'export const App = () => <img src="hero.png" />;\n')
+    rc_bad = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_bad = capsys.readouterr().out
+    assert rc_bad == 1
+    assert "[a11y-img-alt]" in out_bad
+    assert "src/App.tsx" in out_bad

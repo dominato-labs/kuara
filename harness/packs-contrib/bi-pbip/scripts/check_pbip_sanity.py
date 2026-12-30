@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib
+import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -15,11 +18,94 @@ from pathlib import Path
 from typing import cast
 
 
+def _is_authorized_runtime_dir(base_dir: Path, module_file: str = "check_secrets.py") -> bool:
+    candidate = base_dir / module_file
+    if candidate.is_symlink() or os.path.islink(candidate) or not candidate.is_file():
+        return False
+    try:
+        return candidate.resolve().is_relative_to(base_dir.resolve())
+    except OSError:
+        return False
+
+
+def _iter_venv_kit_dirs(venv_root: Path) -> list[Path]:
+    found: list[Path] = []
+    win_kit = venv_root / "Lib" / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
+    if win_kit.is_dir():
+        found.append(win_kit)
+    posix_lib = venv_root / "lib"
+    if posix_lib.is_dir():
+        for py_dir in sorted(posix_lib.glob("python*")):
+            posix_kit = py_dir / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
+            if posix_kit.is_dir():
+                found.append(posix_kit)
+    return found
+
+
+def _iter_kuara_tool_runtime_dirs() -> list[Path]:
+    venv_roots: list[Path] = []
+    which_kuara = shutil.which("kuara")
+    if which_kuara:
+        exe = Path(which_kuara).resolve()
+        venv_roots.append(exe.parent.parent)
+        try:
+            with exe.open("rb") as fh:
+                first_line = fh.readline(512)
+            if first_line.startswith(b"#!"):
+                shebang = first_line[2:].decode("utf-8", errors="ignore").strip().split()
+                if shebang:
+                    py_exe = Path(shebang[-1] if shebang[0].endswith("env") else shebang[0])
+                    venv_roots.append(py_exe.resolve().parent.parent)
+        except OSError:
+            pass
+    uv_tool_dir = os.environ.get("UV_TOOL_DIR")
+    if uv_tool_dir:
+        venv_roots.append(Path(uv_tool_dir) / "kuara")
+    for env_var in ("APPDATA", "LOCALAPPDATA"):
+        val = os.environ.get(env_var)
+        if val:
+            venv_roots.append(Path(val) / "uv" / "tools" / "kuara")
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    if xdg_data:
+        venv_roots.append(Path(xdg_data) / "uv" / "tools" / "kuara")
+    home = Path.home()
+    venv_roots.extend(
+        [
+            home / ".local" / "share" / "uv" / "tools" / "kuara",
+            home / "pipx" / "venvs" / "kuara",
+            home / ".local" / "pipx" / "venvs" / "kuara",
+        ]
+    )
+    kit_dirs: list[Path] = []
+    for venv_root in venv_roots:
+        kit_dirs.extend(_iter_venv_kit_dirs(venv_root))
+    return kit_dirs
+
+
 def _resolve_harness_dir() -> Path:
     here = Path(__file__).resolve()
-    dotdir_runtime = here.parents[3] / "runtime"
-    if (dotdir_runtime / "check_secrets.py").is_file():
-        return dotdir_runtime
+    candidates: list[Path] = []
+    if len(here.parents) > 3:
+        candidates.append(here.parents[3] / "runtime")
+    if len(here.parents) > 4:
+        candidates.append(here.parents[4] / "scripts" / "harness")
+    env_root = os.environ.get("KUARA_HARNESS_ROOT")
+    if env_root:
+        env_path = Path(env_root)
+        candidates.append(env_path / "scripts" / "harness")
+        candidates.append(env_path)
+    try:
+        kuara_cli = importlib.import_module("kuara.cli")
+        src_root = cast(Path, kuara_cli.resolve_source_root())
+        candidates.append(src_root / "scripts" / "harness")
+    except (ImportError, FileNotFoundError, OSError):
+        spec = importlib.util.find_spec("kuara")
+        if spec is not None and spec.origin:
+            candidates.append(Path(spec.origin).resolve().parent / "_kit" / "scripts" / "harness")
+        candidates.extend(_iter_kuara_tool_runtime_dirs())
+    for candidate in candidates:
+        if _is_authorized_runtime_dir(candidate):
+            return candidate
     return here.parents[4] / "scripts" / "harness"
 
 
@@ -97,9 +183,17 @@ def _runtime_found() -> bool:
     """The candidate listing and the binary rule come from `scripts/harness/check_secrets.py`."""
     try:
         importlib.import_module("check_secrets")
+        return True
     except ImportError:
+        resolved = _resolve_harness_dir()
+        if str(resolved) not in sys.path and _is_authorized_runtime_dir(resolved):
+            sys.path.insert(0, str(resolved))
+            try:
+                importlib.import_module("check_secrets")
+                return True
+            except ImportError:
+                return False
         return False
-    return True
 
 
 def find_root(start: Path | None = None) -> Path:

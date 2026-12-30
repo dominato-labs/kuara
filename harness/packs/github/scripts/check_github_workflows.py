@@ -39,6 +39,7 @@ import argparse
 import importlib
 import importlib.util
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -48,6 +49,60 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol, cast
+
+
+def _iter_venv_kit_dirs(venv_root: Path) -> list[Path]:
+    found: list[Path] = []
+    win_kit = venv_root / "Lib" / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
+    if win_kit.is_dir():
+        found.append(win_kit)
+    posix_lib = venv_root / "lib"
+    if posix_lib.is_dir():
+        for py_dir in sorted(posix_lib.glob("python*")):
+            posix_kit = py_dir / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
+            if posix_kit.is_dir():
+                found.append(posix_kit)
+    return found
+
+
+def _iter_kuara_tool_runtime_dirs() -> list[Path]:
+    venv_roots: list[Path] = []
+    which_kuara = shutil.which("kuara")
+    if which_kuara:
+        exe = Path(which_kuara).resolve()
+        venv_roots.append(exe.parent.parent)
+        try:
+            with exe.open("rb") as fh:
+                first_line = fh.readline(512)
+            if first_line.startswith(b"#!"):
+                shebang = first_line[2:].decode("utf-8", errors="ignore").strip().split()
+                if shebang:
+                    py_exe = Path(shebang[-1] if shebang[0].endswith("env") else shebang[0])
+                    venv_roots.append(py_exe.resolve().parent.parent)
+        except OSError:
+            pass
+    uv_tool_dir = os.environ.get("UV_TOOL_DIR")
+    if uv_tool_dir:
+        venv_roots.append(Path(uv_tool_dir) / "kuara")
+    for env_var in ("APPDATA", "LOCALAPPDATA"):
+        val = os.environ.get(env_var)
+        if val:
+            venv_roots.append(Path(val) / "uv" / "tools" / "kuara")
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    if xdg_data:
+        venv_roots.append(Path(xdg_data) / "uv" / "tools" / "kuara")
+    home = Path.home()
+    venv_roots.extend(
+        [
+            home / ".local" / "share" / "uv" / "tools" / "kuara",
+            home / "pipx" / "venvs" / "kuara",
+            home / ".local" / "pipx" / "venvs" / "kuara",
+        ]
+    )
+    kit_dirs: list[Path] = []
+    for venv_root in venv_roots:
+        kit_dirs.extend(_iter_venv_kit_dirs(venv_root))
+    return kit_dirs
 
 
 def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
@@ -64,10 +119,23 @@ def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
     if len(here.parents) > 3:
         vendored_base = here.parents[3] / "runtime"
         candidates.append((vendored_base, vendored_base / "_shell_tokens.py"))
+    env_root = os.environ.get("KUARA_HARNESS_ROOT")
+    if env_root:
+        env_path = Path(env_root)
+        for env_base in (env_path / "scripts" / "harness", env_path):
+            candidates.append((env_base, env_base / "_shell_tokens.py"))
     try:
         kuara_cli = importlib.import_module("kuara.cli")
         src_root = cast(Path, kuara_cli.resolve_source_root())
-    except (ImportError, FileNotFoundError, OSError):
+    except ImportError:
+        src_root = None
+        spec = importlib.util.find_spec("kuara")
+        if spec is not None and spec.origin:
+            kit_base = Path(spec.origin).resolve().parent / "_kit" / "scripts" / "harness"
+            candidates.append((kit_base, kit_base / "_shell_tokens.py"))
+        for tool_base in _iter_kuara_tool_runtime_dirs():
+            candidates.append((tool_base, tool_base / "_shell_tokens.py"))
+    except (FileNotFoundError, OSError):
         src_root = None
     if src_root is not None:
         thin_base = src_root / "scripts" / "harness"
