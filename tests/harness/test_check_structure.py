@@ -1927,7 +1927,7 @@ def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
                         "version": version,
                         "description": "Plugin Kûara.",
                         "license": "MIT",
-                        "repository": "https://github.com/MatheusR0drigues/kuara",
+                        "repository": "https://github.com/dominato-labs/kuara",
                     }
                 ],
             },
@@ -1943,8 +1943,8 @@ def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
                 "version": version,
                 "description": "Plugin Kûara para Claude Code.",
                 "license": "MIT",
-                "repository": "https://github.com/MatheusR0drigues/kuara",
-                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "repository": "https://github.com/dominato-labs/kuara",
+                "homepage": "https://github.com/dominato-labs/kuara",
                 "skills": "./plugin/skills",
                 "agents": "./plugin/agents",
             },
@@ -1961,8 +1961,8 @@ def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
                 "version": version,
                 "description": "Plugin Kûara para Google Antigravity.",
                 "license": "MIT",
-                "repository": "https://github.com/MatheusR0drigues/kuara",
-                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "repository": "https://github.com/dominato-labs/kuara",
+                "homepage": "https://github.com/dominato-labs/kuara",
                 "rules": "./plugin/rules",
                 "skills": "./plugin/skills",
                 "agents": "./plugin/agents",
@@ -1979,8 +1979,8 @@ def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
                 "version": version,
                 "description": "Extensão Kûara para Gemini CLI.",
                 "license": "MIT",
-                "repository": "https://github.com/MatheusR0drigues/kuara",
-                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "repository": "https://github.com/dominato-labs/kuara",
+                "homepage": "https://github.com/dominato-labs/kuara",
                 "contextFileName": "AGENTS.md",
             },
             indent=2,
@@ -2002,9 +2002,9 @@ def _has_mcp_servers_key(obj: object) -> bool:
 
 
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
-    expected_url = "https://github.com/MatheusR0drigues/kuara"
+    expected_url = "https://github.com/dominato-labs/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.7.2"
+    expected_version = "0.7.3"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
@@ -2117,8 +2117,8 @@ def test_check_native_manifests_rejects_missing_fields_mcp_and_leaks(tmp_path: P
                 "version": "0.1.0",
                 "description": "Plugin",
                 "license": "MIT",
-                "repository": "https://github.com/MatheusR0drigues/kuara",
-                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "repository": "https://github.com/dominato-labs/kuara",
+                "homepage": "https://github.com/dominato-labs/kuara",
             }
         ),
     )
@@ -2152,7 +2152,7 @@ def test_check_native_manifests_rejects_missing_fields_mcp_and_leaks(tmp_path: P
                 "description": "Desc com {{placeholder}}",
                 "license": "MIT",
                 "repository": "https://example.com/rogue",
-                "homepage": "https://github.com/MatheusR0drigues/kuara",
+                "homepage": "https://github.com/dominato-labs/kuara",
                 "rules": "./plugin/rules",
                 "skills": "./plugin/skills",
                 "agents": "./plugin/agents",
