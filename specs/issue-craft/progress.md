@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** n/a
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1, 2 e 3 aprovados pelo usuário (`requirements.md`, `design.md`, `tasks.md`); Fatia 1 (`1.1` Red -> `1.2` Green — skill `issue-craft`, referências, catálogo, pack `github` e evals `52 -> 53`); Fatia 2 (`2.1` Red -> `2.2` Green — 3 templates opt-in `.github/ISSUE_TEMPLATE/`, scaffolder `stdlib-only` e testes determinísticos offline)
-- **Em andamento:** aguardando commit da Fatia 2 pelo coordenador
+- **Concluído:** Gates 1, 2 e 3 aprovados pelo usuário (`requirements.md`, `design.md`, `tasks.md`); Fatia 1 (`1.1` Red -> `1.2` Green — skill `issue-craft`, referências, catálogo, pack `github` e evals `52 -> 53`); Fatia 2 (`2.1` Red -> `2.2` Green — 3 templates opt-in `.github/ISSUE_TEMPLATE/`, scaffolder `stdlib-only` e testes determinísticos offline); Tarefa `3.1` (bump SemVer `0.7.3 -> 0.8.0` sincronizado nos 10 manifestos, `uv.lock` e 3 testes de versão)
+- **Em andamento:** `WAITING_HUMAN` — aguardando selagem humana de `harness/baseline.json` no nó `3.2` (`check_tamper.py --update`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Commitar Fatia 2 e seguir para Fatia 3 (`3.1` bump SemVer `0.8.0`, `3.2` selagem humana `harness/baseline.json`, `3.3` checkpoint final)
+- **Próximo passo:** `WAITING_HUMAN` para executar o nó `3.2` (`uv run python scripts/harness/check_tamper.py --update`) e selar `harness/baseline.json`, seguindo então para o checkpoint final `3.3`
 
 ## Gates
 
