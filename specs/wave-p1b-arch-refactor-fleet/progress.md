@@ -1,7 +1,7 @@
 # Progresso: wave-p1b-arch-refactor-fleet
 
 - **Feature:** `wave-p1b-arch-refactor-fleet` em `specs/wave-p1b-arch-refactor-fleet/`
-- **Fase atual:** Implement (Fatia 7 — `ARCH-07b` `scripts/harness/fleet.py` + `init.py` em andamento)
+- **Fase atual:** Implement (Fatia 8 — Bump SemVer sincronizado `0.3.0 -> 0.4.0` em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-B
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`d7ef6e0`, `ARCH-02`); Fatia 3 (`e17a8ff`, `ARCH-05`); Fatia 4 (`99efd5a`, `ARCH-06` `payload.py`); Fatia 5 (`bbd52c6`, `ARCH-06` `guards.py`); Fatia 6 (`ARCH-07a`, `spec-board-mcp` 10 módulos UI, `verify.mjs` 70/70 + `test_mcp_catalog.py` verdes)
-- **Em andamento:** Fatia 7 (`7.1`–`7.2` — `ARCH-07b`: `scripts/harness/fleet.py` + `OMITTED_CONSUMER_SCRIPTS` em `scripts/harness/init.py` + `tests/harness/test_fleet.py`)
+- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`d7ef6e0`, `ARCH-02`); Fatia 3 (`e17a8ff`, `ARCH-05`); Fatia 4 (`99efd5a`, `ARCH-06` `payload.py`); Fatia 5 (`bbd52c6`, `ARCH-06` `guards.py`); Fatia 6 (`691c4b9`, `ARCH-07a` `spec-board-mcp`); Fatia 7 (`ARCH-07b`, `fleet.py` + `init.py`, 131 testes + `ruff` + `pyright` verdes)
+- **Em andamento:** Fatia 8 (`8.1`–`8.2` — Bump SemVer sincronizado `0.3.0 -> 0.4.0` nos 12 arquivos monitorados + constantes de teste)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir Fatias 7 e 8 com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
+- **Próximo passo:** Concluir Fatia 8 com commit atômico, rodar sensores pré-selagem e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`), notificando o coordenador `72129a32-89e8-46d2-9bdb-2104c5edeb3d`
 
 ## Gates
 

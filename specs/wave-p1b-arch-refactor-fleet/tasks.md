@@ -118,15 +118,15 @@ Regras do plano:
     - _Requisitos: 4.1, 4.2, 4.3_
     - _Depende de: 6.1_
 
-- [ ] 7. Fatia 7 — `ARCH-07b`: `scripts/harness/fleet.py` + `OMITTED_CONSUMER_SCRIPTS` em `scripts/harness/init.py`
-  - [ ] 7.1 Criar `tests/harness/test_fleet.py` cobrindo `status`, `upgrade`, erros de path e `state_dir` `0o700` (deve falhar)
+- [x] 7. Fatia 7 — `ARCH-07b`: `scripts/harness/fleet.py` + `OMITTED_CONSUMER_SCRIPTS` em `scripts/harness/init.py`
+  - [x] 7.1 Criar `tests/harness/test_fleet.py` cobrindo `status`, `upgrade`, erros de path e `state_dir` `0o700` (deve falhar)
     - Escrever suíte determinística em `tmp_path` sem rede real cobrindo: `fleet status` (`--repos`, `--manifest` TOML/JSON, `--root`, modos `thin-repo`/`vendored`/`unmanaged`, tabela e `--json`), `fleet upgrade` (`--dry-run` padrão com verificação de zero escrita por hashes antes/depois, `--apply` preservando `project-owned`, respeitando modo e provedores, bloqueando `SOURCE_LAYOUT` e zero invocações `git`), tratamento de caminho inexistente / arquivo não-diretório / symlink quebrado (registra erro, continua demais repos e retorna `!= 0`) e criação de `state_dir` com `mode=0o700` e rejeição de symlink.
     - _Arquivos: `tests/harness/test_fleet.py`_
     - _Verificação: `uv run pytest tests/harness/test_fleet.py -q` (deve falhar antes da criação de `fleet.py`)_
     - Demo: `uv run pytest tests/harness/test_fleet.py -q` falha por ausência de `scripts/harness/fleet.py`.
     - _Requisitos: 5.1, 5.2, 5.3, 5.4, 5.5_
     - _Depende de: 6.2_
-  - [ ] 7.2 Implementar `scripts/harness/fleet.py` (`stdlib-only`) e adicionar `"fleet.py"` a `OMITTED_CONSUMER_SCRIPTS` em `scripts/harness/init.py`
+  - [x] 7.2 Implementar `scripts/harness/fleet.py` (`stdlib-only`) e adicionar `"fleet.py"` a `OMITTED_CONSUMER_SCRIPTS` em `scripts/harness/init.py`
     - Implementar `scripts/harness/fleet.py` reutilizando `init.plan`, `init.apply`, `init._existing_providers`, `init._existing_selection`, `config.detect_layout`, `check_tamper.verify` e `doctor.KIT_VERSION`, com `--dry-run` padrão, bloqueio de `SOURCE_LAYOUT`, `state_dir` com `0o700`, zero chamadas `git` e tipagem estrita; adicionar `"fleet.py"` a `OMITTED_CONSUMER_SCRIPTS` em `scripts/harness/init.py`.
     - _Arquivos: `scripts/harness/fleet.py`, `scripts/harness/init.py`_
     - _Verificação: `uv run pytest tests/harness/test_fleet.py tests/harness/test_init.py -q && uv run ruff check . && uv run pyright`_

@@ -20,7 +20,7 @@ import init
 import pytest
 
 SOURCE = init.SOURCE_ROOT
-OMITTED_RUNTIME = frozenset({"init.py", "catalog.py"})
+OMITTED_RUNTIME = frozenset({"init.py", "catalog.py", "fleet.py"})
 KIT_SCRIPTS = sorted(
     p.name for p in (SOURCE / "scripts" / "harness").glob("*.py") if p.name not in OMITTED_RUNTIME
 )
