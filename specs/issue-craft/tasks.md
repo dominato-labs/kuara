@@ -54,7 +54,7 @@ Regras do plano:
     - _Demo: uv run python harness/policies/release/scripts/check_changelog.py --check-version-sync --require-bump && git diff --name-only_
     - _Requisitos: 5.1, 5.3_
     - _Depende de: 2.2_
-  - [ ] 3.2 Selar `harness/baseline.json` após o bump de `scripts/harness/doctor.py`
+  - [x] 3.2 Selar `harness/baseline.json` após o bump de `scripts/harness/doctor.py`
     - Executar `uv run python scripts/harness/check_tamper.py --update` para atualizar o hash de `harness/baseline.json` com os artefatos aprovados da entrega.
     - _Executor: humano_
     - _Demo: uv run python scripts/harness/check_tamper.py_
