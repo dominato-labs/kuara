@@ -88,7 +88,7 @@ Regras do plano:
     - _Requisitos: 5.1, 5.2, 5.3, 5.4_
     - _Depende de: 6.2_
 
-- [ ] 8. Governança (`ADR-0009`), Release `0.7.0`, Selagem Humana de `harness/baseline.json` e Checkpoint Final (`P3.5`)
+- [x] 8. Governança (`ADR-0009`), Release `0.7.0`, Selagem Humana de `harness/baseline.json` e Checkpoint Final (`P3.5`)
   - [x] 8.1 Criar `docs/adr/0009-wave-p3-context-aaif-evals.md`, atualizar docs (`README.md`, `docs/CATALOG.md`, `CHANGELOG.md`) e aplicar bump sincronizado `0.6.0 -> 0.7.0` + `uv.lock`
     - Sincronizar `0.7.0` em `pyproject.toml`, `src/kuara/__init__.py`, `scripts/harness/doctor.py`, manifestos raiz/plugin, `README.md`, `CHANGELOG.md`, `docs/CATALOG.md`, `uv.lock` e testes (`test_version_sync.py`, `test_packaging_cli.py`, `test_check_structure.py`), preservando `0` edições em `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json`.
     - Demo: `uv run pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py tests/harness/test_check_structure.py` e `uv run python harness/policies/release/scripts/check_changelog.py --check-version-sync` retornam código `0`.
@@ -100,7 +100,7 @@ Regras do plano:
     - Demo: `uv run python scripts/harness/check_tamper.py` imprime `OK` com código `0`.
     - _Requisitos: 6.4_
     - _Depende de: 8.1_
-  - [ ] 8.3 Checkpoint final: `verify.py` completo (`15/15`), `git diff --stat` e auditorias independentes `code-reviewer` + `security-auditor`
+  - [x] 8.3 Checkpoint final: `verify.py` completo (`15/15`), `git diff --stat` e auditorias independentes `code-reviewer` + `security-auditor`
     - Executar `uv run python scripts/harness/verify.py` (`ALL GATES PASSED`), reler `git diff --stat` confirmando `0` edições em `cli.py`/`src/kuara/cli.py`/`core.toml`/`hooks.json`, e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor` em contexto independente.
     - Demo: `uv run python scripts/harness/verify.py` imprime `ALL GATES PASSED` e `progress.md` registra `VEREDITO: PASS`.
     - _Requisitos: 6.2, 6.5_

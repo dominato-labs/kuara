@@ -1,7 +1,7 @@
 # Progresso: wave-p3-context-aaif-evals
 
 - **Feature:** `wave-p3-context-aaif-evals` em `specs/wave-p3-context-aaif-evals/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,23 +13,28 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P3
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3; Fatias 1–7 (`1.1`..`7.1`) e Tarefa `8.1` (`ADR-0009`, `README.md`, `docs/CATALOG.md`, `CHANGELOG.md`, bump sincronizado `0.6.0 -> 0.7.0`, `uv.lock` e testes de versão)
-- **Em andamento:** `WAITING_HUMAN` na Tarefa `8.2` (`- _Executor: humano_` — selagem de `harness/baseline.json` via `check_tamper.py --update`)
-- **Bloqueios e anti-loop:** `check_controls.py` sinaliza `scripts/harness/check_structure.py`, `scripts/harness/validate_spec.py` e `scripts/harness/doctor.py` modificados até a selagem humana única em `8.2` (`check_tamper.py --update`) — esperado pelo plano
-- **Próximo passo:** Aguardar ação humana (`WAITING_HUMAN`) na Tarefa `8.2` (`uv run python scripts/harness/check_tamper.py --update` + `uv run python scripts/harness/check_tamper.py`) antes de prosseguir para `8.3`
+- **Concluído:** Gates 1, 2, 3 e 4; todas as 8 fatias (`1.1`, `1.2`, `2.1`, `3.1`, `4.1`, `4.2`, `5.1`, `5.2`, `6.1`, `6.2`, `7.1`, `8.1`, `8.2` selagem humana `check_tamper.py --update`, `8.3` checkpoint final `verify.py` `15/15` + auditorias independentes)
+- **Em andamento:** nenhum (pronto para abertura de PR pela coordenadora mediante permissão do usuário)
+- **Bloqueios e anti-loop:** nenhum
+- **Próximo passo:** Coordenadora (`72129a32-89e8-46d2-9bdb-2104c5edeb3d`) solicita permissão ao usuário para abrir PR da branch `feat/wave-p3-context-aaif-evals` (`v0.7.0`)
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`PASS` | human=`APPROVED` (coordenador) — validador imprime `SPEC VALID` + aprovação explícita do coordenador
 - [x] Gate 2 (Design): sensor=`PASS` | human=`APPROVED` (coordenador) — validador imprime `SPEC VALID` com `## Segurança` presente + aprovação explícita do coordenador
 - [x] Gate 3 (Tasks): sensor=`PASS` | human=`APPROVED` (coordenador) — validador imprime `SPEC VALID` (dependências só para trás, sem ciclos) + aprovação explícita do coordenador
-- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify` completo verde + `git diff --stat` relido + `VEREDITO: PASS` de `code-reviewer` e `security-auditor`
+- [x] Gate 4 (Implement): sensor=`PASS` (`verify.py` `15/15` `ALL GATES PASSED`) | review=`VEREDITO: PASS` (`code-reviewer` + `security-auditor`)
+
+## Auditoria Independente (Gate 4)
+
+- `code-reviewer` (contexto independente, commit `d1fef11`): **VEREDITO: PASS** (`verify.py` `15/15` `ALL GATES PASSED`, `check_tamper.py` `31 file(s) verified`, `0` linhas em arquivos protegidos, `3` blockers anteriores corrigidos sem afrouxar asserções).
+- `security-auditor` (contexto independente, diff `main..HEAD`): **VEREDITO: PASS** (`0` achados `blocker`/`major`/`minor`, OWASP LLM/ASI/MCP verificado, `SECRET SCAN PASSED`, `UNTRUSTED CONTENT SCAN PASSED`, `CODE RISK SCAN PASSED`, `CONTROLS INTACT`, `TAMPER CHECK PASSED`).
 
 ## Recall (Decisões Recentes)
 
-- 2026-12-30 - Idioma PT-BR obrigatório em 52/52 skills, regras e 5 subagentes - decisão fechada (rejeição de tradução EN de `CTX-05`).
-- 2026-12-30 - Medição empírica inicial (LF): Base `Quente + Morna` = `35.591 B` (`templates/AGENTS.md` `7.051 B` + 4 core rules `24.638 B` + 4 project templates `3.902 B`); Perfis base frontmatters = `2.122 B` / `2.620 B` / `3.098 B`; `22/52` skills `> 5.000 B`; `44/52` sem polaridade negativa no `description`; `51/52` sem cláusula no corpo; `0/52` com `compatibility:`; `databricks.md` já sem `**/*.py`.
-- 2026-12-30 - `pytest`, `test-determinism` e `test-integrity` já varrem `tests/` inteiro; `validate_spec.py` permanece standalone `stdlib-only` materializado por `src/kuara/_build_backend.py`.
+- 2026-12-30 - Idioma PT-BR obrigatório mantido em `52/52` skills, regras e `5` subagentes (`CTX-05` sem tradução EN; `4` regras core reduzidas `24.638 B -> 17.436 B` LF; `Quente + Morna = 28.389 B <= 48.000 B`).
+- 2026-12-30 - `52/52` skills `<= 5.000 B` LF (pico `4.652 B`), polaridade negativa `52/52`, `compatibility:` em `21` skills, `tests/skill_evals/` com `104` casos pos/neg + `5` `rule_obedience` (`169 passed`), Delta Specs em `validate_spec.py` standalone + `docs/solutions/`, `ADR-0009` e bump `0.7.0`.
+- 2026-12-30 - Selagem humana única em `8.2` (`harness/baseline.json` `31/31`), `0` edições em `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json`.
 
 ## Archival (Referências Frias)
 
