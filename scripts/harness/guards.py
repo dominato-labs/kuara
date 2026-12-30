@@ -322,6 +322,8 @@ _PRIVILEGED_PARENTS = (
     "harness",
 )
 _PROTECTED_PARENTS = (".harness", ".harness/runtime", "scripts", "scripts/harness")
+_SOURCE_CLI_REL = "src/kuara/cli.py"
+_SOURCE_PROTECTED_PARENTS = ("src/kuara",)
 _RUNTIME_PREFIXES = ("scripts/harness/", ".harness/runtime/")
 # curl short options are case-sensitive (-F form vs -f fail, -T upload vs -t telnet, -d data vs
 # -D dump-header), so they are compared exactly; long options are compared case-insensitively.
@@ -1465,9 +1467,9 @@ def _evict_secret_cache(resolved_target: Path) -> None:
         del _SECRET_SETTINGS_CACHE[key]
 
 
-def _safe_secret_settings(config_path: Path | None) -> _SecretSettings:
+def _safe_secret_settings(config_path: Path | None, root: Path = REPO_ROOT) -> _SecretSettings:
     """Project secret settings; an invalid harness.toml falls back to the builtin patterns."""
-    target = config.resolve_config_path(REPO_ROOT, config_path)
+    target = config.resolve_config_path(root, config_path)
     if not target.is_file():
         return _EMPTY_SECRET_SETTINGS
     try:
@@ -1504,7 +1506,9 @@ def _safe_secret_settings(config_path: Path | None) -> _SecretSettings:
 _INTERNAL_CONVERSATION_TOOLS = frozenset({"send_message", "post_message", "exit_plan_mode"})
 
 
-def secret_in_write(event: Event, config_path: Path | None = None) -> str | None:
+def secret_in_write(
+    event: Event, config_path: Path | None = None, root: Path = REPO_ROOT
+) -> str | None:
     """Guard 1: block literal secrets on writes, subagents, and in unknown/MCP tool arguments.
 
     Writes also refuse unignored credential files. For `subagent` tools (invoke_subagent,
@@ -1514,11 +1518,11 @@ def secret_in_write(event: Event, config_path: Path | None = None) -> str | None
     """
     if event.kind not in ("write", "other", "subagent"):
         return None
-    exempt, extra, safe_values, safe_patterns = _safe_secret_settings(config_path)
+    exempt, extra, safe_values, safe_patterns = _safe_secret_settings(config_path, root)
     target_rel = "write" if event.kind == "write" else event.tool or "tool-call"
     for path in event.paths if event.kind == "write" else ():
         name = Path(_normalize_input_path(path)).name
-        rel = repo_relative(path, event.cwd, REPO_ROOT) or name
+        rel = repo_relative(path, event.cwd, root) or name
         if check_secrets.is_excluded(rel, name, exempt):
             continue
         target_rel = rel
@@ -1531,7 +1535,7 @@ def secret_in_write(event: Event, config_path: Path | None = None) -> str | None
         and event.paths
         and all(
             check_secrets.is_excluded(
-                repo_relative(p, event.cwd, REPO_ROOT) or Path(_normalize_input_path(p)).name,
+                repo_relative(p, event.cwd, root) or Path(_normalize_input_path(p)).name,
                 Path(_normalize_input_path(p)).name,
                 exempt,
             )
@@ -1577,7 +1581,7 @@ def _is_sensitive_name(token: str) -> bool:
     return check_secrets.is_sensitive_file(name)
 
 
-def _shell_sensitive_target(seg: _Segment, cwd: str) -> str | None:
+def _shell_sensitive_target(seg: _Segment, cwd: str, root: Path = REPO_ROOT) -> str | None:
     verb, args = _command_verb(seg.tokens)
     for redir in seg.redirections:
         if _is_sensitive_name(redir):
@@ -1646,7 +1650,7 @@ def _shell_sensitive_target(seg: _Segment, cwd: str) -> str | None:
                 return piece
             cleaned = piece.strip("\"'").replace("\\", "/")
             if cleaned and check_secrets.is_sensitive_file(cleaned.rsplit("/", 1)[-1]):
-                base = Path(cwd or REPO_ROOT)
+                base = Path(cwd or root)
                 try:
                     if (base / cleaned).is_file():
                         return piece
@@ -1655,7 +1659,7 @@ def _shell_sensitive_target(seg: _Segment, cwd: str) -> str | None:
     return None
 
 
-def sensitive_file(event: Event) -> str | None:
+def sensitive_file(event: Event, root: Path = REPO_ROOT) -> str | None:
     """Guard 2: block reads/searches on credential files or ignored files."""
     if event.include_ignored:
         return "search requested ignored files (`include_ignored=true`); ask the human first."
@@ -1669,7 +1673,7 @@ def sensitive_file(event: Event) -> str | None:
                     )
     if event.kind == "shell" and event.command:
         for seg in _parse_commands(event.command):
-            hit = _shell_sensitive_target(seg, event.cwd)
+            hit = _shell_sensitive_target(seg, event.cwd, root)
             if hit:
                 return f"shell access to sensitive file `{hit}` is blocked."
     return None
@@ -3033,9 +3037,18 @@ def _privileged_folders(root: Path) -> tuple[str, ...]:
     )
 
 
+def _is_source_layout(root: Path) -> bool:
+    return config.detect_layout(root) == config.SOURCE_LAYOUT
+
+
 def _protected_folders(root: Path) -> tuple[str, ...]:
     base = _norm_case(root.resolve().as_posix())
-    return tuple(_norm_case(posixpath.normpath(f"{base}/{p}")) for p in _PROTECTED_PARENTS)
+    parents = (
+        (*_PROTECTED_PARENTS, *_SOURCE_PROTECTED_PARENTS)
+        if _is_source_layout(root)
+        else _PROTECTED_PARENTS
+    )
+    return tuple(_norm_case(posixpath.normpath(f"{base}/{p}")) for p in parents)
 
 
 def _covers(target: str, folder: str) -> bool:
@@ -3238,6 +3251,8 @@ def _guarded_files_under(root: Path, folders: Sequence[str]) -> tuple[str, ...]:
         candidates.extend(
             f"{base}/.harness/runtime/{_norm_case(Path(m).name)}" for m in cli.PROTECTED_MODULES
         )
+    if f"{base}/src/kuara" in folders:
+        candidates.append(f"{base}/src/kuara/cli.py")
     return tuple(candidates)
 
 
@@ -3409,10 +3424,12 @@ def _resolved_str(path: str, cwd: str, root: Path) -> str:
     return str(candidate)
 
 
-def _is_protected_script_rel(rel: str | None) -> bool:
+def _is_protected_script_rel(rel: str | None, *, include_source_cli: bool = False) -> bool:
     if not rel:
         return False
     norm = _norm_case(rel)
+    if include_source_cli and norm == _norm_case(_SOURCE_CLI_REL):
+        return True
     return norm in cli.NORMALIZED_PROTECTED or norm.startswith(_RUNTIME_PREFIXES)
 
 
@@ -3434,10 +3451,11 @@ def _sed_is_in_place(args: Sequence[str]) -> bool:
 
 
 def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None:
+    include_source_cli = _is_source_layout(root)
     verb, args = _command_verb(seg.tokens)
     for redir in seg.redirections:
         rel = repo_relative(redir, cwd, root)
-        if _is_protected_script_rel(rel):
+        if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
             return rel
     if not verb:
         return None
@@ -3446,7 +3464,12 @@ def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None
         has_code, code_str, extra_args = parsed_inline
         inline = " ".join((code_str, *extra_args)) if extra_args else code_str
         if has_code and _INLINE_SHELL_MUTATION_RE.search(code_str):
-            for mod in (*cli.PROTECTED_MODULES, "scripts/harness/check_tamper.py"):
+            protected_mods = (
+                (*cli.PROTECTED_MODULES, "scripts/harness/check_tamper.py", _SOURCE_CLI_REL)
+                if include_source_cli
+                else (*cli.PROTECTED_MODULES, "scripts/harness/check_tamper.py")
+            )
+            for mod in protected_mods:
                 if Path(mod).name in inline or mod in inline:
                     return mod
             inline_norm = _norm_case(inline.replace("\\", "/"))
@@ -3463,7 +3486,7 @@ def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None
     if json_outs is not None:
         for out in json_outs:
             rel = repo_relative(out, cwd, root)
-            if _is_protected_script_rel(rel):
+            if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
                 return rel
         return None
     target_cwd = cwd
@@ -3473,7 +3496,7 @@ def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None
         if sub in ("diff", "show", "log"):
             for out in _git_output_targets(sub, rest, git_cwd):
                 rel = repo_relative(out, cwd, root)
-                if _is_protected_script_rel(rel):
+                if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
                     return rel
             return None
         if sub not in ("restore", "rm", "mv"):
@@ -3497,7 +3520,7 @@ def _touches_protected_module(seg: _Segment, cwd: str, root: Path) -> str | None
             if marker in normalized or marker in resolved_norm:
                 return cleaned
         rel = repo_relative(_resolve_under(cleaned, target_cwd), cwd, root)
-        if _is_protected_script_rel(rel):
+        if _is_protected_script_rel(rel, include_source_cli=include_source_cli):
             return rel
     return None
 
@@ -3945,11 +3968,13 @@ def harness_integrity(
     """Guard 9: validate syntax on full writes, protect cli.py and .harness/runtime/, snapshot."""
     if event.kind == "write":
         cli_rel = _norm_case("scripts/harness/cli.py")
+        source_cli_rel = _norm_case(_SOURCE_CLI_REL)
+        include_source_cli = _is_source_layout(root)
         dotdir_runtime_prefix = _norm_case(".harness/runtime/")
         resolved_inputs = [_resolved_str(p, event.cwd, root) for p in event.paths]
         for raw, resolved in zip(event.paths, resolved_inputs, strict=True):
             rel = repo_relative(resolved, event.cwd, root)
-            if not rel or not _is_protected_script_rel(rel):
+            if not rel or not _is_protected_script_rel(rel, include_source_cli=include_source_cli):
                 continue
             norm_rel = _norm_case(rel)
             if _is_nested_harness_subpackage(rel):
@@ -3971,6 +3996,11 @@ def harness_integrity(
                 return (
                     f"edits to `{raw}` (`scripts/harness/cli.py`) require the human because "
                     "cli.py owns harness fail-closed recovery."
+                )
+            if include_source_cli and norm_rel == source_cli_rel:
+                return (
+                    f"edits to `{raw}` (`src/kuara/cli.py`) require the human because "
+                    "src/kuara/cli.py owns packaged harness hook/verify dispatch."
                 )
             if event.tool in FULL_WRITE_TOOLS and rel.endswith(".py") and event.content:
                 try:

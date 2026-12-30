@@ -125,8 +125,8 @@ Regras do plano:
 
 ## Fatia 6: Blindagem de `src/kuara/cli.py` no Runtime Editável por Agente (`P1.2` — Etapa B)
 
-- [ ] 6. Proteger e monitorar `src/kuara/cli.py` em `guards.py` e `check_tamper.py` após conclusão da Etapa A
-  - [ ] 6.1 Escrever testes de proteção de `src/kuara/cli.py` em `test_guards.py` e `test_check_tamper.py` (devem falhar)
+- [x] 6. Proteger e monitorar `src/kuara/cli.py` em `guards.py` e `check_tamper.py` após conclusão da Etapa A
+  - [x] 6.1 Escrever testes de proteção de `src/kuara/cli.py` em `test_guards.py` e `test_check_tamper.py` (devem falhar)
     - Adicionar `test_harness_integrity_protects_src_kuara_cli` em `tests/harness/test_guards.py` validando bloqueio em escrita direta e mutação via shell no `SOURCE_LAYOUT` em ambos os dialetos.
     - Adicionar `test_source_layout_monitors_src_kuara_cli` em `tests/harness/test_check_tamper.py` validando que `is_monitored_path` e `collect_blobs` no `SOURCE_LAYOUT` incluem `src/kuara/cli.py`.
     - _Requisitos: 2.2, 3.4_
@@ -134,7 +134,7 @@ Regras do plano:
     - _Arquivos:_ `tests/harness/test_guards.py`, `tests/harness/test_check_tamper.py`
     - _Verificação:_ `uv run pytest tests/harness/test_guards.py tests/harness/test_check_tamper.py -k "src_kuara_cli" -q` (deve falhar antes da implementação)
     - Demo: `uv run pytest tests/harness/test_guards.py tests/harness/test_check_tamper.py -k "src_kuara_cli" -q`
-  - [ ] 6.2 Implementar blindagem de `src/kuara/cli.py` em `scripts/harness/guards.py` e `scripts/harness/check_tamper.py`
+  - [x] 6.2 Implementar blindagem de `src/kuara/cli.py` em `scripts/harness/guards.py` e `scripts/harness/check_tamper.py`
     - Atualizar `scripts/harness/guards.py` para receber `repo_root` efetivo do dispatcher e incluir `"src/kuara/cli.py"` no perímetro protegido de `harness_integrity` no `SOURCE_LAYOUT`.
     - Atualizar `scripts/harness/check_tamper.py` (`is_monitored_path` e `collect_blobs`) para incluir `"src/kuara/cli.py"` no `SOURCE_LAYOUT` quando presente no disco.
     - _Requisitos: 2.2, 3.4_

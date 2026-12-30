@@ -10,6 +10,7 @@ from typing import cast
 
 import check_controls
 import check_tamper
+import config
 import hook
 import pytest
 from config_fixtures import write_core
@@ -772,3 +773,42 @@ def test_tamper_thin_repo_verifies_hooks_without_runtime_scripts(tmp_path: Path)
     (src_incomplete / ".agents" / "hooks.json").write_text("{}\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"cannot generate baseline without"):
         check_tamper.write_baseline(src_incomplete)
+
+
+def test_source_layout_monitors_src_kuara_cli(tmp_path: Path) -> None:
+    assert check_tamper.is_monitored_path("src/kuara/cli.py", layout=config.SOURCE_LAYOUT) is True
+    assert check_tamper.is_monitored_path("src/kuara/cli.py", layout=config.DOTDIR_LAYOUT) is False
+
+    # Minimal SOURCE_LAYOUT fixture without src/kuara/cli.py does not break.
+    minimal = tmp_path / "minimal"
+    _seed_harness(minimal)
+    blobs_minimal = check_tamper.collect_blobs(minimal, layout=config.SOURCE_LAYOUT)
+    assert "src/kuara/cli.py" not in blobs_minimal
+    _, count_minimal = check_tamper.write_baseline(minimal, layout=config.SOURCE_LAYOUT)
+    assert count_minimal == 3
+    assert check_tamper.verify(minimal) == []
+
+    # SOURCE_LAYOUT with src/kuara/cli.py monitors it in collect_blobs, write_baseline, and verify.
+    with_cli = tmp_path / "with_cli"
+    _seed_harness(with_cli)
+    (with_cli / "src" / "kuara").mkdir(parents=True)
+    (with_cli / "src" / "kuara" / "cli.py").write_text(
+        "def main() -> int:\n    return 0\n", encoding="utf-8"
+    )
+    blobs_with_cli = check_tamper.collect_blobs(with_cli, layout=config.SOURCE_LAYOUT)
+    assert "src/kuara/cli.py" in blobs_with_cli
+    target_cli, count_cli = check_tamper.write_baseline(with_cli, layout=config.SOURCE_LAYOUT)
+    assert target_cli == with_cli / "harness" / "baseline.json"
+    assert count_cli == 4
+    assert check_tamper.verify(with_cli) == []
+
+    (with_cli / "src" / "kuara" / "cli.py").write_text("# tampered\n", encoding="utf-8")
+    assert check_tamper.verify(with_cli) == ["modified protected harness file: src/kuara/cli.py"]
+
+    # DOTDIR_LAYOUT ignores src/kuara/cli.py even if present on disk.
+    dotdir = tmp_path / "dotdir"
+    _seed_dotdir_harness(dotdir)
+    (dotdir / "src" / "kuara").mkdir(parents=True)
+    (dotdir / "src" / "kuara" / "cli.py").write_text("x = 1\n", encoding="utf-8")
+    blobs_dotdir = check_tamper.collect_blobs(dotdir, layout=config.DOTDIR_LAYOUT)
+    assert "src/kuara/cli.py" not in blobs_dotdir

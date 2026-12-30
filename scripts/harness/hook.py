@@ -194,17 +194,35 @@ def handle_pre(
     confirm_guards: Sequence[Guard] | None = None,
     *,
     config_path: Path | None = None,
+    root: Path | None = None,
 ) -> Response:
     guards_mod = _guards()
     effective_confirm = (
         cast(Sequence[Guard], guards_mod.CONFIRM) if confirm_guards is None else confirm_guards
     )
     subagent_guard = getattr(guards_mod, "subagent_routing", None)
+    secret_guard = getattr(guards_mod, "secret_in_write", None)
+    root_guards = frozenset(
+        g
+        for g in (
+            getattr(guards_mod, "sensitive_file", None),
+            getattr(guards_mod, "privileged_config", None),
+            getattr(guards_mod, "git_workflow", None),
+            getattr(guards_mod, "harness_integrity", None),
+        )
+        if g is not None
+    )
     for guard in active_guards:
         name = getattr(guard, "__name__", "guard")
         try:
             if subagent_guard is not None and guard is subagent_guard:
                 reason = cast(Callable[..., str | None], guard)(event, config_path=config_path)
+            elif root is not None and secret_guard is not None and guard is secret_guard:
+                reason = cast(Callable[..., str | None], guard)(
+                    event, config_path=config_path, root=root
+                )
+            elif root is not None and guard in root_guards:
+                reason = cast(Callable[..., str | None], guard)(event, root=root)
             else:
                 reason = guard(event)
         except Exception as exc:  # fail closed: a broken guard must not let the call through
@@ -1137,7 +1155,11 @@ def run(
                 if candidate.is_file():
                     effective_config_path = candidate
             resp = handle_pre(
-                event, active_guards, effective_confirm, config_path=effective_config_path
+                event,
+                active_guards,
+                effective_confirm,
+                config_path=effective_config_path,
+                root=effective_repo_root,
             )
             if event.session_id and not _is_denied(resp) and _event_can_mutate(event):
                 _touch_flag(_flag_file(state_dir, "mutated", event.session_id))
