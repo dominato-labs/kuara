@@ -47,7 +47,7 @@ Regras do plano:
     - _Requisitos: 4.1, 4.2, 4.3, 4.4, 4.5_
     - _Depende de: 2.1_
 - [ ] 3. Versionamento SemVer `0.8.0`, selagem humana e checkpoint final
-  - [ ] 3.1 Sincronizar versão SemVer MINOR `0.7.3 -> 0.8.0` nos 10 manifestos, `uv.lock` e testes de versão
+  - [x] 3.1 Sincronizar versão SemVer MINOR `0.7.3 -> 0.8.0` nos 10 manifestos, `uv.lock` e testes de versão
     - Atualizar a versão de `0.7.3` para `0.8.0` em `CHANGELOG.md`, `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `uv.lock` e constantes de versão nos testes (`tests/harness/test_version_sync.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_check_structure.py`).
     - Conferir via `git diff --name-only` que `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json` permanecem intactos.
     - Validar `changelog-version-sync` e `release-version-bump` via `uv run python harness/policies/release/scripts/check_changelog.py --check-version-sync --require-bump` (aguardando `3.2` para selagem humana de `harness/baseline.json`).
