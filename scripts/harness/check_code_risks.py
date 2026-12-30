@@ -24,6 +24,7 @@ Exit code: 0 when clean or unconfigured, 1 when findings exist or the config is 
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -322,14 +323,28 @@ def load_settings(config_path: Path | None = None, root: Path | None = None) -> 
     return config.load(target).code_risks
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Scan repository code for insecure patterns.")
+    parser.add_argument("paths", nargs="*", help="files or directories to scan")
+    parser.add_argument("--repo-root", type=Path, default=None, help="target repository root")
+    parser.add_argument("--config", type=Path, default=None, help="harness config path")
+    return parser
+
+
 def main(
     argv: Sequence[str] | None = None,
     root: Path = REPO_ROOT,
     config_path: Path | None = None,
 ) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    parsed = _build_parser().parse_args(raw_args)
+    args = parsed.paths
+    effective_root = root if parsed.repo_root is None else parsed.repo_root
+    effective_config = config_path if parsed.config is None else parsed.config
+    if effective_config is None and parsed.repo_root is not None:
+        effective_config = config.resolve_config_path(effective_root)
     try:
-        settings = load_settings(config_path, root=root)
+        settings = load_settings(effective_config, root=effective_root)
     except ConfigError as exc:
         print(f"HARNESS CONFIG INVALID: {exc}")
         return 1
@@ -337,11 +352,11 @@ def main(
         active_layout = (
             config.DOTDIR_LAYOUT
             if (
-                config_path is not None
-                and config_path.parent.name == ".harness"
-                and config_path.name == "config.toml"
+                effective_config is not None
+                and effective_config.parent.name == ".harness"
+                and effective_config.name == "config.toml"
             )
-            else config.detect_layout(root)
+            else config.detect_layout(effective_root)
         )
         print(
             "WARNING: no code paths configured "
@@ -351,27 +366,27 @@ def main(
     if not args and not os.environ.get(check_secrets.INVENTORY_ENV):
         prefixes = _static_include_prefixes(settings.include)
         if prefixes is not None:
-            git_inv = check_secrets.collect_git_inventory(root, prefixes)
+            git_inv = check_secrets.collect_git_inventory(effective_root, prefixes)
             if git_inv is not None:
                 files = git_inv[0]
             else:
-                root_resolved = root.resolve()
+                root_resolved = effective_root.resolve()
                 existing: list[str] = []
                 for p in prefixes:
-                    candidate = root / p
+                    candidate = effective_root / p
                     try:
                         if candidate.exists() and candidate.resolve().is_relative_to(root_resolved):
                             existing.append(str(candidate))
                     except OSError:
                         continue
-                files = check_secrets.expand_targets(existing, root) if existing else []
+                files = check_secrets.expand_targets(existing, effective_root) if existing else []
         else:
-            files = check_secrets.expand_targets(args, root)
+            files = check_secrets.expand_targets(args, effective_root)
     else:
-        files = check_secrets.expand_targets(args, root)
+        files = check_secrets.expand_targets(args, effective_root)
     include = () if args else settings.include
     try:
-        findings = scan_files(files, root, settings.exempt_paths, include)
+        findings = scan_files(files, effective_root, settings.exempt_paths, include)
     except NotebookError as exc:
         print(f"CODE RISK SCAN FAILED: {exc}")
         return 1

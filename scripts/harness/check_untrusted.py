@@ -17,6 +17,7 @@ Exit code: 0 when clean, 1 when findings exist or the config is invalid.
 
 from __future__ import annotations
 
+import argparse
 import fnmatch
 import re
 import sys
@@ -214,30 +215,43 @@ def load_settings(config_path: Path | None = None, root: Path | None = None) -> 
     return config.load(target).untrusted
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Scan repository files for untrusted content.")
+    parser.add_argument("paths", nargs="*", help="files or directories to scan")
+    parser.add_argument("--repo-root", type=Path, default=None, help="target repository root")
+    parser.add_argument("--config", type=Path, default=None, help="harness config path")
+    return parser
+
+
 def main(
     argv: Sequence[str] | None = None,
     root: Path = REPO_ROOT,
     config_path: Path | None = None,
 ) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    parsed = _build_parser().parse_args(raw_args)
+    effective_root = root if parsed.repo_root is None else parsed.repo_root
+    effective_config = config_path if parsed.config is None else parsed.config
+    if effective_config is None and parsed.repo_root is not None:
+        effective_config = config.resolve_config_path(effective_root)
     try:
-        settings = load_settings(config_path, root=root)
+        settings = load_settings(effective_config, root=effective_root)
     except ConfigError as exc:
         print(f"HARNESS CONFIG INVALID: {exc}")
         return 1
-    files = check_secrets.expand_targets(args, root)
-    findings = scan_files(files, root, settings.exempt_paths, settings.include)
+    files = check_secrets.expand_targets(parsed.paths, effective_root)
+    findings = scan_files(files, effective_root, settings.exempt_paths, settings.include)
     if not findings:
         print("UNTRUSTED CONTENT SCAN PASSED")
         return 0
     active_layout = (
         config.DOTDIR_LAYOUT
         if (
-            config_path is not None
-            and config_path.parent.name == ".harness"
-            and config_path.name == "config.toml"
+            effective_config is not None
+            and effective_config.parent.name == ".harness"
+            and effective_config.name == "config.toml"
         )
-        else config.detect_layout(root)
+        else config.detect_layout(effective_root)
     )
     print(f"UNTRUSTED CONTENT SCAN FAILED: {len(findings)} finding(s)")
     for finding in findings:

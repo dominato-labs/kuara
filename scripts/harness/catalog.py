@@ -690,7 +690,7 @@ def inspect_target(source: Path, target: Path) -> CatalogRecommendation:
     skills = tuple(skills_list)
     profile = _compute_profile(ordered_raw_packs, signals)
 
-    cmd_parts = ["python", "scripts/harness/cli.py", "init", "--profile", str(profile)]
+    cmd_parts = ["kuara", "init", "--profile", str(profile)]
     if packs:
         cmd_parts.extend(["--packs", ",".join(packs)])
     if skills:
