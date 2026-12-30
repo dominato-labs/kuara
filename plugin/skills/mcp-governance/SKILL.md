@@ -8,7 +8,7 @@ description: "Auditoria e governança de servidores MCP (MCP03, MCP09, MCP10): f
 
 Guia para revisar integrações com Model Context Protocol (MCP) contra **MCP03** (Envenenamento de Ferramentas), **MCP09** (Servidores Sombra) e **MCP10** (Superexposição de Contexto / Tríade Letal), mantendo o veto de configuração autônoma pelo agente.
 
-Consulte o detalhamento completo (5 indicadores, RFCs OAuth 2.1 e Unity Gateway) em [Controles MCP e Auditoria](references/controles-mcp-e-auditoria.md).
+Consulte o detalhamento completo (5 indicadores, RFCs OAuth 2.1 e Unity Gateway) em [Controles MCP e Auditoria](references/controles-e-auditoria.md).
 
 ## Quando NÃO usar
 
