@@ -145,15 +145,15 @@ Regras do plano:
 
 ## Fatia 7: Bump SemVer Sincronizado `0.2.0 -> 0.3.0`
 
-- [ ] 7. Sincronizar a versão `0.3.0` em todos os manifestos, lockfile, documentação e `CHANGELOG.md`
-  - [ ] 7.1 Atualizar testes de sincronia de versão, empacotamento e manifestos raiz para `0.3.0` (devem falhar)
+- [x] 7. Sincronizar a versão `0.3.0` em todos os manifestos, lockfile, documentação e `CHANGELOG.md`
+  - [x] 7.1 Atualizar testes de sincronia de versão, empacotamento e manifestos raiz para `0.3.0` (devem falhar)
     - Atualizar `EXPECTED_VERSION = "0.3.0"` em `tests/harness/test_version_sync.py` (incluindo `test_all_manifests_match_current_version` cobrindo os 4 manifestos raiz e `uv.lock`), `tests/harness/test_packaging_cli.py` e `tests/harness/test_check_structure.py`.
     - _Requisitos: 1.1, 1.2, 6.2_
     - _Depende de: 6.2_
     - _Arquivos:_ `tests/harness/test_version_sync.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_check_structure.py`
     - _Verificação:_ `uv run pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py tests/harness/test_check_structure.py -k "version or native_root_manifests" -q` (deve falhar por divergência `0.2.0` vs `0.3.0` antes da tarefa 7.2)
     - Demo: `uv run pytest tests/harness/test_version_sync.py tests/harness/test_packaging_cli.py -q`
-  - [ ] 7.2 Atualizar versão para `0.3.0` em todos os manifestos, `doctor.py`, `README.md`, `CHANGELOG.md` e `uv.lock`
+  - [x] 7.2 Atualizar versão para `0.3.0` em todos os manifestos, `doctor.py`, `README.md`, `CHANGELOG.md` e `uv.lock`
     - Adicionar a seção `## [0.3.0] - 2026-12-29` no topo do `CHANGELOG.md` (Keep a Changelog 1.1.0) e sincronizar `"0.3.0"` em `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md` e `uv.lock` (preservando `packages/spec-board-mcp/package.json` em `0.1.0`).
     - Confirmar que `check_changelog.py --check-version-sync --require-bump` retorna `0` e que `check_tamper.py` acusa apenas os módulos `scripts/harness/*.py` alterados nesta spec e `src/kuara/cli.py`.
     - _Requisitos: 1.1, 1.2, 6.2_
