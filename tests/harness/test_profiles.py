@@ -46,7 +46,7 @@ EXPECTED_GATES = {
         "py-comments",
         "py-alembic",
     ),
-    "node": ("node-lint", "node-types", "node-tests", "node-audit"),
+    "node": ("node-lint", "node-types", "node-tests", "node-audit", "node-dead-code"),
     "web-ui": (),
     "web-bff": ("bff-security",),
     "data-engineering": ("spark-antipatterns",),

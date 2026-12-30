@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P2-B (`0.5.0 -> 0.6.0`, `ADR-0008`)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Mapeamento de contratos; `requirements.md` (Gate 1 aprovado); `design.md` (Gate 2 aprovado); `tasks.md` (Gate 3 aprovado); Tarefa `1.1` (`TOOL-01` `github`: `zizmor`/`actionlint` opcionais + fallback `stdlib-only` em `check_github_workflows.py`); Tarefa `1.2` (`TOOL-02` `secrets`: `gitleaks`/`trufflehog` offline + pós-filtragem `[secrets]` + `--no-external-tools` em `scripts/harness/check_secrets.py`); Tarefa `2.1` (`TOOL-03` `python`: `run_typecheck.py` `ty -> basedpyright -> pyright` e `osv-scanner` preferencial com waivers em `audit_deps.py`)
-- **Em andamento:** Aguardando Tarefa `2.2` (`TOOL-04` `node`)
+- **Concluído:** Mapeamento de contratos; `requirements.md` (Gate 1 aprovado); `design.md` (Gate 2 aprovado); `tasks.md` (Gate 3 aprovado); Tarefa `1.1` (`TOOL-01` `github`: `zizmor`/`actionlint` opcionais + fallback `stdlib-only` em `check_github_workflows.py`); Tarefa `1.2` (`TOOL-02` `secrets`: `gitleaks`/`trufflehog` offline + pós-filtragem `[secrets]` + `--no-external-tools` em `scripts/harness/check_secrets.py`); Tarefa `2.1` (`TOOL-03` `python`: `run_typecheck.py` `ty -> basedpyright -> pyright` e `osv-scanner` preferencial com waivers em `audit_deps.py`); Tarefa `2.2` (`TOOL-04` `node`: hardening `package.json`, `resolve_node_binary` anti-symlink, `biome`/`oxlint` em `node-lint` e `node-dead-code` com `knip`)
+- **Em andamento:** Aguardando Bloco 3 (`3.1` `TOOL-05` `web-ui`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Executar Tarefa `2.2` (`TOOL-04` `node`: hardening em `load_package_scripts`, `biome`/`oxlint` e `node-dead-code` com `knip`)
+- **Próximo passo:** Executar Tarefa `3.1` (`TOOL-05` `web-ui`: criar gate híbrido `web-ui-sanity` em `harness/packs/web-ui/scripts/check_web_ui.py`)
 
 ## Gates
 
