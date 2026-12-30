@@ -184,7 +184,7 @@ Regras do plano:
 
 ## Fatia 9: Convergência Pós-Selagem Humana, Verificação Completa e Auditoria Independente (Gate 4)
 
-- [ ] 9. Validar convergência pós-selagem humana, executar `verify.py` completo e concluir auditoria independente
+- [x] 9. Validar convergência pós-selagem humana, executar `verify.py` completo e concluir auditoria independente
   - [x] 9.1 Adicionar testes de convergência pós-selagem humana e validar `verify.py --fast` verde
     - Adicionar em `tests/harness/test_integrity.py` e `tests/harness/test_check_tamper.py` testes determinísticos validando que `cli.PROTECTED_MODULES` inclui `src/kuara/cli.py`, `cli.resolve_repo_root` converge com `config.resolve_repo_root` (incluindo rejeição de symlink/caminho inválido), `harness/baseline.json` contém `src/kuara/cli.py` e `check_tamper.py` retorna `0`.
     - Executar `uv run python scripts/harness/verify.py --fast` confirmando código de saída `0` (`ALL GATES PASSED`, agora incluindo `controls` / `check_tamper.py`).
@@ -193,7 +193,7 @@ Regras do plano:
     - _Arquivos:_ `tests/harness/test_integrity.py`, `tests/harness/test_check_tamper.py`
     - _Verificação:_ `uv run pytest tests/harness/test_integrity.py tests/harness/test_check_tamper.py -q && uv run python scripts/harness/verify.py --fast`
     - Demo: `uv run python scripts/harness/verify.py --fast`
-  - [ ] 9.2 Executar `verify.py` completo, inspecionar `git diff --stat` e concluir auditoria independente (`code-reviewer` e `security-auditor`)
+  - [x] 9.2 Executar `verify.py` completo, inspecionar `git diff --stat` e concluir auditoria independente (`code-reviewer` e `security-auditor`)
     - Executar `uv run python scripts/harness/verify.py` (suíte completa, `exit 0` e `ALL GATES PASSED`), confirmar preservação integral das `52` skills em PT-BR, `16` packs, `10` guardas *fail-closed*, `4` hooks e `[project] dependencies = []`, e revisar `git diff --stat`.
     - Acionar em contexto independente os subagentes `code-reviewer` e `security-auditor`, corrigir eventuais achados `blocker`/`major` (reacionando pausa humana de `check_tamper.py --update` caso alguma correção toque arquivo monitorado) e reexecutar `uv run python scripts/harness/verify.py` até obter `ALL GATES PASSED` e `VEREDITO: PASS` de ambos os auditores; em seguida, solicitar permissão explícita do humano antes de abrir Pull Request.
     - _Requisitos: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 4.4, 5.1, 5.2, 5.3, 5.4, 6.1, 6.2, 6.3, 6.4_
