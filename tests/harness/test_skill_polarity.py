@@ -1,4 +1,4 @@
-"""AAIF compliance, negative polarity, and PT-BR language checks for all 52 skills."""
+"""AAIF compliance, negative polarity, and PT-BR language checks for all 53 skills."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 
 SKILLS_DIR = config.REPO_ROOT / "plugin" / "skills"
 SKILL_PATHS = tuple(sorted(SKILLS_DIR.glob("*/SKILL.md")))
-EXPECTED_SKILL_COUNT = 52
+EXPECTED_SKILL_COUNT = 53
 SKILL_MAX_BYTES = 5_000
 COMPATIBILITY_MAX = 500
 AAIF_ALLOWED_FRONTMATTER_KEYS = frozenset(
@@ -30,6 +30,7 @@ ELIGIBLE_COMPATIBILITY_SKILLS = frozenset(
         "frontend-visual-craft",
         "git-worktree-flow",
         "harness-setup",
+        "issue-craft",
         "pipeline-ci-cd",
         "playwright-edge-synthetic",
         "postgres-ci-integration",
@@ -107,7 +108,7 @@ def _validate_skill_text(
     return errors
 
 
-def test_plugin_has_exact_52_skills() -> None:
+def test_plugin_has_exact_53_skills() -> None:
     assert len(SKILL_PATHS) == EXPECTED_SKILL_COUNT
 
 

@@ -1,4 +1,4 @@
-"""Deterministic offline trigger precision/recall tests for all 52 Kuara skills."""
+"""Deterministic offline trigger precision/recall tests for all 53 Kuara skills."""
 
 from __future__ import annotations
 
@@ -15,15 +15,15 @@ SKILL_SLUGS = tuple(sorted(path.parent.name for path in SKILLS_DIR.glob("*/SKILL
 CASES_PATH = Path(__file__).resolve().with_name("cases.json")
 
 
-def test_catalog_covers_exact_52_skills() -> None:
+def test_catalog_covers_exact_53_skills() -> None:
     catalog = eval_runner.load_cases(CASES_PATH)
     assert catalog.version == "1.0"
-    assert len(SKILL_SLUGS) == 52
+    assert len(SKILL_SLUGS) == 53
     assert tuple(sorted(catalog.skills.keys())) == SKILL_SLUGS
     total_prompts = sum(
         len(case.positive_prompts) + len(case.negative_prompts) for case in catalog.skills.values()
     )
-    assert total_prompts >= 104
+    assert total_prompts >= 106
 
 
 @pytest.mark.parametrize("slug", SKILL_SLUGS)
@@ -88,8 +88,8 @@ def test_skill_negative_prompts_respect_ctx02_boundary(slug: str) -> None:
 def test_evaluate_all_skills_achieves_perfect_precision_and_recall() -> None:
     summary = eval_runner.evaluate_all_skills(CASES_PATH, SKILLS_DIR)
 
-    assert summary.total_skills == 52
-    assert summary.total_cases >= 104
+    assert summary.total_skills == 53
+    assert summary.total_cases >= 106
     assert summary.false_positives == 0
     assert summary.false_negatives == 0
     assert summary.precision == 1.0
@@ -109,7 +109,7 @@ def test_export_promptfoo_config_structure() -> None:
     tests_obj = exported.get("tests")
     assert isinstance(tests_obj, list)
     tests = cast(list[object], tests_obj)
-    assert len(tests) >= 104
+    assert len(tests) >= 106
 
     for entry in tests:
         assert isinstance(entry, dict)

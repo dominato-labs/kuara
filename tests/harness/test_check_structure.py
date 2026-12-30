@@ -2390,7 +2390,7 @@ def test_adr_0007_exists_and_invariants_preserved() -> None:
     assert "Status: Accepted" in adr_text
 
     skills = sorted((cs.REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skills) == 52
+    assert len(skills) == 53
 
     core_toml = tomllib.loads((cs.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8"))
     controls = cast(dict[str, object], core_toml["controls"])
