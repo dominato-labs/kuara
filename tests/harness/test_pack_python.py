@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import shutil
 import subprocess
+import sys
 from collections.abc import Sequence
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,9 +17,20 @@ import check_alembic_migrations
 import check_test_determinism
 import config
 import pytest
+import run_typecheck
 import verificar_comentarios
 import verify
 from audit_deps import FAIL_BANNER, OK_BANNER, Completed, audit
+
+
+@pytest.fixture(autouse=True)
+def _isolate_host_binaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent host-installed binaries (e.g., osv-scanner/ty) from leaking into unit tests."""
+
+    def _no_which(_name: str) -> str | None:
+        return None
+
+    monkeypatch.setattr(shutil, "which", _no_which)
 
 
 class FakeRunner:
@@ -2107,3 +2121,545 @@ def test_alembic_explicit_paths_and_missing_revision(
 
     assert code == 1
     assert "001.py:1" in out
+
+
+# run_typecheck (TOOL-03)
+
+
+class RecordingToolRunner:
+    """Fake ToolRunner that records invocations and returns canned CompletedProcess results."""
+
+    def __init__(self, *responses: subprocess.CompletedProcess[str] | BaseException) -> None:
+        self.responses = list(responses)
+        self.calls: list[tuple[list[str], Path, int]] = []
+
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]:
+        self.calls.append((list(argv), cwd, timeout))
+        item = self.responses[len(self.calls) - 1]
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+def _fake_which(mapping: dict[str, str]) -> audit_deps.WhichFn:
+    def _which(name: str) -> str | None:
+        return mapping.get(name)
+
+    return _which
+
+
+def test_run_typecheck_auto_prefers_ty_then_basedpyright_then_uv_pyright_then_pyright(
+    tmp_path: Path,
+) -> None:
+    write(tmp_path / "pyproject.toml", '[project]\nname = "demo"\n')
+    ok_proc = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout="All checks passed\n", stderr=""
+    )
+
+    # 1. ty wins over basedpyright, uv and pyright
+    r_ty = RecordingToolRunner(ok_proc)
+    code_ty = run_typecheck.main(
+        ["--root", str(tmp_path)],
+        which=_fake_which(
+            {
+                "ty": "/bin/ty",
+                "basedpyright": "/bin/basedpyright",
+                "uv": "/bin/uv",
+                "pyright": "/bin/pyright",
+            }
+        ),
+        runner=r_ty,
+    )
+    assert code_ty == 0
+    assert r_ty.calls == [(["/bin/ty", "check"], tmp_path.resolve(), 300)]
+
+    # 2. basedpyright wins over uv and pyright when ty is absent
+    r_bp = RecordingToolRunner(ok_proc)
+    code_bp = run_typecheck.main(
+        ["--root", str(tmp_path)],
+        which=_fake_which(
+            {
+                "basedpyright": "/bin/basedpyright",
+                "uv": "/bin/uv",
+                "pyright": "/bin/pyright",
+            }
+        ),
+        runner=r_bp,
+    )
+    assert code_bp == 0
+    assert r_bp.calls == [(["/bin/basedpyright"], tmp_path.resolve(), 300)]
+
+    # 3. uv run pyright when uv + pyproject.toml exist
+    r_uv_proj = RecordingToolRunner(ok_proc)
+    code_uv_proj = run_typecheck.main(
+        ["--root", str(tmp_path)],
+        which=_fake_which({"uv": "/bin/uv", "pyright": "/bin/pyright"}),
+        runner=r_uv_proj,
+    )
+    assert code_uv_proj == 0
+    assert r_uv_proj.calls == [(["/bin/uv", "run", "pyright"], tmp_path.resolve(), 300)]
+
+    # 4. uv run pyright when uv + uv.lock exist (without pyproject.toml)
+    (tmp_path / "pyproject.toml").unlink()
+    write(tmp_path / "uv.lock", "version = 1\n")
+    r_uv_lock = RecordingToolRunner(ok_proc)
+    code_uv_lock = run_typecheck.main(
+        ["--root", str(tmp_path)],
+        which=_fake_which({"uv": "/bin/uv"}),
+        runner=r_uv_lock,
+    )
+    assert code_uv_lock == 0
+    assert r_uv_lock.calls == [(["/bin/uv", "run", "pyright"], tmp_path.resolve(), 300)]
+
+    # 5. direct pyright fallback when uv is absent or project markers are absent
+    (tmp_path / "uv.lock").unlink()
+    r_py = RecordingToolRunner(ok_proc)
+    code_py = run_typecheck.main(
+        ["--root", str(tmp_path)],
+        which=_fake_which({"uv": "/bin/uv", "pyright": "/bin/pyright"}),
+        runner=r_py,
+    )
+    assert code_py == 0
+    assert r_py.calls == [(["/bin/pyright"], tmp_path.resolve(), 300)]
+
+
+@pytest.mark.parametrize(
+    ("checker", "expected_argv"),
+    [
+        ("ty", ["/bin/ty", "check"]),
+        ("basedpyright", ["/bin/basedpyright"]),
+        ("pyright", ["/bin/uv", "run", "pyright"]),
+    ],
+)
+def test_run_typecheck_explicit_checker_selection(
+    tmp_path: Path,
+    checker: str,
+    expected_argv: list[str],
+) -> None:
+    write(tmp_path / "pyproject.toml", '[project]\nname = "demo"\n')
+    runner = RecordingToolRunner(
+        subprocess.CompletedProcess(args=[], returncode=0, stdout="ok", stderr="")
+    )
+    mapping = {
+        "ty": "/bin/ty",
+        "basedpyright": "/bin/basedpyright",
+        "uv": "/bin/uv",
+        "pyright": "/bin/pyright",
+    }
+
+    code = run_typecheck.main(
+        ["--checker", checker, "--root", str(tmp_path)],
+        which=_fake_which(mapping),
+        runner=runner,
+    )
+
+    assert code == 0
+    assert runner.calls == [(expected_argv, tmp_path.resolve(), 300)]
+
+
+def test_run_typecheck_exit_codes_errors_timeout_oserror_and_invalid_args(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Type errors -> exit 1
+    err_runner = RecordingToolRunner(
+        subprocess.CompletedProcess(args=[], returncode=1, stdout="src/a.py:1: error", stderr="")
+    )
+    assert (
+        run_typecheck.main(
+            ["--checker", "ty", "--root", str(tmp_path)],
+            which=_fake_which({"ty": "/bin/ty"}),
+            runner=err_runner,
+        )
+        == 1
+    )
+    assert "src/a.py:1: error" in capsys.readouterr().out
+
+    # Unavailable tool -> exit 1
+    assert (
+        run_typecheck.main(
+            ["--root", str(tmp_path)],
+            which=_fake_which({}),
+            runner=RecordingToolRunner(),
+        )
+        == 1
+    )
+    assert "ty" in capsys.readouterr().out
+
+    assert (
+        run_typecheck.main(
+            ["--checker", "basedpyright", "--root", str(tmp_path)],
+            which=_fake_which({"ty": "/bin/ty"}),
+            runner=RecordingToolRunner(),
+        )
+        == 1
+    )
+    assert "basedpyright" in capsys.readouterr().out
+
+    # TimeoutExpired -> exit 1
+    timeout_runner = RecordingToolRunner(subprocess.TimeoutExpired(["/bin/ty", "check"], 300))
+    assert (
+        run_typecheck.main(
+            ["--root", str(tmp_path)],
+            which=_fake_which({"ty": "/bin/ty"}),
+            runner=timeout_runner,
+        )
+        == 1
+    )
+    assert "timed out" in capsys.readouterr().out
+
+    # OSError -> exit 1
+    oserror_runner = RecordingToolRunner(OSError("permission denied"))
+    assert (
+        run_typecheck.main(
+            ["--root", str(tmp_path)],
+            which=_fake_which({"ty": "/bin/ty"}),
+            runner=oserror_runner,
+        )
+        == 1
+    )
+    assert "OSError" in capsys.readouterr().out
+
+    # Invalid CLI arguments or missing root -> exit 2
+    assert run_typecheck.main(["--checker", "mypy", "--root", str(tmp_path)]) == 2
+    assert run_typecheck.main(["--root", str(tmp_path / "does-not-exist")]) == 2
+
+
+def test_run_typecheck_uses_shell_false_and_timeout_300(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[dict[str, object]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured.append({"argv": argv, **kwargs})
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    code = run_typecheck.main(
+        ["--root", str(tmp_path)],
+        which=_fake_which({"ty": "/bin/ty"}),
+    )
+
+    assert code == 0
+    assert len(captured) == 1
+    assert captured[0]["argv"] == ["/bin/ty", "check"]
+    assert captured[0]["shell"] is False
+    assert captured[0]["timeout"] == 300
+    assert captured[0]["cwd"] == tmp_path.resolve()
+
+
+# audit_deps with osv-scanner (TOOL-03)
+
+
+def _osv_scanner_json(
+    packages: list[dict[str, object]],
+) -> str:
+    return json.dumps(
+        {
+            "results": [
+                {
+                    "source": {"path": "uv.lock", "type": "lockfile"},
+                    "packages": packages,
+                }
+            ]
+        }
+    )
+
+
+def test_audit_prefers_osv_scanner_and_converts_json_to_reported_vulnerabilities(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lockfile = write(tmp_path / "uv.lock", "version = 1\n")
+
+    # Clean osv-scanner result
+    clean_runner = FakeRunner(Completed(0, json.dumps({"results": []})))
+    code_clean = audit_deps.main(
+        [],
+        tmp_path,
+        runner=clean_runner,
+        which=_fake_which({"osv-scanner": "/usr/bin/osv-scanner"}),
+    )
+    out_clean = capsys.readouterr().out
+    assert code_clean == 0
+    assert OK_BANNER in out_clean
+    assert clean_runner.calls == [
+        ["/usr/bin/osv-scanner", "scan", "--format", "json", "--lockfile", str(lockfile)]
+    ]
+
+    # Vulnerable package converted from osv-scanner JSON
+    osv_payload = _osv_scanner_json(
+        [
+            {
+                "package": {"name": "Pillow", "version": "13.0.0", "ecosystem": "PyPI"},
+                "vulnerabilities": [
+                    {
+                        "id": "GHSA-xxxx-yyyy-zzzz",
+                        "aliases": ["CVE-2026-137940"],
+                        "affected": [
+                            {
+                                "package": {"name": "Pillow", "ecosystem": "PyPI"},
+                                "ranges": [
+                                    {
+                                        "type": "ECOSYSTEM",
+                                        "events": [{"introduced": "0"}, {"fixed": "13.0.1"}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    )
+    vuln_runner = FakeRunner(Completed(1, osv_payload))
+    code_vuln = audit_deps.main(
+        [],
+        tmp_path,
+        runner=vuln_runner,
+        which=_fake_which({"osv-scanner": "/usr/bin/osv-scanner"}),
+    )
+    out_vuln = capsys.readouterr().out
+    assert code_vuln == 1
+    assert FAIL_BANNER in out_vuln
+    assert "Pillow" in out_vuln
+    assert "GHSA-xxxx-yyyy-zzzz" in out_vuln
+    assert "13.0.1" in out_vuln
+
+
+def test_audit_osv_scanner_applies_waivers_with_full_governance(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    today = date(2026, 6, 1)
+    write(tmp_path / "uv.lock", "version = 1\n")
+    _write_waiver_config(
+        tmp_path,
+        """
+[[audit.exceptions]]
+id = "CVE-2026-137940"
+reason = "No upstream fix yet for pillow"
+expires_at = "2026-06-30"
+package = "pillow"
+adr = "docs/adr/0072-audit-deps-waivers.md"
+""",
+    )
+
+    # Unfixed vulnerability covered by alias + PEP503 package -> passes with waiver
+    unfixed_payload = _osv_scanner_json(
+        [
+            {
+                "package": {"name": "Pillow", "version": "13.0.0", "ecosystem": "PyPI"},
+                "vulnerabilities": [
+                    {
+                        "id": "GHSA-xxxx-yyyy-zzzz",
+                        "aliases": ["CVE-2026-137940"],
+                        "affected": [
+                            {
+                                "package": {"name": "pillow", "ecosystem": "PyPI"},
+                                "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    )
+    code_ok = audit_deps.main(
+        [],
+        tmp_path,
+        runner=FakeRunner(Completed(1, unfixed_payload)),
+        today=today,
+        which=_fake_which({"osv-scanner": "/usr/bin/osv-scanner"}),
+    )
+    out_ok = capsys.readouterr().out
+    assert code_ok == 0
+    assert OK_BANNER in out_ok
+    assert "AUDIT EXCEPTION: id=CVE-2026-137940" in out_ok
+
+    # Fixed version available while only_when_unfixed=true -> fails closed
+    fixed_payload = _osv_scanner_json(
+        [
+            {
+                "package": {"name": "Pillow", "version": "13.0.0", "ecosystem": "PyPI"},
+                "vulnerabilities": [
+                    {
+                        "id": "GHSA-xxxx-yyyy-zzzz",
+                        "aliases": ["CVE-2026-137940"],
+                        "affected": [
+                            {
+                                "package": {"name": "Pillow", "ecosystem": "PyPI"},
+                                "ranges": [
+                                    {
+                                        "type": "ECOSYSTEM",
+                                        "events": [{"introduced": "0"}, {"fixed": "13.0.1"}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    )
+    code_fixed = audit_deps.main(
+        [],
+        tmp_path,
+        runner=FakeRunner(Completed(1, fixed_payload)),
+        today=today,
+        which=_fake_which({"osv-scanner": "/usr/bin/osv-scanner"}),
+    )
+    out_fixed = capsys.readouterr().out
+    assert code_fixed == 1
+    assert FAIL_BANNER in out_fixed
+    assert "13.0.1" in out_fixed
+
+
+def test_audit_force_pip_audit_and_fallback_when_osv_absent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tmp_path / "uv.lock", "version = 1\n")
+
+    # --force-pip-audit bypasses osv-scanner even when present
+    forced_runner = FakeRunner(OK, Completed(0, "No known vulnerabilities found"))
+    code_forced = audit_deps.main(
+        ["--force-pip-audit"],
+        tmp_path,
+        runner=forced_runner,
+        which=_fake_which({"osv-scanner": "/usr/bin/osv-scanner"}),
+    )
+    assert code_forced == 0
+    assert forced_runner.calls[0][:3] == ["uv", "export", "--frozen"]
+    assert forced_runner.calls[1][:4] == ["uv", "run", "--frozen", "pip-audit"]
+    capsys.readouterr()
+
+    # Absent osv-scanner falls back to pip-audit
+    fallback_runner = FakeRunner(OK, Completed(0, "No known vulnerabilities found"))
+    code_fb = audit_deps.main(
+        [],
+        tmp_path,
+        runner=fallback_runner,
+        which=lambda _name: None,
+    )
+    assert code_fb == 0
+    assert fallback_runner.calls[0][:3] == ["uv", "export", "--frozen"]
+    assert fallback_runner.calls[1][:4] == ["uv", "run", "--frozen", "pip-audit"]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "output"),
+    [
+        (1, "Post https://api.osv.dev/v1/querybatch: dial tcp: lookup api.osv.dev: no such host"),
+        (124, "osv-scanner: timed out after 280s"),
+        (0, "{not-valid-json"),
+        (0, ""),
+        (1, json.dumps({"results": []})),
+        (2, json.dumps({"results": []})),
+    ],
+)
+def test_audit_osv_scanner_fails_explicitly_on_offline_or_invalid_json(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    returncode: int,
+    output: str,
+) -> None:
+    write(tmp_path / "uv.lock", "version = 1\n")
+    runner = FakeRunner(Completed(returncode, output))
+
+    code = audit_deps.main(
+        [],
+        tmp_path,
+        runner=runner,
+        which=_fake_which({"osv-scanner": "/usr/bin/osv-scanner"}),
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1
+    assert FAIL_BANNER in out
+
+
+def test_audit_subprocess_runner_uses_shell_false_and_audit_timeout_for_osv_scanner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[dict[str, object]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured.append({"argv": argv, **kwargs})
+        return subprocess.CompletedProcess(
+            args=argv, returncode=0, stdout='{"results": []}', stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    lockfile = tmp_path / "uv.lock"
+
+    res = audit_deps.subprocess_runner(tmp_path)(
+        ["/usr/bin/osv-scanner", "scan", "--format", "json", "--lockfile", str(lockfile)]
+    )
+
+    assert res.returncode == 0
+    assert len(captured) == 1
+    assert captured[0]["shell"] is False
+    assert captured[0]["timeout"] == audit_deps.AUDIT_TIMEOUT
+
+
+# pack.toml & preserved stdlib-only scripts (TOOL-03)
+
+
+def test_python_pack_py_types_points_to_run_typecheck_and_preserves_9_gates() -> None:
+    pack = config.load_pack(config.REPO_ROOT, "python")
+    gate_names = tuple(g.name for g in pack.gates)
+    assert gate_names == (
+        "py-format",
+        "py-lint",
+        "py-types",
+        "py-tests",
+        "py-audit",
+        "py-determinism",
+        "py-test-integrity",
+        "py-comments",
+        "py-alembic",
+    )
+
+    py_types = next(g for g in pack.gates if g.name == "py-types")
+    assert py_types.command == ("python", "harness/packs/python/scripts/run_typecheck.py")
+    assert py_types.group == "stack"
+    assert py_types.fast is False
+    assert py_types.timeout == 300
+    assert py_types.requires_glob == "**/*.py"
+
+
+@pytest.mark.parametrize(
+    ("gate_name", "script_name"),
+    [
+        ("py-determinism", "check_test_determinism.py"),
+        ("py-test-integrity", "check_test_integrity.py"),
+        ("py-comments", "verificar_comentarios.py"),
+        ("py-alembic", "check_alembic_migrations.py"),
+    ],
+)
+def test_python_pack_stdlib_scripts_remain_intact_and_stdlib_only(
+    gate_name: str,
+    script_name: str,
+) -> None:
+    script_path = config.REPO_ROOT / "harness" / "packs" / "python" / "scripts" / script_name
+    assert script_path.is_file()
+    source = script_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imported_roots: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_roots.add(node.module.split(".")[0])
+
+    assert imported_roots <= set(sys.stdlib_module_names)
+    for forbidden in ("osv-scanner", "basedpyright", "npx -y", "@latest"):
+        assert forbidden not in source
+
+    pack = config.load_pack(config.REPO_ROOT, "python")
+    gate = next(g for g in pack.gates if g.name == gate_name)
+    assert gate.command == ("python", f"harness/packs/python/scripts/{script_name}")
