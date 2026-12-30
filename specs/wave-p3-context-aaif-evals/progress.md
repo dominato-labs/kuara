@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P3
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3; Fatias 1, 2, 3, 4 e 5 (`1.1`, `1.2`, `2.1`, `3.1`, `4.1`, `4.2`, `5.1`, `5.2` — `check_structure.py` com orçamento agregado `48KB/6.5KB`, polaridade obrigatória, AAIF/`skills-ref` opcional, `STRUCTURE VALID` e `test_init.py` ajustado)
-- **Em andamento:** Fatia 6 (`6.1` e `6.2`) — Delta Specs em `validate_spec.py` e `docs/solutions/`
-- **Bloqueios e anti-loop:** `check_controls.py` sinaliza `scripts/harness/check_structure.py` modificado até a selagem humana única em `8.2` (`check_tamper.py --update`) — esperado pelo plano
-- **Próximo passo:** Commitar Fatia 5 e executar Fatia 6 (`6.1` Red + `6.2` Green)
+- **Concluído:** Gates 1–3; Fatias 1, 2, 3, 4, 5 e 6 (`1.1`, `1.2`, `2.1`, `3.1`, `4.1`, `4.2`, `5.1`, `5.2`, `6.1`, `6.2` — Delta Specs brownfield `## ADDED`/`## MODIFIED`/`## REMOVED` e `delta_sections` em `validate_spec.py` standalone + `docs/solutions/{README,_template}.md` em PT-BR)
+- **Em andamento:** nenhuma (pronto para Fatia 7)
+- **Bloqueios e anti-loop:** `check_controls.py` sinaliza `scripts/harness/check_structure.py` e `scripts/harness/validate_spec.py` modificados até a selagem humana única em `8.2` (`check_tamper.py --update`) — esperado pelo plano
+- **Próximo passo:** Executar Fatia 7 (`7.1`) — suíte determinística offline `tests/skill_evals/` (`52/52` skills)
 
 ## Gates
 

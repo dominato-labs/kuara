@@ -69,13 +69,13 @@ Regras do plano:
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 2.3, 3.4_
     - _Depende de: 5.1_
 
-- [ ] 6. Delta Specs Brownfield em `scripts/harness/validate_spec.py` e camada fria `docs/solutions/` (`P3.3`)
-  - [ ] 6.1 Escrever testes (Red) para Delta Specs em `tests/harness/test_validate_spec.py` e para `docs/solutions/` em `tests/harness/test_check_structure.py`
+- [x] 6. Delta Specs Brownfield em `scripts/harness/validate_spec.py` e camada fria `docs/solutions/` (`P3.3`)
+  - [x] 6.1 Escrever testes (Red) para Delta Specs em `tests/harness/test_validate_spec.py` e para `docs/solutions/` em `tests/harness/test_check_structure.py`
     - Cobrir seções `## ADDED`, `## MODIFIED` e `## REMOVED` (válidas, vazias, duplicadas, extração `delta_sections` em `--json`, standalone `python -I -X utf8` e regressão das `5` specs existentes) e presença/validação de `docs/solutions/README.md` e `docs/solutions/_template.md`.
     - Demo: `uv run pytest tests/harness/test_validate_spec.py -k delta` falha confirmando Red.
     - _Requisitos: 4.1, 4.2, 4.3, 4.4, 4.5_
     - _Depende de: 5.2_
-  - [ ] 6.2 Implementar Delta Specs em `scripts/harness/validate_spec.py` (standalone `stdlib-only`) e criar `docs/solutions/` em PT-BR (Green)
+  - [x] 6.2 Implementar Delta Specs em `scripts/harness/validate_spec.py` (standalone `stdlib-only`) e criar `docs/solutions/` em PT-BR (Green)
     - Adicionar validação de `## ADDED`/`## MODIFIED`/`## REMOVED` sem novos imports externos mantendo `python -I -X utf8` e materialização em `_build_backend.py`; criar `docs/solutions/README.md` e `docs/solutions/_template.md` em PT-BR.
     - Demo: `uv run pytest tests/harness/test_validate_spec.py tests/harness/test_packaging_cli.py`, `uv run python scripts/harness/validate_spec.py --all` e `uv run python scripts/harness/verify.py --fast` retornam código `0`.
     - _Requisitos: 4.1, 4.2, 4.3, 4.4, 4.5_

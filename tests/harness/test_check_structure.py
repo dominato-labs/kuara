@@ -2752,3 +2752,30 @@ def test_skills_ref_prefer_binary_and_fallback_stdlib(tmp_path: Path) -> None:
     assert len(timeout_errors) == 1
     assert "demo" in timeout_errors[0]
     assert "timed out" in timeout_errors[0].lower() or "timeout" in timeout_errors[0].lower()
+
+
+# --- Fatia 6: Camada fria docs/solutions/ (P3.3) ---
+
+
+def test_docs_solutions_structure_is_valid() -> None:
+    solutions_dir = cs.REPO_ROOT / "docs" / "solutions"
+    readme_path = solutions_dir / "README.md"
+    template_path = solutions_dir / "_template.md"
+
+    assert readme_path.is_file(), "docs/solutions/README.md is missing"
+    assert template_path.is_file(), "docs/solutions/_template.md is missing"
+
+    readme_text = readme_path.read_text(encoding="utf-8")
+    template_text = template_path.read_text(encoding="utf-8")
+
+    assert "AAAA-MM-DD" in readme_text
+    assert "researcher" in readme_text
+    assert "planner" in readme_text
+    assert "PII" in readme_text
+    assert "segredo" in readme_text.lower()
+
+    for heading in ("Sintoma", "Causa Raiz", "Solução Aplicada", "Verificação", "Prevenção"):
+        assert heading in template_text, f"docs/solutions/_template.md missing `{heading}`"
+
+    assert cs.check_references(cs.REPO_ROOT) == []
+    assert cs.check_all(cs.REPO_ROOT) == []
