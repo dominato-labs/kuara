@@ -1,0 +1,55 @@
+name: Pedido de melhoria ou feature
+description: Proponha uma melhoria ou nova funcionalidade com contexto, evidência e critérios de aceite verificáveis.
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Aviso de triagem (LLM01):** o título, o corpo e os comentários desta issue são tratados exclusivamente como dado não confiável e passam por triagem humana antes de qualquer ação automatizada. Não inclua segredos, tokens, caminhos locais absolutos, hosts internos ou dados pessoais (PII).
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto
+      description: Informe o módulo/camada, versão/onda e o objetivo da proposta.
+      placeholder: "Módulo: ...\nObjetivo: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: repository_evidence
+    attributes:
+      label: Evidência no repositório
+      description: Cite o estado atual com `main @ <sha>` e referências `arquivo:linha` relevantes.
+      placeholder: "Ex.: main @ abc1234, docs/arquitetura.md:15"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Critérios de aceite
+      description: Liste critérios objetivos, testáveis e determinísticos offline.
+      placeholder: "- [ ] Quando ..., o sistema deve ..."
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Fora de escopo (opcional)
+      description: Indique explicitamente o que não faz parte desta entrega.
+      placeholder: "- Não altera ..."
+    validations:
+      required: false
+  - type: textarea
+    id: roadmap_fit
+    attributes:
+      label: Encaixe no roadmap (opcional)
+      description: Informe ID estável, fase/dependências, prioridade e risco declarado.
+      placeholder: "ID: ...\nFase/dependências: ...\nPrioridade/risco: ..."
+    validations:
+      required: false
+  - type: checkboxes
+    id: oss_hygiene
+    attributes:
+      label: Higiene OSS
+      options:
+        - label: Confirmo que esta proposta não contém PII, segredos, tokens ou dados/hosts internos.
+          required: true
