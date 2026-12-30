@@ -4,6 +4,20 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.5.0] - 2026-12-30
+
+### Adicionado
+
+- **Reorganização dos 16 packs em 3 camadas e aliases retroativos (`docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md`):** separa os packs em Camada 1 (`harness/packs/`, `10` Core Packs agnósticos de vendor com consolidação `ai-agents`), Camada 2 (`harness/policies/`, `2` Policies declarativas `research` e `release` ativadas via `[policies.research]` / `[policies.release]`, padrão `enabled = false`) e Camada 3 (`harness/packs-contrib/`, `3` Contrib Packs `azure-cloud`, `databricks`, `bi-pbip`), com deduplicação e compatibilidade retroativa em `scripts/harness/config.py`, `scripts/harness/init.py`, `scripts/harness/verify.py` e `scripts/harness/check_structure.py`.
+- **Gate AST `bff-security` e runner multi-lockfile `node`:** adiciona `harness/packs/web-bff/scripts/check_bff_security.py` (`stdlib-only`, verificando prefixo `__Host-`, flags `HttpOnly`/`Secure`, CSRF e armazenamento de JWT) e `harness/packs/node/scripts/run_node_gate.py` (`pnpm`, `yarn`, `bun`, `npm` com detecção via `detect_node_package_manager` e skip limpo de scripts opcionais ausentes).
+- **Verificação TOFU offline de schemas MCP (`MCP-02`):** adiciona `"remote-https-unpinned"` a `PINNING_MODES`, implementa `compute_tools_list_sha256`, `load_mcp_schemas_lock` (*fail-closed* contra symlinks, traversal e lockfiles `> 1 MiB`) e `verify_mcp_schemas` em `scripts/harness/mcp_catalog.py`, além das flags `--verify-mcp-schemas` e `--mcp-payloads-dir` em `scripts/harness/doctor.py`.
+
+### Alterado
+
+- **Desacoplamento `MCP-03` e heurísticas de `catalog.py`:** remove `microsoft-learn` de `terraform` e `databricks-*` de `data-engineering`/`data-contracts`; corrige falsos positivos/negativos em `scripts/harness/catalog.py` (`*.py` avulsos, `poetry.lock`/`Pipfile`, `@angular/core`/`angular.json`, `web-bff` standalone, `*.tofu`, YAML sem marcador ODCS, novos SDKs de IA e `"fabric"` genérico) e atualiza globs de `terraform.md` e `databricks.md` e tradução PT-BR de `py-alembic`.
+- **Classificação honesta em `harness/mcp-catalog.toml`:** reclassifica os `7` servidores `streamable-http` sem snapshot SHA-256 em disco para `"remote-https-unpinned"`.
+- **Cobertura anti-tamper, release e documentação:** amplia `scripts/harness/_guards_integrity.py` para proteger `.harness/policies` e `.claude/rules/policies` em repositórios consumidores, inclui `"harness/packs-contrib/"` e `"harness/policies/"` em `harness/policies/release/scripts/check_changelog.py`, e sincroniza `README.md`, `docs/CATALOG.md` e manifestos para `0.5.0` (`ADR-0007`).
+
 ## [0.4.0] - 2026-12-30
 
 ### Adicionado

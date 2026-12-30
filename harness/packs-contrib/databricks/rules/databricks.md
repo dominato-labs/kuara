@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "databricks.yml, resources/**/*.yml, resources/**/*.yaml, **/*.py, **/*.sql"
+globs: "databricks.yml, resources/**/*.yml, resources/**/*.yaml, **/*.sql"
 description: "Diretrizes Databricks Lakehouse: Unity Catalog, DABs, Serverless, FinOps, Lakeflow Connect, Terraform, System Tables e LGPD."
 ---
 

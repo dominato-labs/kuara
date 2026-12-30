@@ -16,8 +16,8 @@ Agentes pesquisam somente em dois lugares:
 
 ## Como o hook aplica a política
 
-O hook `PreToolUse` do pack `research-guard`
-(`harness/packs/research-guard/scripts/research_guard.py`) avalia cada chamada de ferramenta:
+O hook `PreToolUse` da política `research`
+(`harness/policies/research/scripts/research_guard.py`) avalia cada chamada de ferramenta:
 
 - `search_web` e outras buscas web são sempre negadas: um buscador está fora da lista por
   definição.

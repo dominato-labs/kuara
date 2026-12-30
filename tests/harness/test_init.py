@@ -176,15 +176,31 @@ def test_pack_hooks_are_registered_without_double_quotes(tmp_path: Path) -> None
     assert run_init(target, "--packs", "research-guard") == 0
 
     data = json.loads((target / ".agents" / "hooks.json").read_text(encoding="utf-8"))
-    entry = data["pack-research-guard"]["PreToolUse"][0]
+    entry = data["policy-research"]["PreToolUse"][0]
     command = entry["hooks"][0]["command"]
     assert entry["matcher"] == ""
-    assert command.startswith("python ../.harness/packs/research-guard/")
+    assert command.startswith("python ../.harness/policies/research/")
     assert '"' not in command
     assert (target / ".agents" / Path(command.split()[1])).resolve().is_file()
     links = (target / "docs" / "links.txt").read_text(encoding="utf-8")
     assert all(line.startswith("#") for line in links.splitlines() if line.strip())
     assert data["harness-guards"] == template_hooks()["harness-guards"]
+
+
+def test_init_accepts_legacy_ai_pack_aliases(tmp_path: Path) -> None:
+    target = make_target(tmp_path, "legacy-ai")
+
+    assert run_init(target, "--packs", "ai-engineering,chatbot-agents") == 0
+
+    cfg = config.load(target / ".harness" / "config.toml", harness_root=SOURCE)
+    assert cfg.packs == ("ai-agents",)
+    assert (target / ".harness" / "packs" / "ai-agents" / "pack.toml").is_file()
+    assert not (target / ".harness" / "packs" / "ai-engineering").exists()
+    assert not (target / ".harness" / "packs" / "chatbot-agents").exists()
+    assert (target / ".agents" / "rules" / "ai-agents.md").is_file()
+    assert (target / ".agents" / "skills" / "anthropic-claude-api" / "SKILL.md").is_file()
+    assert (target / ".agents" / "skills" / "chatbot-context-memory" / "SKILL.md").is_file()
+    assert check_structure.check_all(target) == []
 
 
 def test_terraform_pack_init_projects_rule_and_hook(tmp_path: Path) -> None:
@@ -594,7 +610,7 @@ def test_init_handles_retired_pack_entries(
     pack_group_kept: bool,
 ) -> None:
     target = make_target(tmp_path)
-    assert run_init(target, "--packs", "research-guard") == 0
+    assert run_init(target, "--packs", "terraform") == 0
     write_hooks(target, with_third_party(read_hooks(target)))
     capsys.readouterr()
 
@@ -602,7 +618,7 @@ def test_init_handles_retired_pack_entries(
 
     assert f"{status}: {HOOKS_REL}" in capsys.readouterr().out
     doc = read_hooks(target)
-    assert ("pack-research-guard" in doc) is pack_group_kept
+    assert ("pack-terraform" in doc) is pack_group_kept
     assert doc["meu-grupo"] == THIRD_PARTY_GROUP
 
 
@@ -1350,28 +1366,30 @@ def test_init_dotdir_omits_init_and_catalog_from_runtime(tmp_path: Path) -> None
 
 def test_init_dotdir_pack_omits_rules_dir_and_rewrites_pack_toml(tmp_path: Path) -> None:
     target = make_target(tmp_path)
-    source_pack_bytes = (SOURCE / "harness" / "packs" / "research-guard" / "pack.toml").read_bytes()
+    source_policy_bytes = (
+        SOURCE / "harness" / "policies" / "research" / "policy.toml"
+    ).read_bytes()
 
     assert run_init(target, "--packs", "python,research-guard") == 0
 
     assert not (target / ".harness" / "packs" / "python" / "rules").exists()
-    assert not (target / ".harness" / "packs" / "research-guard" / "rules").exists()
+    assert not (target / ".harness" / "policies" / "research" / "rules").exists()
     assert (target / ".agents" / "rules" / "python.md").is_file()
     assert (target / ".agents" / "rules" / "research-policy.md").is_file()
     assert (
-        target / ".harness" / "packs" / "research-guard" / "scripts" / "research_guard.py"
+        target / ".harness" / "policies" / "research" / "scripts" / "research_guard.py"
     ).is_file()
     py_pack = (target / ".harness" / "packs" / "python" / "pack.toml").read_text(encoding="utf-8")
-    rg_pack = (target / ".harness" / "packs" / "research-guard" / "pack.toml").read_text(
+    rg_policy = (target / ".harness" / "policies" / "research" / "policy.toml").read_text(
         encoding="utf-8"
     )
     assert ".harness/packs/python/scripts/" in py_pack
     assert not re.search(r"(?<![.\w/])harness/packs/python/scripts/", py_pack)
-    assert "../.harness/packs/research-guard/scripts/research_guard.py" in rg_pack
-    assert not re.search(r"(?<![.\w/])harness/packs/research-guard/", rg_pack)
+    assert "../.harness/policies/research/scripts/research_guard.py" in rg_policy
+    assert not re.search(r"(?<![.\w/])harness/policies/research/", rg_policy)
     assert (
-        SOURCE / "harness" / "packs" / "research-guard" / "pack.toml"
-    ).read_bytes() == source_pack_bytes
+        SOURCE / "harness" / "policies" / "research" / "policy.toml"
+    ).read_bytes() == source_policy_bytes
 
 
 def test_init_dotdir_creates_zero_root_scripts_or_harness_dirs(tmp_path: Path) -> None:
@@ -1469,11 +1487,13 @@ def _seed_legacy_consumer(target: Path, *, harness_toml_text: str | None = None)
     (target / "harness" / "catalog.toml").write_bytes(
         (SOURCE / "harness" / "catalog.toml").read_bytes()
     )
+    rg_legacy_dir = target / "harness" / "packs" / "research-guard"
     shutil.copytree(
-        SOURCE / "harness" / "packs" / "research-guard",
-        target / "harness" / "packs" / "research-guard",
+        SOURCE / "harness" / "policies" / "research",
+        rg_legacy_dir,
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    (rg_legacy_dir / "policy.toml").rename(rg_legacy_dir / "pack.toml")
     cfg_text = (
         harness_toml_text
         if harness_toml_text is not None
@@ -1511,7 +1531,15 @@ def test_init_detects_legacy_layout_and_plans_migration(tmp_path: Path) -> None:
     target = make_target(tmp_path)
     _seed_legacy_consumer(target)
 
-    actions = init.plan(SOURCE, init.Options(target=target, packs=("research-guard",), force=True))
+    actions = init.plan(
+        SOURCE,
+        init.Options(
+            target=target,
+            policies=config.PoliciesConfig(research=True),
+            policies_explicit=True,
+            force=True,
+        ),
+    )
     by_path = {action.path: action.status for action in actions}
 
     assert by_path[".harness/config.toml"] == "migrate"
@@ -1578,9 +1606,9 @@ def test_init_migration_preserves_third_party_hooks_and_upgrades_kit_hooks(
     doc = read_hooks(target)
     assert doc["meu-grupo"] == THIRD_PARTY_GROUP
     pre_cmd = doc["harness-guards"]["PreToolUse"][0]["hooks"][0]["command"]
-    pack_cmd = doc["pack-research-guard"]["PreToolUse"][0]["hooks"][0]["command"]
+    pack_cmd = doc["policy-research"]["PreToolUse"][0]["hooks"][0]["command"]
     assert pre_cmd == "python ../.harness/runtime/cli.py hook pre --agent antigravity"
-    assert pack_cmd == "python ../.harness/packs/research-guard/scripts/research_guard.py"
+    assert pack_cmd == "python ../.harness/policies/research/scripts/research_guard.py"
     assert check_structure.check_all(target) == []
 
 
@@ -1943,9 +1971,9 @@ def _find_legacy_consumer_md_violations(
 def test_init_all_packs_and_skills_no_legacy_refs_and_idempotent(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Req 4.4 (K-01): install all 16 packs and all non-meta skills, verify no leaks, init x2."""
+    """Install all 13 packs, both policies and all non-meta skills, verify no leaks, init x2."""
     all_packs = sorted(config.SUPPORTED_PACKS)
-    assert len(all_packs) == 16
+    assert len(all_packs) == 13
     cat = config.load_catalog(SOURCE)
     non_meta_skills = sorted(name for name, spec in cat.skills.items() if spec.regime != "meta")
     assert len(non_meta_skills) >= 40
@@ -1957,7 +1985,7 @@ def test_init_all_packs_and_skills_no_legacy_refs_and_idempotent(
             "--profile",
             "3",
             "--packs",
-            ",".join(all_packs),
+            ",".join([*all_packs, "research-guard", "release-craft"]),
             "--skills",
             ",".join(non_meta_skills),
         )
@@ -1991,7 +2019,7 @@ def test_init_all_packs_and_skills_no_legacy_refs_and_idempotent(
             "--profile",
             "3",
             "--packs",
-            ",".join(all_packs),
+            ",".join([*all_packs, "research-guard", "release-craft"]),
             "--skills",
             ",".join(non_meta_skills),
         )
@@ -2062,7 +2090,7 @@ def test_init_agent_claude_projects_single_dotdir_and_claude_layout(tmp_path: Pa
     assert (target / ".harness" / "config.toml").is_file()
     assert (target / ".harness" / "baseline.json").is_file()
     assert (target / ".harness" / "packs" / "python" / "pack.toml").is_file()
-    assert (target / ".harness" / "packs" / "research-guard" / "pack.toml").is_file()
+    assert (target / ".harness" / "policies" / "research" / "policy.toml").is_file()
 
     assert not (target / ".agents").exists()
     assert (target / "AGENTS.md").is_file()
@@ -2073,7 +2101,7 @@ def test_init_agent_claude_projects_single_dotdir_and_claude_layout(tmp_path: Pa
     for rule in PROJECT_RULE_FILES:
         assert (target / ".claude" / "rules" / "project" / rule).is_file()
     assert (target / ".claude" / "rules" / "packs" / "python.md").is_file()
-    assert (target / ".claude" / "rules" / "packs" / "research-policy.md").is_file()
+    assert (target / ".claude" / "rules" / "policies" / "research-policy.md").is_file()
     for agent_file in CORE_AGENT_FILES:
         assert (target / ".claude" / "agents" / agent_file).is_file()
     for skill in CORE_SKILL_DIRS:
@@ -2168,7 +2196,7 @@ def test_init_claude_transforms_rules_agents_and_pack_hooks(tmp_path: Path) -> N
         pre_cmds
     )
     assert (
-        'python "${CLAUDE_PROJECT_DIR}/.harness/packs/research-guard/scripts/research_guard.py"'
+        'python "${CLAUDE_PROJECT_DIR}/.harness/policies/research/scripts/research_guard.py"'
         " --agent claude"
     ) in pre_cmds
     for event_name, cli_event in (
@@ -2416,7 +2444,7 @@ def test_init_all_packs_and_skills_claude_and_all_no_legacy_refs_and_idempotent(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agent: str
 ) -> None:
     all_packs = sorted(config.SUPPORTED_PACKS)
-    assert len(all_packs) == 16
+    assert len(all_packs) == 13
     cat = config.load_catalog(SOURCE)
     non_meta_skills = sorted(name for name, spec in cat.skills.items() if spec.regime != "meta")
     assert len(non_meta_skills) >= 40
@@ -2429,7 +2457,7 @@ def test_init_all_packs_and_skills_claude_and_all_no_legacy_refs_and_idempotent(
         "--profile",
         "3",
         "--packs",
-        ",".join(all_packs),
+        ",".join([*all_packs, "research-guard", "release-craft"]),
         "--skills",
         ",".join(non_meta_skills),
     )
@@ -2511,7 +2539,7 @@ def test_init_default_thin_repo_skips_runtime_and_writes_kuara_hooks(tmp_path: P
     assert (target / ".harness" / "baseline.json").is_file()
     assert (target / ".harness" / "catalog.toml").is_file()
     assert (
-        target / ".harness" / "packs" / "research-guard" / "scripts" / "research_guard.py"
+        target / ".harness" / "policies" / "research" / "scripts" / "research_guard.py"
     ).is_file()
     assert not (target / ".harness" / "packs" / "python").exists()
     for stem in ("anti-patterns", "product", "structure", "tech"):
@@ -2533,8 +2561,8 @@ def test_init_default_thin_repo_skips_runtime_and_writes_kuara_hooks(tmp_path: P
     )
     assert ag_hooks["harness-stop"]["Stop"][0]["command"] == "kuara hook stop --agent antigravity"
     assert (
-        ag_hooks["pack-research-guard"]["PreToolUse"][0]["hooks"][0]["command"]
-        == "python ../.harness/packs/research-guard/scripts/research_guard.py"
+        ag_hooks["policy-research"]["PreToolUse"][0]["hooks"][0]["command"]
+        == "python ../.harness/policies/research/scripts/research_guard.py"
     )
     assert check_structure.check_all(target) == []
     assert check_tamper.verify(target) == []
@@ -2567,7 +2595,7 @@ def test_init_vendored_copies_runtime_and_wires_runtime_cli_hooks(tmp_path: Path
         ).read_bytes()
     assert (target / ".harness" / "core.toml").is_file()
     assert (
-        target / ".harness" / "packs" / "research-guard" / "scripts" / "research_guard.py"
+        target / ".harness" / "policies" / "research" / "scripts" / "research_guard.py"
     ).is_file()
 
     ag_hooks = json.loads((target / ".agents" / "hooks.json").read_text(encoding="utf-8"))

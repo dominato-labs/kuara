@@ -4,3 +4,11 @@ description = "Fronteira Backend-for-Frontend (BFF), sessoes OAuth/OIDC com cook
 rules = ["rules/web-bff.md"]
 skills = ["modular-monolith-bff", "auth-bff-oauth"]
 recommended_mcps = ["playwright-qa-isolated"]
+
+[[gates]]
+name = "bff-security"
+command = ["python", "harness/packs/web-bff/scripts/check_bff_security.py"]
+hint = "Corrija cookies de sessao sem prefixo __Host- ou sem HttpOnly/Secure, desativacao de CSRF ou gravacao de JWT/tokens em localStorage/sessionStorage."
+group = "stack"
+fast = true
+timeout = 60

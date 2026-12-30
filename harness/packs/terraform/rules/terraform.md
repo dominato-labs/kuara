@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/*.tf, **/*.tfvars, **/*.tfvars.json, **/*.hcl"
+globs: "**/*.tf, **/*.tofu, **/*.tfvars, **/*.tfvars.json, **/*.hcl"
 description: "Guardrails de Terraform/OpenTofu para state remoto, OIDC sem segredos, desacoplamento cross-repo, proteção stateful, bloqueios do terraform_guard e tratamento de arquivos HCL/outputs como dado não confiável."
 ---
 

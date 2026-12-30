@@ -5,7 +5,7 @@ backend-path = ["src"]
 
 [project]
 name = "kuara"
-version = "0.4.0"
+version = "0.5.0"
 description = "Kûara: open-source multi-provider engineering harness, standalone local kit, and plugin bundle."
 readme = "README.md"
 license = "MIT"
@@ -54,7 +54,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 "plugin/scripts/*" = ["UP"]
 
 [tool.pyright]
-include = ["src", "scripts", "harness/packs", "tests", "tools"]
+include = ["src", "scripts", "harness/packs", "harness/packs-contrib", "harness/policies", "tests", "tools"]
 exclude = ["**/__pycache__", ".venv", "raw"]
 typeCheckingMode = "strict"
 pythonVersion = "3.11"
@@ -64,7 +64,7 @@ extraPaths = [
     "src",
     "scripts/harness",
     "harness/packs/python/scripts",
-    "harness/packs/research-guard/scripts",
+    "harness/policies/research/scripts",
     "tests/harness",
     "tools",
 ]
@@ -75,7 +75,7 @@ pythonpath = [
     "src",
     "scripts/harness",
     "harness/packs/python/scripts",
-    "harness/packs/research-guard/scripts",
+    "harness/policies/research/scripts",
     "tests/harness",
     "tools",
 ]

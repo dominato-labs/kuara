@@ -15,7 +15,7 @@ import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import config
 import mcp_catalog
@@ -42,26 +42,29 @@ IGNORED_DIRS = frozenset(
     }
 )
 
+NODE_LOCKFILE_ORDER: tuple[tuple[str, Literal["pnpm", "yarn", "bun", "npm"]], ...] = (
+    ("pnpm-lock.yaml", "pnpm"),
+    ("yarn.lock", "yarn"),
+    ("bun.lock", "bun"),
+    ("bun.lockb", "bun"),
+    ("package-lock.json", "npm"),
+)
+
 ROOT_MANIFEST_FILES = (
     "pyproject.toml",
     "requirements.txt",
+    "poetry.lock",
+    "Pipfile",
+    "setup.py",
+    "setup.cfg",
     "package.json",
     "tsconfig.json",
+    "angular.json",
     "databricks.yml",
     "mkdocs.yml",
-    "docs/links.txt",
 )
 
-MANIFEST_BASENAMES = frozenset(
-    {
-        "pyproject.toml",
-        "requirements.txt",
-        "package.json",
-        "tsconfig.json",
-        "databricks.yml",
-        "mkdocs.yml",
-    }
-)
+MANIFEST_BASENAMES = frozenset(ROOT_MANIFEST_FILES)
 
 PACK_EVAL_ORDER = (
     "python",
@@ -70,35 +73,42 @@ PACK_EVAL_ORDER = (
     "web-bff",
     "terraform",
     "azure-cloud",
-    "research-guard",
     "data-engineering",
     "databricks",
     "data-contracts",
     "api-contracts",
     "bi-pbip",
-    "ai-engineering",
-    "chatbot-agents",
+    "ai-agents",
     "github",
-    "release-craft",
 )
 
 PLATFORM_PACKS = frozenset(
-    {"data-engineering", "databricks", "bi-pbip", "chatbot-agents", "terraform", "web-bff"}
+    {"data-engineering", "databricks", "bi-pbip", "ai-agents", "terraform", "web-bff"}
 )
-AUXILIARY_PACKS = frozenset({"github", "research-guard", "release-craft"})
+AUXILIARY_PACKS = frozenset({"github"})
 
-WEB_UI_DEPS = ("react", "next", "vue", "svelte", "astro", "tailwindcss", "vite")
-STRONG_BFF_DEPS = ("next-auth", "@auth/", "authlib", "cookie-parser", "jose")
-SERVER_WEB_DEPS = ("fastapi", "express", "fastify", "nestjs", "@nestjs/")
-AZURE_WORDS = ("azurerm", "azuread", "azapi", "fabric", "azure/login")
-DATA_ENG_DEPS = (
-    "pyspark",
-    "delta-spark",
-    "databricks",
-    "databricks-sdk",
-    "databricks-connect",
-    "dbt-databricks",
+WEB_UI_DEPS = (
+    "react",
+    "next",
+    "vue",
+    "svelte",
+    "astro",
+    "tailwindcss",
+    "vite",
+    "@angular/core",
 )
+STRONG_BFF_DEPS = ("next-auth", "@auth/", "authlib", "python-jose", "cookie-parser", "jose")
+SERVER_WEB_DEPS = ("fastapi", "express", "fastify", "nestjs", "@nestjs/")
+AZURE_WORDS = (
+    "microsoft/fabric",
+    "fabric_workspace",
+    "fabric-cicd",
+    "azurerm",
+    "azuread",
+    "azapi",
+    "azure/login",
+)
+DATA_ENG_DEPS = ("pyspark", "delta-spark")
 DATABRICKS_DEPS = (
     "databricks-sdk",
     "databricks-connect",
@@ -106,17 +116,16 @@ DATABRICKS_DEPS = (
     "databricks-labs-dqx",
 )
 DATA_CONTRACT_DEPS = ("datacontract", "datacontract-cli", "odcs")
-CHATBOT_DEPS = (
-    "langgraph",
-    "autogen",
-    "pyautogen",
-    "crewai",
-    "ag-ui",
-    "openai-agents",
-    "semantic-kernel",
-)
-AI_ENG_DEPS = (
+AI_AGENTS_DEPS = (
     "anthropic",
+    "openai",
+    "google-genai",
+    "@google/genai",
+    "litellm",
+    "pydantic-ai",
+    "smolagents",
+    "mastra",
+    "@ai-sdk/",
     "mcp",
     "fastmcp",
     "@modelcontextprotocol/sdk",
@@ -125,11 +134,23 @@ AI_ENG_DEPS = (
     "qdrant-client",
     "chromadb",
     "llama-index",
+    "langgraph",
+    "autogen",
+    "pyautogen",
+    "crewai",
+    "ag-ui",
+    "openai-agents",
+    "semantic-kernel",
 )
 
 PEP508_NAME_RE = re.compile(r"^\s*([A-Za-z0-9_.-]+)")
 JSON_KEY_RE = re.compile(r'"(@?[A-Za-z0-9_./-]+)"\s*:')
 QUOTED_STR_RE = re.compile(r"""["']([^"'\r\n]{1,128})["']""")
+ODCS_KIND_RE = re.compile(
+    r"^\s*kind\s*:\s*[\"']?DataContract[\"']?(?:\s+#.*|\s*)$",
+    re.MULTILINE,
+)
+ODCS_SPEC_RE = re.compile(r"^\s*dataContractSpecification\s*:", re.MULTILINE)
 
 
 class CatalogError(ValueError):
@@ -180,13 +201,40 @@ def _load_catalog(source: Path) -> Catalog:
         raise CatalogError(str(exc)) from exc
 
 
+def detect_node_package_manager(root: Path) -> Literal["pnpm", "yarn", "bun", "npm"]:
+    """Detect the Node.js package manager from lockfiles in `root`."""
+    for filename, manager in NODE_LOCKFILE_ORDER:
+        candidate = root / filename
+        if not (candidate.is_symlink() or os.path.islink(candidate)) and candidate.is_file():
+            return manager
+    return "npm"
+
+
+def _is_requirements_filename(name: str) -> bool:
+    lower = name.lower()
+    return lower == "requirements.txt" or (
+        lower.startswith("requirements") and lower.endswith(".txt")
+    )
+
+
+def _is_contract_yaml_rel(rel: str) -> bool:
+    name = Path(rel).name.lower()
+    return (
+        (rel.startswith("contracts/") or rel.startswith("schemas/"))
+        and name.endswith((".yml", ".yaml"))
+        and name not in ("openapi.yaml", "openapi.yml")
+    )
+
+
 def _is_manifest_rel(rel: str) -> bool:
     name = Path(rel).name
-    if name in MANIFEST_BASENAMES or rel == "docs/links.txt":
+    if name in MANIFEST_BASENAMES or _is_requirements_filename(name):
         return True
     if rel.startswith(".github/workflows/") and name.lower().endswith((".yml", ".yaml")):
         return True
-    return name.lower().endswith(".tf")
+    if _is_contract_yaml_rel(rel):
+        return True
+    return name.lower().endswith((".tf", ".tofu"))
 
 
 def _read_bounded_manifest(path: Path, rel: str, target_root: Path) -> str:
@@ -359,7 +407,7 @@ def _collect_signals(target: Path) -> _TargetSignals:
         name = Path(rel_file).name.lower()
         if name == "pyproject.toml":
             _extract_pyproject_deps(text, deps)
-        elif name == "requirements.txt":
+        elif _is_requirements_filename(name):
             _extract_requirements_deps(text, deps)
         elif name == "package.json":
             _extract_package_json_deps(text, deps)
@@ -395,45 +443,66 @@ def _text_has_token(text: str, tokens: tuple[str, ...]) -> str | None:
     return None
 
 
+def _find_python_manifest(basenames: frozenset[str]) -> str | None:
+    for candidate in ("pyproject.toml", "poetry.lock", "Pipfile", "setup.py", "setup.cfg"):
+        if candidate in basenames:
+            return candidate
+    req_files = sorted(b for b in basenames if _is_requirements_filename(b))
+    return req_files[0] if req_files else None
+
+
+def _has_odcs_marker(text: str) -> bool:
+    return ODCS_KIND_RE.search(text) is not None or ODCS_SPEC_RE.search(text) is not None
+
+
 def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
     detected: dict[str, str] = {}
 
-    if "pyproject.toml" in signals.basenames:
-        detected["python"] = "Detected pyproject.toml"
-    elif "requirements.txt" in signals.basenames:
-        detected["python"] = "Detected requirements.txt"
-    elif any(f.lower().endswith(".py") for f in signals.rel_files):
-        detected["python"] = "Detected Python source files (*.py)"
+    python_manifest = _find_python_manifest(signals.basenames)
+    if python_manifest is not None:
+        detected["python"] = f"Detected {python_manifest}"
 
+    node_lockfiles = frozenset(name for name, _ in NODE_LOCKFILE_ORDER)
     if "package.json" in signals.basenames:
         detected["node"] = "Detected package.json"
     elif "tsconfig.json" in signals.basenames:
         detected["node"] = "Detected tsconfig.json"
+    elif any(lock in signals.basenames for lock in node_lockfiles):
+        matched_lock = next(lock for lock, _ in NODE_LOCKFILE_ORDER if lock in signals.basenames)
+        detected["node"] = f"Detected {matched_lock}"
 
     ui_dep = _has_dep(signals, WEB_UI_DEPS)
     if ui_dep is not None:
         detected["web-ui"] = f"Detected front-end dependency `{ui_dep}`"
+    elif "angular.json" in signals.basenames:
+        detected["web-ui"] = "Detected angular.json"
     elif any(
-        f.startswith(("src/", "app/")) and f.lower().endswith((".tsx", ".vue", ".css"))
+        f.lower().endswith((".html", ".jsx"))
+        or (f.startswith(("src/", "app/")) and f.lower().endswith((".tsx", ".vue", ".css")))
         for f in signals.rel_files
     ):
-        detected["web-ui"] = "Detected UI source files under src/ or app/"
+        detected["web-ui"] = "Detected UI source files"
 
     strong_bff = _has_dep(signals, STRONG_BFF_DEPS)
     server_web = _has_dep(signals, SERVER_WEB_DEPS)
     has_bff_routes = any(
-        d == "bff" or d.startswith("bff/") or d.startswith("app/api") or d == "routes"
+        d == "bff"
+        or d.startswith("bff/")
+        or d == "app/api"
+        or d.startswith("app/api/")
+        or d == "routes"
+        or d.startswith("routes/")
         for d in signals.rel_dirs
     )
     has_front = "web-ui" in detected
-    if strong_bff is not None and (has_front or server_web is not None or has_bff_routes):
+    if strong_bff is not None:
         detected["web-bff"] = f"Detected web BFF/OAuth signal `{strong_bff}`"
-    elif server_web is not None and has_front:
-        detected["web-bff"] = f"Detected server framework `{server_web}` paired with front-end"
+    elif server_web is not None and (has_front or has_bff_routes):
+        detected["web-bff"] = f"Detected server framework `{server_web}` for web/BFF routes"
 
-    tf_files = sorted(f for f in signals.rel_files if f.lower().endswith(".tf"))
+    tf_files = sorted(f for f in signals.rel_files if f.lower().endswith((".tf", ".tofu")))
     if tf_files:
-        detected["terraform"] = f"Detected Terraform files ({tf_files[0]})"
+        detected["terraform"] = f"Detected Terraform/OpenTofu files ({tf_files[0]})"
 
     for rel_file, text in sorted(signals.manifest_texts.items()):
         azure_tok = _text_has_token(text, AZURE_WORDS)
@@ -441,14 +510,9 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
             detected["azure-cloud"] = f"Detected Azure/Fabric signal `{azure_tok}` in `{rel_file}`"
             break
 
-    if "docs/links.txt" in signals.rel_files:
-        detected["research-guard"] = "Detected docs/links.txt"
-
     data_dep = _has_dep(signals, DATA_ENG_DEPS)
     if data_dep is not None:
         detected["data-engineering"] = f"Detected data engineering dependency `{data_dep}`"
-    elif "databricks.yml" in signals.basenames:
-        detected["data-engineering"] = "Detected databricks.yml"
 
     databricks_dep = _has_dep(signals, DATABRICKS_DEPS)
     if "databricks.yml" in signals.basenames:
@@ -456,20 +520,20 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
     elif databricks_dep is not None:
         detected["databricks"] = f"Detected Databricks dependency `{databricks_dep}`"
 
-    contract_files = sorted(
-        f
-        for f in signals.rel_files
-        if (f.startswith("contracts/") or f.startswith("schemas/"))
-        and f.lower().endswith((".yaml", ".yml"))
-        and Path(f).name.lower() not in ("openapi.yaml", "openapi.yml")
+    contract_files = sorted(f for f in signals.rel_files if _is_contract_yaml_rel(f))
+    odcs_contract_file = next(
+        (f for f in contract_files if _has_odcs_marker(signals.manifest_texts.get(f, ""))),
+        None,
     )
     contract_dep = _has_dep(signals, DATA_CONTRACT_DEPS)
-    if contract_files:
-        detected["data-contracts"] = f"Detected schema/contract files ({contract_files[0]})"
+    if odcs_contract_file is not None:
+        detected["data-contracts"] = f"Detected ODCS contract file ({odcs_contract_file})"
     elif contract_dep is not None:
         detected["data-contracts"] = f"Detected data contract dependency `{contract_dep}`"
     else:
         for rel_file, text in sorted(signals.manifest_texts.items()):
+            if _is_contract_yaml_rel(rel_file):
+                continue
             tok = _text_has_token(text, ("datacontract", "odcs"))
             if tok is not None:
                 detected["data-contracts"] = f"Detected `{tok}` in `{rel_file}`"
@@ -500,13 +564,9 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
     if pbip_files:
         detected["bi-pbip"] = f"Detected Power BI project files ({pbip_files[0]})"
 
-    ai_dep = _has_dep(signals, AI_ENG_DEPS)
+    ai_dep = _has_dep(signals, AI_AGENTS_DEPS)
     if ai_dep is not None:
-        detected["ai-engineering"] = f"Detected AI/MCP/RAG dependency `{ai_dep}`"
-
-    chatbot_dep = _has_dep(signals, CHATBOT_DEPS)
-    if chatbot_dep is not None:
-        detected["chatbot-agents"] = f"Detected conversational agent dependency `{chatbot_dep}`"
+        detected["ai-agents"] = f"Detected AI/agent dependency `{ai_dep}`"
 
     workflow_files = sorted(
         f
@@ -516,16 +576,17 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
     if workflow_files:
         detected["github"] = f"Detected GitHub workflow `{workflow_files[0]}`"
 
-    if "CHANGELOG.md" in signals.basenames:
-        detected["release-craft"] = "Detected CHANGELOG.md"
-
     return detected
 
 
 def _pack_included_skills(source: Path, packs: Sequence[str]) -> set[str]:
     included: set[str] = set()
     for pack_name in packs:
-        manifest = source / config.PACKS_RELATIVE / pack_name / config.PACK_FILE
+        try:
+            pack_dir = config.resolve_pack_dir(source, pack_name)
+        except ConfigError:
+            continue
+        manifest = pack_dir / config.PACK_FILE
         if not manifest.is_file():
             continue
         try:
@@ -585,7 +646,11 @@ def _pack_recommended_mcps(source: Path, packs: Sequence[str]) -> dict[str, tupl
     for pack_name in packs:
         if pack_name not in config.SUPPORTED_PACKS:
             continue
-        manifest = source / config.PACKS_RELATIVE / pack_name / config.PACK_FILE
+        try:
+            pack_dir = config.resolve_pack_dir(source, pack_name)
+        except ConfigError:
+            continue
+        manifest = pack_dir / config.PACK_FILE
         if not manifest.is_file():
             continue
         try:

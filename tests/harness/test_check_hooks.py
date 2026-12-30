@@ -11,7 +11,7 @@ import hook
 import pytest
 from payload_fixtures import raw
 
-PACK_SCRIPT = "harness/packs/research-guard/scripts/research_guard.py"
+PACK_SCRIPT = "harness/policies/research/scripts/research_guard.py"
 GROUPED = ("PreToolUse", "PostToolUse")
 
 
@@ -189,7 +189,7 @@ def test_extra_pack_command_is_allowed(tmp_path: Path) -> None:
     [
         (f"python {PACK_SCRIPT}", "is relative to the repository root"),
         (f'python "../{PACK_SCRIPT}"', "must contain no double quotes"),
-        ("python ../harness/packs/research-guard/scripts/ghost.py", "does not exist"),
+        ("python ../harness/policies/research/scripts/ghost.py", "does not exist"),
     ],
 )
 def test_invalid_pack_command_is_reported(tmp_path: Path, command: str, message: str) -> None:

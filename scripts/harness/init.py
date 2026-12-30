@@ -69,6 +69,7 @@ TARGET_MCP_CATALOG = TARGET_LAYOUT.mcp_catalog_rel.as_posix()
 LEGACY_PBIP_BASELINE = "harness/pbip-sanity-baseline.json"
 TARGET_PBIP_BASELINE = ".harness/pbip-sanity-baseline.json"
 TARGET_PACKS = TARGET_LAYOUT.packs_rel.as_posix()
+TARGET_POLICIES = TARGET_LAYOUT.policies_rel.as_posix()
 TEMPLATES = Path("harness") / "templates"
 KIT_SCRIPTS = config.SOURCE_LAYOUT.runtime_rel
 CORE_RULES = ("security.md", "ai-security.md", "behavior.md", "testing.md")
@@ -105,19 +106,21 @@ CLAUDE_PROJECT_TEMPLATES = (
     (".claude/rules/project/structure.md", "structure.md"),
     (".claude/rules/project/tech.md", "tech.md"),
 )
-# Project-owned seeds a pack needs in the target, as (destination, harness/templates/ file).
-PACK_PROJECT_TEMPLATES: dict[str, tuple[tuple[str, str], ...]] = {
-    "research-guard": (("docs/links.txt", "links.txt"),),
+# Project-owned seeds a pack or policy needs in the target: (destination, template).
+PACK_PROJECT_TEMPLATES: dict[str, tuple[tuple[str, str], ...]] = {}
+POLICY_PROJECT_TEMPLATES: dict[str, tuple[tuple[str, str], ...]] = {
+    "research": (("docs/links.txt", "links.txt"),),
 }
+_DEFAULT_POLICIES = config.PoliciesConfig()
 SKIPPED_PARTS = frozenset({"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"})
 SKIPPED_SUFFIXES = frozenset({".pyc", ".pyo"})
 PROJECT_NAME_PLACEHOLDER = re.compile(r'(?m)^name = "projeto-sem-nome"$')
 PACKS_PLACEHOLDER = re.compile(r"(?m)^enabled = \[\]$")
 USAGE = (
     "usage: cli.py init [--target PATH] [--agent antigravity|claude|all|auto] [--profile 1|2|3] "
-    "[--packs python,node,web-ui,web-bff,research-guard,data-engineering,databricks,"
-    "data-contracts,api-contracts,bi-pbip,terraform,azure-cloud,ai-engineering,github,"
-    "chatbot-agents,release-craft] "
+    "[--packs python,node,web-ui,web-bff,data-engineering,databricks,"
+    "data-contracts,api-contracts,bi-pbip,terraform,azure-cloud,ai-agents,github,"
+    "research-guard,release-craft] "
     "[--skills CSV] [--exclude-skills CSV] [--sync-config] "
     "[--catalog | --recommend] [--json] [--vendored] [--dry-run] [--force]"
 )
@@ -144,6 +147,7 @@ class InitError(ValueError):
 class Options:
     target: Path
     packs: tuple[str, ...] = ()
+    policies: config.PoliciesConfig = config.PoliciesConfig()
     dry_run: bool = False
     force: bool = False
     profile: int | None = None
@@ -154,6 +158,7 @@ class Options:
     recommend: bool = False
     as_json: bool = False
     packs_explicit: bool = False
+    policies_explicit: bool = False
     profile_explicit: bool = False
     skills_explicit: bool = False
     agent: str = "antigravity"
@@ -172,7 +177,9 @@ class Action:
 class _ResolvedSelection:
     profile: int | None
     packs: tuple[str, ...]
+    policies: config.PoliciesConfig
     loaded_packs: tuple[Pack, ...]
+    loaded_policies: tuple[Pack, ...]
     config_skills: tuple[str, ...]
     extra_skills: tuple[str, ...]
     exclude_set: frozenset[str]
@@ -275,13 +282,28 @@ def parse_args(argv: Sequence[str], cwd: Path) -> Options:
         )
     if as_json and not (show_catalog or recommend):
         raise InitError("--json is only valid with --catalog or --recommend")
+    valid_names = config.SUPPORTED_PACKS | frozenset(config.PACK_ALIASES)
+    resolved_packs: list[str] = []
+    research_pol = False
+    release_pol = False
+    policies_explicit = False
     for name in packs:
-        if name not in config.SUPPORTED_PACKS:
-            supported = ", ".join(sorted(config.SUPPORTED_PACKS))
+        if name not in valid_names:
+            supported = ", ".join(sorted(valid_names))
             raise InitError(f"unsupported pack `{name}` (supported: {supported})")
+        mapped = config.PACK_ALIASES.get(name, name)
+        if mapped == "policy:research":
+            research_pol = True
+            policies_explicit = True
+        elif mapped == "policy:release":
+            release_pol = True
+            policies_explicit = True
+        elif mapped not in resolved_packs:
+            resolved_packs.append(mapped)
     return Options(
         target=target,
-        packs=packs,
+        packs=tuple(resolved_packs),
+        policies=config.PoliciesConfig(research=research_pol, release=release_pol),
         dry_run=dry_run,
         force=force,
         profile=profile,
@@ -292,6 +314,7 @@ def parse_args(argv: Sequence[str], cwd: Path) -> Options:
         recommend=recommend,
         as_json=as_json,
         packs_explicit=packs_explicit,
+        policies_explicit=policies_explicit,
         profile_explicit=profile_explicit,
         skills_explicit=skills_explicit,
         agent=agent,
@@ -389,11 +412,13 @@ def _tree(folder: Path, root: Path | None = None) -> Iterator[Path]:
                 yield path
 
 
-_PACKS_REF_RE = re.compile(r"(?<![.\w])harness/packs/")
+_PACKS_REF_RE = re.compile(r"(?<![.\w])(?:harness/packs|harness/packs-contrib)/")
+_POLICIES_REF_RE = re.compile(r"(?<![.\w])harness/policies/")
 _RUNTIME_REF_RE = re.compile(r"(?<![.\w])scripts/harness/")
 _MD_PREFIX = r"(?<![.\w/:])"
 _MD_RUNTIME_RE = re.compile(rf"{_MD_PREFIX}scripts/harness/(?!cli\.py\s+init\b)")
-_MD_PACKS_RE = re.compile(rf"{_MD_PREFIX}harness/packs/")
+_MD_PACKS_RE = re.compile(rf"{_MD_PREFIX}(?:harness/packs|harness/packs-contrib)/")
+_MD_POLICIES_RE = re.compile(rf"{_MD_PREFIX}harness/policies/")
 _MD_CORE_RE = re.compile(rf"{_MD_PREFIX}harness/core\.toml\b")
 _MD_BASELINE_RE = re.compile(rf"{_MD_PREFIX}harness/baseline\.json\b")
 _MD_CATALOG_RE = re.compile(rf"{_MD_PREFIX}harness/catalog\.toml\b")
@@ -416,6 +441,7 @@ def _rewrite_consumer_markdown(data: bytes, relative: str) -> bytes:
             continue
         rewritten = _MD_RUNTIME_RE.sub(f"{TARGET_RUNTIME}/", line)
         rewritten = _MD_PACKS_RE.sub(f"{TARGET_PACKS}/", rewritten)
+        rewritten = _MD_POLICIES_RE.sub(f"{TARGET_POLICIES}/", rewritten)
         rewritten = _MD_CORE_RE.sub(TARGET_CORE, rewritten)
         rewritten = _MD_BASELINE_RE.sub(TARGET_BASELINE, rewritten)
         rewritten = _MD_CATALOG_RE.sub(TARGET_CATALOG, rewritten)
@@ -515,6 +541,29 @@ def _rewrite_pack_toml(data: bytes, pack_name: str) -> bytes:
     return rewritten.encode("utf-8")
 
 
+def _rewrite_policy_toml(data: bytes, policy_name: str) -> bytes:
+    """Rewrite policy/runtime path references in policy.toml for `.harness/` and validate TOML."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise InitError(f"policy `{policy_name}` manifest is not valid UTF-8 ({exc})") from exc
+    rewritten = _POLICIES_REF_RE.sub(f"{TARGET_POLICIES}/", text)
+    rewritten = _RUNTIME_REF_RE.sub(f"{TARGET_RUNTIME}/", rewritten)
+    where = f"{TARGET_POLICIES}/{policy_name}/{config.POLICY_FILE}"
+    try:
+        parsed = tomllib.loads(rewritten)
+    except tomllib.TOMLDecodeError as exc:
+        raise InitError(f"rewritten {where} is invalid ({exc})") from exc
+    unknown = set(parsed) - config.POLICY_TOP_KEYS
+    if unknown:
+        raise InitError(f"rewritten {where} has unknown keys: {', '.join(sorted(unknown))}")
+    try:
+        config.parse({"gates": parsed.get("gates", [])}, config_label=where)
+    except ConfigError as exc:
+        raise InitError(f"rewritten {where} is invalid ({exc})") from exc
+    return rewritten.encode("utf-8")
+
+
 def kit_files(
     source: Path, *, providers: Sequence[str] = ("antigravity",), vendored: bool = False
 ) -> Iterator[tuple[str, bytes]]:
@@ -582,54 +631,105 @@ def load_packs(source: Path, names: Sequence[str]) -> tuple[Pack, ...]:
         raise InitError(f"kit pack is invalid: {exc}") from exc
 
 
-def pack_files(
-    source: Path, pack: Pack, *, providers: Sequence[str] = ("antigravity",)
-) -> Iterator[tuple[str, bytes]]:
-    for path in _tree(pack.root, root=pack.root):
-        rel_in_pack = path.relative_to(pack.root).as_posix()
-        if rel_in_pack == "rules" or rel_in_pack.startswith("rules/"):
+def load_policies(source: Path, policies: config.PoliciesConfig) -> tuple[Pack, ...]:
+    loaded: list[Pack] = []
+    for policy_name in ("research", "release"):
+        if not getattr(policies, policy_name):
             continue
-        raw = _read_bytes(path, pack.root)
-        data = _rewrite_pack_toml(raw, pack.name) if rel_in_pack == config.PACK_FILE else raw
-        yield f"{TARGET_PACKS}/{pack.name}/{rel_in_pack}", data
+        try:
+            loaded.append(config.load_policy(source, policy_name, layout=config.SOURCE_LAYOUT))
+        except ConfigError as exc:
+            raise InitError(f"kit policy is invalid: {exc}") from exc
+    return tuple(loaded)
+
+
+def _iter_item_assets(
+    source: Path,
+    item: Pack,
+    *,
+    target_prefix: str,
+    manifest_name: str,
+    claude_rules_dir: str,
+    providers: Sequence[str],
+) -> Iterator[tuple[str, bytes]]:
+    for path in _tree(item.root, root=item.root):
+        rel_in_item = path.relative_to(item.root).as_posix()
+        if rel_in_item == "rules" or rel_in_item.startswith("rules/"):
+            continue
+        raw = _read_bytes(path, item.root)
+        if rel_in_item == manifest_name:
+            data = (
+                _rewrite_policy_toml(raw, item.name)
+                if manifest_name == config.POLICY_FILE
+                else _rewrite_pack_toml(raw, item.name)
+            )
+        else:
+            data = raw
+        yield f"{target_prefix}/{item.name}/{rel_in_item}", data
     if "antigravity" in providers:
-        for rule in pack.rules:
+        for rule in item.rules:
             dest = f".agents/rules/{Path(rule).name}"
-            yield dest, _read_consumer_asset(pack.root / rule, pack.root, dest)
+            yield dest, _read_consumer_asset(item.root / rule, item.root, dest)
     if "claude" in providers:
-        for rule in pack.rules:
-            dest = f".claude/rules/packs/{Path(rule).name}"
-            yield dest, _transform_claude_rule(_read_bytes(pack.root / rule, pack.root), dest)
-    if not (pack.skills or pack.agents):
+        for rule in item.rules:
+            dest = f".claude/rules/{claude_rules_dir}/{Path(rule).name}"
+            yield dest, _transform_claude_rule(_read_bytes(item.root / rule, item.root), dest)
+    if not (item.skills or item.agents):
         return
     plugin_root = source / "plugin"
     _ensure_safe_source(plugin_root, source, allow_dir=True)
     if not plugin_root.is_dir():
         raise InitError(f"kit source `{source.as_posix()}` has no plugin/ directory")
     if "antigravity" in providers:
-        for skill in pack.skills:
+        for skill in item.skills:
             skill_root = plugin_root / "skills" / skill
             for path in _tree(skill_root, root=plugin_root):
                 relative = path.relative_to(skill_root).as_posix()
                 dest = f".agents/skills/{skill}/{relative}"
                 yield dest, _read_consumer_asset(path, plugin_root, dest)
-        for agent in pack.agents:
+        for agent in item.agents:
             dest = f".agents/agents/{agent}.md"
             yield (
                 dest,
                 _read_consumer_asset(plugin_root / "agents" / f"{agent}.md", plugin_root, dest),
             )
     if "claude" in providers:
-        for skill in pack.skills:
+        for skill in item.skills:
             skill_root = plugin_root / "skills" / skill
             for path in _tree(skill_root, root=plugin_root):
                 relative = path.relative_to(skill_root).as_posix()
                 dest = f".claude/skills/{skill}/{relative}"
                 yield dest, _transform_claude_skill_asset(path, plugin_root, dest)
-        for agent in pack.agents:
+        for agent in item.agents:
             dest = f".claude/agents/{agent}.md"
             raw = _read_bytes(plugin_root / "agents" / f"{agent}.md", plugin_root)
             yield dest, _transform_claude_agent(agent, raw, dest)
+
+
+def pack_files(
+    source: Path, pack: Pack, *, providers: Sequence[str] = ("antigravity",)
+) -> Iterator[tuple[str, bytes]]:
+    yield from _iter_item_assets(
+        source,
+        pack,
+        target_prefix=TARGET_PACKS,
+        manifest_name=config.PACK_FILE,
+        claude_rules_dir="packs",
+        providers=providers,
+    )
+
+
+def policy_files(
+    source: Path, policy: Pack, *, providers: Sequence[str] = ("antigravity",)
+) -> Iterator[tuple[str, bytes]]:
+    yield from _iter_item_assets(
+        source,
+        policy,
+        target_prefix=TARGET_POLICIES,
+        manifest_name=config.POLICY_FILE,
+        claude_rules_dir="policies",
+        providers=providers,
+    )
 
 
 def _agent_dir() -> str:
@@ -706,8 +806,9 @@ def render_harness_toml(
     profile: int | None = None,
     skills: Sequence[str] = (),
     providers: Sequence[str] = ("antigravity",),
+    policies: config.PoliciesConfig = _DEFAULT_POLICIES,
 ) -> bytes:
-    """Fill the project name, providers and enabled packs into the clean harness.toml template."""
+    """Fill the project name, providers, policies and enabled packs into the clean template."""
     # A CRLF checkout hides the `$`-anchored placeholders from the regex (ADR-0021).
     text = _read_bytes(source / TEMPLATES / HARNESS_TEMPLATE).decode("utf-8-sig")
     text = text.replace("\r\n", "\n")
@@ -722,6 +823,10 @@ def render_harness_toml(
     name_block = f"{name_block}\nproviders = {_toml_array(providers)}"
     text = PROJECT_NAME_PLACEHOLDER.sub(name_block, text, count=1)
     enabled_block = f"enabled = {_toml_array(packs)}"
+    if policies.research:
+        enabled_block = f"{enabled_block}\n\n[policies.research]\nenabled = true"
+    if policies.release:
+        enabled_block = f"{enabled_block}\n\n[policies.release]\nenabled = true"
     if skills:
         enabled_block = f"{enabled_block}\n\n[skills]\nenabled = {_toml_array(skills)}"
     text = PACKS_PLACEHOLDER.sub(enabled_block, text, count=1)
@@ -836,8 +941,9 @@ def sync_harness_toml(
     packs: Sequence[str],
     skills: Sequence[str],
     providers: Sequence[str] | None = None,
+    policies: config.PoliciesConfig | None = None,
 ) -> bytes:
-    """Update [project].profile/providers, [packs].enabled and [skills].enabled."""
+    """Update [project].profile/providers, [packs].enabled, [policies.*] and [skills].enabled."""
     raw_text = existing_bytes.decode("utf-8-sig")
     newline = "\r\n" if "\r\n" in raw_text else "\n"
     normalized = raw_text.replace("\r\n", "\n")
@@ -857,6 +963,28 @@ def sync_harness_toml(
         f"enabled = {_toml_array(packs)}",
         after_section="project",
     )
+    if policies is not None:
+        if policies.research or _section_bounds(lines, "policies.research") is not None:
+            lines = _upsert_section_key(
+                lines,
+                "policies.research",
+                "enabled",
+                f"enabled = {'true' if policies.research else 'false'}",
+                after_section="packs",
+            )
+        if policies.release or _section_bounds(lines, "policies.release") is not None:
+            anchor = (
+                "policies.research"
+                if _section_bounds(lines, "policies.research") is not None
+                else "packs"
+            )
+            lines = _upsert_section_key(
+                lines,
+                "policies.release",
+                "enabled",
+                f"enabled = {'true' if policies.release else 'false'}",
+                after_section=anchor,
+            )
     if skills or _section_bounds(lines, "skills") is not None:
         lines = _upsert_section_key(
             lines,
@@ -940,6 +1068,7 @@ def project_files(
     profile: int | None = None,
     skills: Sequence[str] = (),
     providers: Sequence[str] = ("antigravity",),
+    policies: config.PoliciesConfig = _DEFAULT_POLICIES,
 ) -> Iterator[tuple[str, bytes]]:
     agents_md_bytes = _render_project_template(_read_bytes(source / TEMPLATES / "AGENTS.md"))
     if providers == ("claude",):
@@ -969,6 +1098,10 @@ def project_files(
     for pack in packs:
         for destination, template in PACK_PROJECT_TEMPLATES.get(pack, ()):
             yield destination, _read_bytes(source / TEMPLATES / template)
+    for policy_name in ("research", "release"):
+        if getattr(policies, policy_name):
+            for destination, template in POLICY_PROJECT_TEMPLATES.get(policy_name, ()):
+                yield destination, _read_bytes(source / TEMPLATES / template)
     yield (
         TARGET_CONFIG,
         render_harness_toml(
@@ -978,6 +1111,7 @@ def project_files(
             profile=profile,
             skills=skills,
             providers=providers,
+            policies=policies,
         ),
     )
     if profile != 1:
@@ -1142,10 +1276,12 @@ def _resolve_providers(target: Path, options: Options) -> tuple[str, ...]:
     return dialect.detect_providers(target, configured=configured)
 
 
-def _existing_selection(target: Path) -> tuple[int | None, tuple[str, ...], tuple[str, ...]]:
+def _existing_selection(
+    target: Path,
+) -> tuple[int | None, tuple[str, ...], tuple[str, ...], config.PoliciesConfig]:
     path = _safe_target_config(target)
     if path is None:
-        return None, (), ()
+        return None, (), (), config.PoliciesConfig()
     label = path.relative_to(target).as_posix()
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
@@ -1166,21 +1302,34 @@ def _existing_selection(target: Path) -> tuple[int | None, tuple[str, ...], tupl
         else None
     )
 
+    research_pol = False
+    release_pol = False
+    policies_tbl = data.get("policies")
+    if isinstance(policies_tbl, dict):
+        pol_map = cast(dict[str, object], policies_tbl)
+        res_tbl = pol_map.get("research")
+        if isinstance(res_tbl, dict) and cast(dict[str, object], res_tbl).get("enabled") is True:
+            research_pol = True
+        rel_tbl = pol_map.get("release")
+        if isinstance(rel_tbl, dict) and cast(dict[str, object], rel_tbl).get("enabled") is True:
+            release_pol = True
+
     packs_tbl = data.get("packs")
     raw_packs = (
         cast(dict[str, object], packs_tbl).get("enabled") if isinstance(packs_tbl, dict) else None
     )
-    existing_packs = (
-        tuple(
-            dict.fromkeys(
-                item
-                for item in cast(list[object], raw_packs)
-                if isinstance(item, str) and item in config.SUPPORTED_PACKS
-            )
-        )
-        if isinstance(raw_packs, list)
-        else ()
-    )
+    packs_list: list[str] = []
+    if isinstance(raw_packs, list):
+        for item in cast(list[object], raw_packs):
+            if not isinstance(item, str):
+                continue
+            mapped = config.PACK_ALIASES.get(item, item)
+            if mapped == "policy:research":
+                research_pol = True
+            elif mapped == "policy:release":
+                release_pol = True
+            elif mapped in config.SUPPORTED_PACKS and mapped not in packs_list:
+                packs_list.append(mapped)
 
     skills_tbl = data.get("skills")
     raw_skills = (
@@ -1197,7 +1346,12 @@ def _existing_selection(target: Path) -> tuple[int | None, tuple[str, ...], tupl
         if isinstance(raw_skills, list)
         else ()
     )
-    return existing_profile, existing_packs, existing_skills
+    return (
+        existing_profile,
+        tuple(packs_list),
+        existing_skills,
+        config.PoliciesConfig(research=research_pol, release=release_pol),
+    )
 
 
 def _load_catalog_optional(source: Path, *, required: bool) -> Catalog | None:
@@ -1213,12 +1367,25 @@ def _load_catalog_optional(source: Path, *, required: bool) -> Catalog | None:
 
 
 def _resolve_selection(source: Path, target: Path, options: Options) -> _ResolvedSelection:
-    existing_profile, existing_packs, existing_skills = _existing_selection(target)
+    existing_profile, existing_packs, existing_skills, existing_policies = _existing_selection(
+        target
+    )
     packs_explicit = options.packs_explicit or bool(options.packs)
+    policies_explicit = (
+        options.policies_explicit or options.policies.research or options.policies.release
+    )
     profile_explicit = options.profile_explicit or options.profile is not None
     skills_explicit = options.skills_explicit or bool(options.skills)
 
     effective_packs = options.packs if packs_explicit else existing_packs
+    effective_policies = (
+        config.PoliciesConfig(
+            research=options.policies.research or existing_policies.research,
+            release=options.policies.release or existing_policies.release,
+        )
+        if policies_explicit
+        else existing_policies
+    )
     effective_profile = options.profile if profile_explicit else existing_profile
     effective_explicit_skills = options.skills if skills_explicit else existing_skills
 
@@ -1226,6 +1393,7 @@ def _resolve_selection(source: Path, target: Path, options: Options) -> _Resolve
         raise InitError(f"invalid profile `{effective_profile}` (expected 1, 2 or 3)")
 
     loaded_packs = load_packs(source, effective_packs)
+    loaded_policies = load_policies(source, effective_policies)
     need_catalog = (
         effective_profile is not None
         or bool(effective_explicit_skills)
@@ -1256,7 +1424,9 @@ def _resolve_selection(source: Path, target: Path, options: Options) -> _Resolve
     if cat is not None and effective_profile is not None and effective_profile in cat.profiles:
         profile_skills = cat.profiles[effective_profile].skills
 
-    pack_skills = tuple(dict.fromkeys(skill for pack in loaded_packs for skill in pack.skills))
+    pack_skills = tuple(
+        dict.fromkeys(skill for item in (*loaded_packs, *loaded_policies) for skill in item.skills)
+    )
     seeds = (*CORE_SKILLS, *profile_skills, *pack_skills, *effective_explicit_skills)
     active_list = [skill for skill in dict.fromkeys(seeds) if skill not in exclude_set]
     active_set = set(active_list)
@@ -1280,7 +1450,9 @@ def _resolve_selection(source: Path, target: Path, options: Options) -> _Resolve
     return _ResolvedSelection(
         profile=effective_profile,
         packs=effective_packs,
+        policies=effective_policies,
         loaded_packs=loaded_packs,
+        loaded_policies=loaded_policies,
         config_skills=config_skills,
         extra_skills=extra_skills,
         exclude_set=exclude_set,
@@ -1298,11 +1470,29 @@ def _legacy_kit_allowlist(source: Path) -> set[str]:
         allowed.add((KIT_SCRIPTS / path.name).as_posix())
     for name in EXTRA_LEGACY_RUNTIME_SCRIPTS:
         allowed.add((KIT_SCRIPTS / name).as_posix())
-    for pack_name in sorted(config.SUPPORTED_PACKS):
-        pack_dir = source / config.SOURCE_LAYOUT.packs_rel / pack_name
-        if not pack_dir.is_dir():
+    for pack_name in sorted(config.SUPPORTED_PACKS | frozenset(config.PACK_ALIASES)):
+        mapped = config.PACK_ALIASES.get(pack_name, pack_name)
+        if mapped.startswith("policy:"):
+            src_dir = source / config.SOURCE_LAYOUT.policies_rel / mapped.split(":", 1)[1]
+            if src_dir.is_dir():
+                for path in _tree(src_dir, root=src_dir):
+                    rel_in = path.relative_to(src_dir).as_posix()
+                    legacy_rel = config.PACK_FILE if rel_in == config.POLICY_FILE else rel_in
+                    allowed.add(f"harness/packs/{pack_name}/{legacy_rel}")
+            continue
+        if (source / config.SOURCE_LAYOUT.packs_rel / pack_name).is_dir():
+            pack_dir = source / config.SOURCE_LAYOUT.packs_rel / pack_name
+        elif (source / config.SOURCE_LAYOUT.packs_contrib_rel / pack_name).is_dir():
+            pack_dir = source / config.SOURCE_LAYOUT.packs_contrib_rel / pack_name
+        else:
             continue
         for path in _tree(pack_dir, root=pack_dir):
+            allowed.add(path.relative_to(source).as_posix())
+    for policy_name in sorted(config.POLICY_NAMES):
+        policy_dir = source / config.SOURCE_LAYOUT.policies_rel / policy_name
+        if not policy_dir.is_dir():
+            continue
+        for path in _tree(policy_dir, root=policy_dir):
             allowed.add(path.relative_to(source).as_posix())
     return allowed
 
@@ -1342,6 +1532,7 @@ def _plan_legacy_migration(
                         packs=selection.packs,
                         skills=selection.config_skills,
                         providers=providers,
+                        policies=selection.policies,
                     )
                     if options.sync_config
                     else legacy_bytes
@@ -1416,6 +1607,7 @@ def plan(source: Path, options: Options) -> list[Action]:
         skipped |= {path for path, _ in CLAUDE_PROJECT_TEMPLATES if Path(path).stem in names}
     selection = _resolve_selection(source, target, options)
     packs = selection.loaded_packs
+    policies = selection.loaded_policies
     entries: dict[str, tuple[bytes, bool]] = {}
     kit_map: dict[str, bytes] = {}
     raw_kit: list[tuple[str, bytes]] = [
@@ -1429,6 +1621,13 @@ def plan(source: Path, options: Options) -> list[Action]:
                 if len(parts) >= 3 and parts[2] in selection.exclude_set:
                     continue
             raw_kit.append((relative, data))
+    for policy in policies:
+        for relative, data in policy_files(source, policy, providers=providers):
+            if selection.exclude_set and any(relative.startswith(pref) for pref in skill_prefixes):
+                parts = relative.split("/", 3)
+                if len(parts) >= 3 and parts[2] in selection.exclude_set:
+                    continue
+            raw_kit.append((relative, data))
     raw_kit.extend(extra_skill_files(source, selection.extra_skills, providers=providers))
     hooks_providers: dict[str, str] = {}
     for provider in providers:
@@ -1437,7 +1636,12 @@ def plan(source: Path, options: Options) -> list[Action]:
         raw_kit.append(
             (
                 adapter.hooks_rel,
-                render_hooks(source, packs, provider=provider, vendored=options.vendored),
+                render_hooks(
+                    source,
+                    (*packs, *policies),
+                    provider=provider,
+                    vendored=options.vendored,
+                ),
             )
         )
     for relative, data in raw_kit:
@@ -1455,6 +1659,7 @@ def plan(source: Path, options: Options) -> list[Action]:
         profile=selection.profile,
         skills=selection.config_skills,
         providers=providers,
+        policies=selection.policies,
     ):
         if relative in entries:
             raise InitError(f"`{relative}` is both kit-owned and project-owned")
@@ -1477,6 +1682,7 @@ def plan(source: Path, options: Options) -> list[Action]:
             packs=selection.packs,
             skills=selection.config_skills,
             providers=providers,
+            policies=selection.policies,
         )
         sync_status = "unchanged" if synced == current else "overwrite"
         actions = [
@@ -1531,18 +1737,25 @@ def _is_allowed_legacy_remove(relative: str) -> bool:
         and parts[2].endswith(".py")
     ):
         return True
-    return (
+    if (
         len(parts) >= 4
         and parts[0] == "harness"
         and parts[1] == "packs"
-        and parts[2] in config.SUPPORTED_PACKS
+        and parts[2] in (config.SUPPORTED_PACKS | frozenset(config.PACK_ALIASES))
+    ):
+        return True
+    return (
+        len(parts) >= 4
+        and parts[0] == "harness"
+        and parts[1] == "policies"
+        and parts[2] in config.POLICY_NAMES
     )
 
 
 def _legacy_dir_candidates() -> list[str]:
     dirs = ["scripts/harness", "scripts"]
     pack_dirs: list[str] = []
-    for pack_name in sorted(config.SUPPORTED_PACKS):
+    for pack_name in sorted(config.SUPPORTED_PACKS | frozenset(config.PACK_ALIASES)):
         base = f"harness/packs/{pack_name}"
         pack_dirs.extend((f"{base}/rules", f"{base}/scripts", base))
     return [*dirs, *pack_dirs, "harness/packs", "harness"]

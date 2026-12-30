@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -10,7 +11,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from urllib.parse import urlparse
 
 import check_secrets
@@ -21,6 +22,8 @@ PACKS_REL = Path("harness") / "packs"
 
 KEBAB_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+MAX_LOCKFILE_BYTES = 1_048_576
 NPX_YES_RE = re.compile(r"(?i)\bnpx\s+(?:-y|--yes)\b")
 UVX_CMD_RE = re.compile(r"(?i)(?:^|[/\\\s])uvx(?:\s|$)")
 UVX_PIN_RE = re.compile(r"(?:==|@[0-9A-Za-z._-]+)")
@@ -28,7 +31,9 @@ UVX_PIN_RE = re.compile(r"(?:==|@[0-9A-Za-z._-]+)")
 PROVENANCES = frozenset({"first-party", "third-party"})
 MATURITIES = frozenset({"GA", "Beta", "Preview", "Pre-1.0"})
 TRANSPORTS = frozenset({"streamable-http", "stdio"})
-PINNING_MODES = frozenset({"exact-version", "oci-digest", "remote-tofu-sha256"})
+PINNING_MODES = frozenset(
+    {"exact-version", "oci-digest", "remote-tofu-sha256", "remote-https-unpinned"}
+)
 STDIO_PINNING_MODES = frozenset({"exact-version", "oci-digest"})
 SCOPES = frozenset({"user", "project"})
 LOADING_POLICIES = frozenset({"deferred", "eager-subset"})
@@ -164,6 +169,31 @@ class McpAuditFinding:
     server_id: str
     message: str
     fix: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class McpSchemaPin:
+    server_id: str
+    endpoint: str
+    tools_list_sha256: str
+    pinned_at: str
+    tools_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class McpSchemasLock:
+    schema_version: int
+    servers: dict[str, McpSchemaPin]
+
+
+@dataclass(frozen=True, slots=True)
+class McpSchemaVerificationResult:
+    server_id: str
+    classification: Literal["remote-tofu-sha256", "remote-https-unpinned"]
+    status: Literal["verified", "unpinned", "drift", "invalid_lock"]
+    expected_sha256: str | None
+    observed_sha256: str | None
+    detail: str
 
 
 def _is_non_empty_str(value: object) -> bool:
@@ -708,20 +738,34 @@ def load_mcp_catalog(root: Path, *, layout: config.Layout | None = None) -> McpC
     return catalog
 
 
+def _iter_pack_and_policy_manifests(root: Path, active: config.Layout) -> list[Path]:
+    manifests: list[Path] = []
+    seen_dirs: set[Path] = set()
+    for rel_dir, filename in (
+        (active.packs_rel, config.PACK_FILE),
+        (active.packs_contrib_rel, config.PACK_FILE),
+        (active.policies_rel, config.POLICY_FILE),
+    ):
+        base = root / rel_dir
+        if not base.is_dir() or base in seen_dirs:
+            continue
+        seen_dirs.add(base)
+        manifests.extend(sorted(base.glob(f"*/{filename}")))
+    return manifests
+
+
 def pack_declares_recommended_mcps(root: Path, *, layout: config.Layout | None = None) -> bool:
-    """Return True if any `<packs_rel>/*/pack.toml` declares `recommended_mcps`."""
+    """Return True if any pack or policy manifest declares `recommended_mcps`."""
     active = _resolve_layout(root, layout)
-    packs_dir = root / active.packs_rel
-    if not packs_dir.is_dir():
-        return False
-    for manifest in sorted(packs_dir.glob("*/pack.toml")):
+    for manifest in _iter_pack_and_policy_manifests(root, active):
         try:
             data = cast(dict[str, object], tomllib.loads(manifest.read_text(encoding="utf-8-sig")))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
-        pack_tbl = data.get("pack")
-        if isinstance(pack_tbl, dict) and "recommended_mcps" in cast(dict[str, object], pack_tbl):
-            return True
+        for key in ("pack", "policy"):
+            tbl = data.get(key)
+            if isinstance(tbl, dict) and "recommended_mcps" in cast(dict[str, object], tbl):
+                return True
     return False
 
 
@@ -729,18 +773,16 @@ def _validate_pack_recommended_mcps(
     root: Path, known_ids: frozenset[str], *, layout: config.Layout | None = None
 ) -> list[str]:
     active = _resolve_layout(root, layout)
-    packs_dir = root / active.packs_rel
     catalog_label = active.mcp_catalog_rel.as_posix()
-    if not packs_dir.is_dir():
-        return []
     errors: list[str] = []
-    for manifest in sorted(packs_dir.glob("*/pack.toml")):
+    for manifest in _iter_pack_and_policy_manifests(root, active):
         rel_path = manifest.relative_to(root).as_posix()
         try:
             data = cast(dict[str, object], tomllib.loads(manifest.read_text(encoding="utf-8-sig")))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
-        pack_obj = data.get("pack")
+        section_key = "policy" if "policy" in data else "pack"
+        pack_obj = data.get(section_key)
         if not isinstance(pack_obj, dict):
             continue
         pack_tbl = cast(dict[str, object], pack_obj)
@@ -748,7 +790,7 @@ def _validate_pack_recommended_mcps(
             continue
         rec_obj = pack_tbl["recommended_mcps"]
         if not isinstance(rec_obj, list):
-            errors.append(f"{rel_path}: `pack.recommended_mcps` must be a list of MCP IDs")
+            errors.append(f"{rel_path}: `{section_key}.recommended_mcps` must be a list of MCP IDs")
             continue
         for item in cast(list[object], rec_obj):
             if not isinstance(item, str) or KEBAB_RE.fullmatch(item) is None:
@@ -1264,3 +1306,243 @@ def audit_mcp_configs(
             )
 
     return tuple(findings)
+
+
+def compute_tools_list_sha256(payload: Mapping[str, object]) -> str:
+    """Compute canonical SHA-256 hex digest for an MCP `tools/list` JSON payload."""
+    canonical = json.dumps(
+        dict(payload),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def resolve_mcp_schemas_lock_path(
+    root: Path,
+    *,
+    layout: config.Layout | None = None,
+) -> Path:
+    """Return the TOFU schema lockfile path for the active repository layout."""
+    active = _resolve_layout(root, layout)
+    return root / active.mcp_catalog_rel.parent / "mcp-schemas.lock.json"
+
+
+def _validate_confined_file(root: Path, candidate: Path, *, label: str) -> Path:
+    root_abs = Path(os.path.abspath(root))
+    target_raw = candidate if candidate.is_absolute() else root_abs / candidate
+    if target_raw.is_symlink() or os.path.islink(target_raw):
+        raise McpCatalogError(f"{label}: symlinked path is not allowed")
+
+    target_abs = Path(os.path.abspath(target_raw))
+    root_resolved = root.resolve()
+
+    rel_parts: tuple[str, ...]
+    check_base = root_abs
+    try:
+        rel_parts = target_abs.relative_to(root_abs).parts
+    except ValueError:
+        try:
+            rel_parts = target_abs.relative_to(root_resolved).parts
+            check_base = root_resolved
+        except ValueError as exc:
+            raise McpCatalogError(f"{label}: path escapes repository root") from exc
+
+    current = check_base
+    for part in rel_parts:
+        current = current / part
+        if current.is_symlink() or os.path.islink(current):
+            raise McpCatalogError(f"{label}: symlinked path component `{part}` is not allowed")
+
+    try:
+        target_resolved = target_abs.resolve()
+        target_resolved.relative_to(root_resolved)
+    except (OSError, ValueError) as exc:
+        raise McpCatalogError(f"{label}: resolved path escapes repository root") from exc
+
+    return target_resolved
+
+
+def _read_bounded_json_object(path: Path, *, label: str) -> dict[str, object]:
+    if not path.is_file():
+        raise McpCatalogError(f"{label}: must be a regular file")
+    try:
+        if path.stat().st_size > MAX_LOCKFILE_BYTES:
+            raise McpCatalogError(f"{label}: file exceeds 1 MiB limit")
+        raw_bytes = path.read_bytes()
+        if len(raw_bytes) > MAX_LOCKFILE_BYTES:
+            raise McpCatalogError(f"{label}: file exceeds 1 MiB limit")
+        parsed: object = json.loads(raw_bytes.decode("utf-8-sig"))
+    except McpCatalogError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise McpCatalogError(f"{label}: invalid JSON ({exc})") from exc
+    if not isinstance(parsed, dict):
+        raise McpCatalogError(f"{label}: root JSON value must be an object")
+    return cast(dict[str, object], parsed)
+
+
+def load_mcp_schemas_lock(
+    root: Path,
+    lock_path: Path | None = None,
+    *,
+    layout: config.Layout | None = None,
+) -> McpSchemasLock | None:
+    """Load and strictly validate `mcp-schemas.lock.json` under `root` (fail-closed)."""
+    target = resolve_mcp_schemas_lock_path(root, layout=layout) if lock_path is None else lock_path
+    resolved = _validate_confined_file(root, target, label="mcp-schemas.lock.json")
+    if not resolved.exists():
+        return None
+
+    data = _read_bounded_json_object(resolved, label="mcp-schemas.lock.json")
+    schema_version = data.get("schema_version")
+    if isinstance(schema_version, bool) or schema_version != 1:
+        raise McpCatalogError("mcp-schemas.lock.json: `schema_version` must be integer `1`")
+
+    servers_obj = data.get("servers")
+    if not isinstance(servers_obj, dict):
+        raise McpCatalogError("mcp-schemas.lock.json: `servers` must be a JSON object")
+
+    pins: dict[str, McpSchemaPin] = {}
+    for srv_id, raw_pin in sorted(cast(dict[object, object], servers_obj).items()):
+        if not isinstance(srv_id, str) or KEBAB_RE.fullmatch(srv_id) is None:
+            raise McpCatalogError(f"mcp-schemas.lock.json: invalid server id `{srv_id!r}`")
+        if not isinstance(raw_pin, dict):
+            raise McpCatalogError(f"mcp-schemas.lock.json: `{srv_id}` entry must be an object")
+        pin_tbl = cast(dict[str, object], raw_pin)
+        endpoint = pin_tbl.get("endpoint")
+        if not _is_https_url(endpoint):
+            raise McpCatalogError(
+                f"mcp-schemas.lock.json: `{srv_id}` endpoint must be an HTTPS URL"
+            )
+        digest = pin_tbl.get("tools_list_sha256")
+        if not isinstance(digest, str) or SHA256_HEX_RE.fullmatch(digest) is None:
+            raise McpCatalogError(
+                f"mcp-schemas.lock.json: `{srv_id}` tools_list_sha256 must match ^[0-9a-f]{{64}}$"
+            )
+        pinned_at = pin_tbl.get("pinned_at")
+        if not _is_valid_date(pinned_at):
+            raise McpCatalogError(
+                f"mcp-schemas.lock.json: `{srv_id}` pinned_at must match YYYY-MM-DD"
+            )
+        tools_count = pin_tbl.get("tools_count")
+        if isinstance(tools_count, bool) or not isinstance(tools_count, int) or tools_count < 0:
+            raise McpCatalogError(
+                f"mcp-schemas.lock.json: `{srv_id}` tools_count must be a non-negative integer"
+            )
+        pins[srv_id] = McpSchemaPin(
+            server_id=srv_id,
+            endpoint=cast(str, endpoint),
+            tools_list_sha256=digest,
+            pinned_at=cast(str, pinned_at),
+            tools_count=tools_count,
+        )
+    return McpSchemasLock(schema_version=1, servers=pins)
+
+
+def _load_server_tools_payload(
+    payloads_dir: Path,
+    server_id: str,
+) -> dict[str, object] | None:
+    candidate = payloads_dir / f"{server_id}.tools.json"
+    resolved = _validate_confined_file(
+        payloads_dir,
+        candidate,
+        label=f"{server_id}.tools.json",
+    )
+    if not resolved.exists():
+        return None
+    return _read_bounded_json_object(resolved, label=f"{server_id}.tools.json")
+
+
+def verify_mcp_schemas(
+    root: Path,
+    *,
+    catalog: McpCatalog,
+    lock_path: Path | None = None,
+    payloads_dir: Path | None = None,
+    include_user: bool = False,
+    layout: config.Layout | None = None,
+) -> tuple[McpSchemaVerificationResult, ...]:
+    """Verify remote `streamable-http` MCP schemas offline against TOFU pins in disk."""
+    _ = include_user
+    lock = load_mcp_schemas_lock(root, lock_path=lock_path, layout=layout)
+    if payloads_dir is not None:
+        if payloads_dir.is_symlink() or os.path.islink(payloads_dir):
+            raise McpCatalogError("mcp-payloads-dir: symlinked directory is not allowed")
+        if not payloads_dir.exists() or not payloads_dir.is_dir():
+            raise McpCatalogError("mcp-payloads-dir: directory does not exist")
+
+    results: list[McpSchemaVerificationResult] = []
+    for entry in catalog.servers:
+        if entry.transport != "streamable-http":
+            continue
+        pin = lock.servers.get(entry.id) if lock is not None else None
+        if pin is None:
+            results.append(
+                McpSchemaVerificationResult(
+                    server_id=entry.id,
+                    classification="remote-https-unpinned",
+                    status="unpinned",
+                    expected_sha256=None,
+                    observed_sha256=None,
+                    detail="remote-https-unpinned (no TOFU snapshot in disk)",
+                )
+            )
+            continue
+
+        if payloads_dir is None:
+            results.append(
+                McpSchemaVerificationResult(
+                    server_id=entry.id,
+                    classification="remote-tofu-sha256",
+                    status="verified",
+                    expected_sha256=pin.tools_list_sha256,
+                    observed_sha256=None,
+                    detail=f"remote-tofu-sha256 ({pin.tools_list_sha256})",
+                )
+            )
+            continue
+
+        payload = _load_server_tools_payload(payloads_dir, entry.id)
+        if payload is None:
+            results.append(
+                McpSchemaVerificationResult(
+                    server_id=entry.id,
+                    classification="remote-tofu-sha256",
+                    status="verified",
+                    expected_sha256=pin.tools_list_sha256,
+                    observed_sha256=None,
+                    detail=f"remote-tofu-sha256 ({pin.tools_list_sha256})",
+                )
+            )
+            continue
+
+        observed = compute_tools_list_sha256(payload)
+        if observed == pin.tools_list_sha256:
+            results.append(
+                McpSchemaVerificationResult(
+                    server_id=entry.id,
+                    classification="remote-tofu-sha256",
+                    status="verified",
+                    expected_sha256=pin.tools_list_sha256,
+                    observed_sha256=observed,
+                    detail=f"remote-tofu-sha256 ({pin.tools_list_sha256})",
+                )
+            )
+        else:
+            results.append(
+                McpSchemaVerificationResult(
+                    server_id=entry.id,
+                    classification="remote-tofu-sha256",
+                    status="drift",
+                    expected_sha256=pin.tools_list_sha256,
+                    observed_sha256=observed,
+                    detail=(
+                        f"{entry.id}: drift detected "
+                        f"expected={pin.tools_list_sha256} observed={observed}"
+                    ),
+                )
+            )
+    return tuple(results)

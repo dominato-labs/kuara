@@ -80,7 +80,16 @@ def _secret_watched_paths(
         resolved_core = core_path
     pack_paths: list[Path] = []
     for name in packs:
-        pack_path = config_root / local_layout.packs_rel / name / cfg_mod.PACK_FILE
+        canonical = cfg_mod.PACK_ALIASES.get(name, name)
+        if canonical in cfg_mod.CONTRIB_PACKS:
+            pack_path = config_root / local_layout.packs_contrib_rel / canonical / cfg_mod.PACK_FILE
+            if not pack_path.is_file():
+                pack_path = config_root / local_layout.packs_rel / canonical / cfg_mod.PACK_FILE
+        elif canonical.startswith("policy:"):
+            pol = canonical.split(":", 1)[1]
+            pack_path = config_root / local_layout.policies_rel / pol / cfg_mod.POLICY_FILE
+        else:
+            pack_path = config_root / local_layout.packs_rel / canonical / cfg_mod.PACK_FILE
         try:
             pack_paths.append(pack_path.resolve())
         except OSError:

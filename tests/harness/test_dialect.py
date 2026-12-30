@@ -135,7 +135,7 @@ def test_kit_items_recognizes_template_and_supported_pack_groups() -> None:
         *dialect.TEMPLATE_GROUPS,
         *(f"pack-{name}" for name in sorted(config.SUPPORTED_PACKS)),
     ]
-    assert "pack-research-guard" in expected_groups
+    assert "pack-python" in expected_groups
     assert sorted(str(item["group"]) for item in items) == sorted(expected_groups)
     assert all(set(item) == {"group", "value"} for item in items)
     assert all(item["value"] == doc[str(item["group"])] for item in items)
@@ -176,14 +176,14 @@ def test_antigravity_hooks_dotdir_four_events_no_double_quotes() -> None:
 
 def test_antigravity_pack_hooks_dotdir_no_double_quotes() -> None:
     packs = [
-        config.load_pack(REPO_ROOT, "research-guard"),
+        config.load_policy(REPO_ROOT, "research"),
         config.load_pack(REPO_ROOT, "terraform"),
     ]
     source_doc: dict[str, object] = {}
     dialect.add_pack_hooks(source_doc, packs)
     source_entries, _ = dialect.walk(source_doc)
     assert [entry.commands[0] for entry in source_entries] == [
-        "python ../harness/packs/research-guard/scripts/research_guard.py",
+        "python ../harness/policies/research/scripts/research_guard.py",
         "python ../harness/packs/terraform/scripts/terraform_guard.py",
     ]
 
@@ -194,14 +194,14 @@ def test_antigravity_pack_hooks_dotdir_no_double_quotes() -> None:
     assert errors == []
     commands = [entry.commands[0] for entry in dotdir_entries]
     assert commands == [
-        "python ../.harness/packs/research-guard/scripts/research_guard.py",
+        "python ../.harness/policies/research/scripts/research_guard.py",
         "python ../.harness/packs/terraform/scripts/terraform_guard.py",
     ]
     assert all('"' not in cmd for cmd in commands)
 
 
 def test_antigravity_hooks_merge_legacy_and_third_party() -> None:
-    packs = [config.load_pack(REPO_ROOT, "research-guard")]
+    packs = [config.load_policy(REPO_ROOT, "research")]
     existing = template_doc()
     dialect.add_pack_hooks(existing, packs)
     existing["meu-grupo"] = json.loads(json.dumps(THIRD_PARTY_GROUP))
@@ -229,9 +229,10 @@ def test_antigravity_hooks_merge_legacy_and_third_party() -> None:
     kit_commands = [cmd for entry in entries if entry.owner == "kit" for cmd in entry.commands]
     assert all("../scripts/harness/" not in cmd for cmd in kit_commands)
     assert all("../harness/packs/" not in cmd for cmd in kit_commands)
+    assert all("../harness/policies/" not in cmd for cmd in kit_commands)
     assert any("../.harness/runtime/cli.py" in cmd for cmd in kit_commands)
     assert any(
-        "../.harness/packs/research-guard/scripts/research_guard.py" in cmd for cmd in kit_commands
+        "../.harness/policies/research/scripts/research_guard.py" in cmd for cmd in kit_commands
     )
 
 
@@ -537,7 +538,7 @@ def test_claude_dialect_hooks_lifecycle_legacy_and_disable_all() -> None:
 def test_claude_dialect_pack_hooks_append_agent_flag_for_research_guard() -> None:
     cl = dialect.get_dialect("claude")
     packs = [
-        config.load_pack(REPO_ROOT, "research-guard"),
+        config.load_policy(REPO_ROOT, "research"),
         config.load_pack(REPO_ROOT, "terraform"),
     ]
     doc: dict[str, object] = {}
@@ -547,7 +548,7 @@ def test_claude_dialect_pack_hooks_append_agent_flag_for_research_guard() -> Non
     assert errors == []
     cmds = [entry.commands[0] for entry in entries]
     assert cmds == [
-        'python "${CLAUDE_PROJECT_DIR}/.harness/packs/research-guard/scripts/research_guard.py"'
+        'python "${CLAUDE_PROJECT_DIR}/.harness/policies/research/scripts/research_guard.py"'
         " --agent claude",
         'python "${CLAUDE_PROJECT_DIR}/.harness/packs/terraform/scripts/terraform_guard.py"',
     ]
@@ -683,9 +684,9 @@ def test_claude_dialect_adapts_real_agents_md_research_policy_and_subagents_clea
     assert "`flash`" not in cl_agents
 
     research_policy = (
-        REPO_ROOT / "harness" / "packs" / "research-guard" / "rules" / "research-policy.md"
+        REPO_ROOT / "harness" / "policies" / "research" / "rules" / "research-policy.md"
     ).read_text(encoding="utf-8")
-    cl_policy = cl.transform_rule(research_policy, ".claude/rules/packs/research-policy.md")
+    cl_policy = cl.transform_rule(research_policy, ".claude/rules/policies/research-policy.md")
     assert "`Bash` e `Bash`" not in cl_policy
     assert "`Bash`" in cl_policy
 
@@ -721,15 +722,19 @@ CLAUDE_SOURCE_KIT_PRE = (
 CLAUDE_LEGACY_PRE = "python scripts/harness/cli.py hook pre --agent claude"
 CLAUDE_KIT_EVENTS = ("pre", "post", "session-start", "stop")
 CLAUDE_RESEARCH_GUARD = (
-    'python "${CLAUDE_PROJECT_DIR}/.harness/packs/research-guard/scripts/research_guard.py"'
+    'python "${CLAUDE_PROJECT_DIR}/.harness/policies/research/scripts/research_guard.py"'
     " --agent claude"
 )
 CLAUDE_TERRAFORM_GUARD = (
     'python "${CLAUDE_PROJECT_DIR}/.harness/packs/terraform/scripts/terraform_guard.py"'
 )
 CLAUDE_LEGACY_RESEARCH_GUARD = "python harness/packs/research-guard/scripts/research_guard.py"
+CLAUDE_POLICY_LEGACY_RESEARCH_GUARD = "python harness/policies/research/scripts/research_guard.py"
 CLAUDE_LEGACY_DOTDIR_RESEARCH_GUARD = (
     'python "${CLAUDE_PROJECT_DIR}/.harness/packs/research-guard/scripts/research_guard.py"'
+)
+CLAUDE_POLICY_LEGACY_DOTDIR_RESEARCH_GUARD = (
+    'python "${CLAUDE_PROJECT_DIR}/.harness/policies/research/scripts/research_guard.py"'
 )
 CLAUDE_LEGACY_TERRAFORM_GUARD = "python harness/packs/terraform/scripts/terraform_guard.py"
 CLAUDE_THIRD_PARTY_HANDLER: dict[str, object] = {
@@ -1035,8 +1040,10 @@ def test_claude_legacy_commands_are_disjoint_from_kit_commands() -> None:
         }
         | {
             CLAUDE_LEGACY_RESEARCH_GUARD,
+            CLAUDE_POLICY_LEGACY_RESEARCH_GUARD,
             CLAUDE_LEGACY_TERRAFORM_GUARD,
             CLAUDE_LEGACY_DOTDIR_RESEARCH_GUARD,
+            CLAUDE_POLICY_LEGACY_DOTDIR_RESEARCH_GUARD,
         }
     )
     assert set(dialect.LEGACY_KIT_COMMANDS) == expected_legacy
@@ -1047,12 +1054,12 @@ def test_claude_pack_hook_commands_match_pack_manifests() -> None:
     cl = dialect.get_dialect("claude")
     packs_with_hooks = {
         name for name in config.SUPPORTED_PACKS if config.load_pack(REPO_ROOT, name).hooks
-    }
+    } | {name for name in config.POLICY_NAMES if config.load_policy(REPO_ROOT, name).hooks}
 
     assert set(dialect.PACK_HOOK_COMMANDS) == packs_with_hooks
-    assert dialect.PACK_HOOK_COMMANDS["research-guard"] == tuple(
+    assert dialect.PACK_HOOK_COMMANDS["research"] == tuple(
         f"{cl.rewrite_command_for_layout(hook.command, config.DOTDIR_LAYOUT)} --agent claude"
-        for hook in config.load_pack(REPO_ROOT, "research-guard").hooks
+        for hook in config.load_policy(REPO_ROOT, "research").hooks
     )
     assert dialect.PACK_HOOK_COMMANDS["terraform"] == tuple(
         cl.rewrite_command_for_layout(hook.command, config.DOTDIR_LAYOUT)

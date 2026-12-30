@@ -6,7 +6,6 @@ skills = [
   "medallion-lakeflow",
   "spark-delta-optimization",
 ]
-recommended_mcps = ["databricks-devhub-docs", "databricks-unity-gateway"]
 
 [[gates]]
 name = "spark-antipatterns"

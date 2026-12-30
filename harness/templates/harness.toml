@@ -7,8 +7,15 @@
 name = "projeto-sem-nome"
 
 [packs]
-# Valores opt-in suportados: "python", "node", "web-ui", "web-bff", "research-guard", "data-engineering", "databricks", "data-contracts", "api-contracts", "bi-pbip", "terraform", "azure-cloud", "ai-engineering", "github", "release-craft", "chatbot-agents"
+# Valores opt-in suportados (10 Core + 3 Contrib): "python", "node", "web-ui", "web-bff", "terraform", "data-engineering", "data-contracts", "api-contracts", "ai-agents", "github", "azure-cloud", "databricks", "bi-pbip"
 enabled = []
+
+# Politicas transversais opt-in (desabilitadas por padrao):
+# [policies.research]
+# enabled = true
+#
+# [policies.release]
+# enabled = true
 
 [secrets]
 extra_patterns = []
