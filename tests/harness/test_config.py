@@ -682,7 +682,7 @@ def test_new_packs_ai_engineering_and_github() -> None:
     assert ai_legacy == ai_pack
     assert chatbot_legacy == ai_pack
     assert github_pack.agents == ()
-    assert github_pack.skills == ("pipeline-ci-cd",)
+    assert github_pack.skills == ("pipeline-ci-cd", "issue-craft")
 
 
 def test_safe_value_patterns_are_compiled(tmp_path: Path) -> None:
@@ -880,7 +880,7 @@ def test_load_catalog_validates_canonical_manifest() -> None:
     assert set(catalog.packs) == config.SUPPORTED_PACKS
 
     skill_dirs = {p.name for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()}
-    assert len(skill_dirs) == 52
+    assert len(skill_dirs) == 53
     assert set(catalog.skills) == skill_dirs
 
     core_skills = {k for k, v in catalog.skills.items() if v.regime == "core"}
@@ -940,15 +940,15 @@ def test_load_catalog_validates_canonical_manifest() -> None:
     assert "frontend-visual-craft" in catalog.skills["dataviz-accessibility-darkmode"].composes_with
 
 
-def test_catalog_has_50_skills_and_24_constellation() -> None:
-    """Requisitos 2.4, 3.4 e 7.1: catalogo declara 52 skills (24 constellation, 18 standalone)."""
+def test_catalog_has_53_skills_and_25_constellation() -> None:
+    """Requisitos 2.4, 3.4 e 7.1: catalogo declara 53 skills (25 constellation, 18 standalone)."""
     catalog = config.load_catalog(config.REPO_ROOT)
 
-    assert len(catalog.skills) == 52
+    assert len(catalog.skills) == 53
     regimes = [entry.regime for entry in catalog.skills.values()]
     assert regimes.count("core") == 6
     assert regimes.count("profile") == 3
-    assert regimes.count("constellation") == 24
+    assert regimes.count("constellation") == 25
     assert regimes.count("standalone") == 18
     assert regimes.count("meta") == 1
 

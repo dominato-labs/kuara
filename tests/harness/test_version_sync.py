@@ -178,9 +178,9 @@ def test_plugin_json_mit_metadata() -> None:
     assert plugin_data.get("homepage") == "https://github.com/dominato-labs/kuara"
 
 
-def test_all_52_skills_declare_mit_license() -> None:
+def test_all_53_skills_declare_mit_license() -> None:
     skill_files = sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skill_files) == 52
+    assert len(skill_files) == 53
     missing: list[str] = []
     for skill_path in skill_files:
         text = skill_path.read_text(encoding="utf-8")

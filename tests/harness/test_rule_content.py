@@ -160,6 +160,7 @@ SKILLS = (
     "ecosystem-delivery-orchestrator",
     "code-gardening",
     "ai-first-pipelines",
+    "issue-craft",
 )
 SUBAGENTS = (
     "researcher",

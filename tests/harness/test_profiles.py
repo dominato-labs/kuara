@@ -555,7 +555,7 @@ def test_factored_pack_boundaries_and_cohesion() -> None:
     github = load("github")
     assert github.rules == ("rules/github.md",)
     assert github.agents == ()
-    assert github.skills == ("pipeline-ci-cd",)
+    assert github.skills == ("pipeline-ci-cd", "issue-craft")
 
 
 def test_all_packs_have_empty_agents_and_schema_keeps_optional_key() -> None:
@@ -569,15 +569,15 @@ def test_all_packs_have_empty_agents_and_schema_keeps_optional_key() -> None:
         assert load(name).agents == (), f"pack `{name}` must have empty agents"
 
 
-def test_invariants_52_skills_10_guards_4_hooks_preserved() -> None:
+def test_invariants_53_skills_10_guards_4_hooks_preserved() -> None:
     import json
 
     import guards
 
     cat = config.load_catalog(config.REPO_ROOT)
-    assert len(cat.skills) == 52
+    assert len(cat.skills) == 53
     skill_dirs = [p for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()]
-    assert len(skill_dirs) == 52
+    assert len(skill_dirs) == 53
     core_cfg = config.parse(
         tomllib.loads((config.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8")),
         config_label="harness/core.toml",
@@ -630,7 +630,7 @@ def test_invariants_52_skills_10_guards_4_hooks_preserved() -> None:
             "glob",
             ".github/workflows/*.yml, .github/workflows/*.yaml, "
             ".github/actions/**/action.yml, .github/actions/**/action.yaml",
-            ("pipeline-ci-cd",),
+            ("pipeline-ci-cd", "issue-craft"),
         ),
         (
             "data-contracts",
@@ -776,4 +776,4 @@ def test_api_contracts_and_github_packs_preserved() -> None:
 
     github = load("github")
     assert tuple(g.name for g in github.gates) == ("github-workflows-lint",)
-    assert github.skills == ("pipeline-ci-cd",)
+    assert github.skills == ("pipeline-ci-cd", "issue-craft")

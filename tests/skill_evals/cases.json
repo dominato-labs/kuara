@@ -261,6 +261,16 @@
       "expected_signals": ["cli.py init", "perfis", "quente", "packs"],
       "negative_signals": ["subagentes locais", "specs tier 2", "create-specialist"]
     },
+    "issue-craft": {
+      "positive_prompts": [
+        "Padronize a criação e triagem desta issue com título Conventional Commits, corpo em quatro seções, higiene OSS e proteção LLM01."
+      ],
+      "negative_prompts": [
+        "Redija os commits atômicos e abra o Pull Request desta branch usando conventional-commits-pr."
+      ],
+      "expected_signals": ["issue", "triagem", "higiene oss", "llm01"],
+      "negative_signals": ["conventional-commits-pr", "commits", "pull request", "corrigir bugs"]
+    },
     "json-schema-cross-repo": {
       "positive_prompts": [
         "Valide fluxo produtor-consumidor com JSON Schema Draft 2020-12, FormatChecker RFC 3339, sem eval no navegador e .sha256."
