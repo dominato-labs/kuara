@@ -52,7 +52,7 @@ EXPECTED_GATES = {
     "data-engineering": ("spark-antipatterns",),
     "databricks": ("dabs-sanity",),
     "data-contracts": ("data-contracts-sanity",),
-    "api-contracts": ("contract-hashes",),
+    "api-contracts": ("contract-hashes", "openapi-lint"),
     "bi-pbip": ("pbip-sanity",),
     "terraform": ("terraform-sanity",),
     "azure-cloud": (),
@@ -78,6 +78,7 @@ FAST_GATES = {
     "dabs-sanity",
     "data-contracts-sanity",
     "contract-hashes",
+    "openapi-lint",
     "pbip-sanity",
     "terraform-sanity",
     "github-workflows-lint",
@@ -241,12 +242,19 @@ def test_policy_gates_and_scripts_exist() -> None:
 
 
 def test_api_contracts_gate_metadata() -> None:
-    gates = load("api-contracts").gates
-    assert len(gates) == 1
-    assert gates[0].name == "contract-hashes"
-    assert gates[0].fast is True
-    assert gates[0].timeout == 120
-    assert gates[0].requires_glob == "contracts/**/*.sha256"
+    gates = {gate.name: gate for gate in load("api-contracts").gates}
+    assert tuple(gates) == ("contract-hashes", "openapi-lint")
+
+    assert gates["contract-hashes"].fast is True
+    assert gates["contract-hashes"].timeout == 120
+    assert gates["contract-hashes"].requires_glob == "contracts/**/*.sha256"
+
+    assert gates["openapi-lint"].fast is True
+    assert gates["openapi-lint"].timeout == 180
+    assert (
+        gates["openapi-lint"].requires_glob
+        == "**/openapi*.y*ml, **/openapi*.json, contracts/**/*.y*ml"
+    )
 
 
 def test_python_pack_gates_require_matching_files() -> None:
@@ -757,7 +765,7 @@ def test_py_alembic_hint_is_in_pt_br() -> None:
 
 def test_api_contracts_and_github_packs_preserved() -> None:
     api_contracts = load("api-contracts")
-    assert tuple(g.name for g in api_contracts.gates) == ("contract-hashes",)
+    assert tuple(g.name for g in api_contracts.gates) == ("contract-hashes", "openapi-lint")
     assert api_contracts.skills == (
         "json-schema-cross-repo",
         "openapi-contract-first",
