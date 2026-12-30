@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** n/a
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1, 2 e 3 aprovados pelo usuário (`requirements.md`, `design.md`, `tasks.md`); Fatia 1 (`1.1` Red -> `1.2` Green — skill `issue-craft`, referências, catálogo, pack `github` e evals `52 -> 53`)
-- **Em andamento:** aguardando commit da Fatia 1 pelo coordenador
+- **Concluído:** Gates 1, 2 e 3 aprovados pelo usuário (`requirements.md`, `design.md`, `tasks.md`); Fatia 1 (`1.1` Red -> `1.2` Green — skill `issue-craft`, referências, catálogo, pack `github` e evals `52 -> 53`); Fatia 2 (`2.1` Red -> `2.2` Green — 3 templates opt-in `.github/ISSUE_TEMPLATE/`, scaffolder `stdlib-only` e testes determinísticos offline)
+- **Em andamento:** aguardando commit da Fatia 2 pelo coordenador
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Commitar Fatia 1 e seguir para Fatia 2 (`2.1` e `2.2` — templates opt-in `.github/ISSUE_TEMPLATE/` e scaffolder `stdlib-only`)
+- **Próximo passo:** Commitar Fatia 2 e seguir para Fatia 3 (`3.1` bump SemVer `0.8.0`, `3.2` selagem humana `harness/baseline.json`, `3.3` checkpoint final)
 
 ## Gates
 

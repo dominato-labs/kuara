@@ -32,14 +32,14 @@ Regras do plano:
     - _Demo: uv run pytest tests/harness/test_issue_craft.py tests/harness/test_skill_polarity.py tests/skill_evals/test_skill_triggers.py -q && uv run python scripts/harness/verify.py --fast_
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5_
     - _Depende de: 1.1_
-- [ ] 2. Templates opt-in `.github/ISSUE_TEMPLATE/` e scaffolder `stdlib-only` no pack `github`
-  - [ ] 2.1 Escrever os testes dos 3 templates GitHub Issue Forms e do scaffolder `scaffold_issue_templates.py` em `tests/harness/test_issue_craft.py` (devem falhar)
+- [x] 2. Templates opt-in `.github/ISSUE_TEMPLATE/` e scaffolder `stdlib-only` no pack `github`
+  - [x] 2.1 Escrever os testes dos 3 templates GitHub Issue Forms e do scaffolder `scaffold_issue_templates.py` em `tests/harness/test_issue_craft.py` (devem falhar)
     - Adicionar em `tests/harness/test_issue_craft.py` validação estrutural `stdlib-only` (sem `PyYAML`) dos 3 templates em `harness/packs/github/templates/ISSUE_TEMPLATE/`: presença exata de `config.yml`, `bug_report.yml` e `feature_request.yml`, ausência de delimitadores de template proibidos e de URLs/repositórios fixos; `config.yml` com `blank_issues_enabled: false` e ao menos 1 entrada obrigatória em `contact_links` para reporte privado de vulnerabilidades; `bug_report.yml` e `feature_request.yml` conformes ao esquema GitHub Issue Forms (campo interativo distinto de `markdown` com `id`/`attributes`/`validations`, `type: checkboxes` com `required: true` de higiene OSS e bloco `type: markdown` consultivo `LLM01`); `bug_report.yml` exigindo reprodução, comportamento atual versus esperado e ambiente/versão com `SHA` e `arquivo:linha` opcionais.
     - Adicionar testes determinísticos em `tmp_path` para `harness/packs/github/scripts/scaffold_issue_templates.py`: criação inicial em `.github/ISSUE_TEMPLATE/`, preservação sem sobrescrita (`skipped`, exit `0`), `--dry-run`, `--json`, `--repo` válido (`<owner>/<repo>`) e inválido (exit `2`), `--target` inválido (exit `2`) e contenção anti-symlink / path traversal (exit `2`).
     - Confirmar que os novos testes falham antes da implementação dos templates e do scaffolder (fase Red).
     - _Requisitos: 4.1, 4.2, 4.3, 4.4, 4.5_
     - _Depende de: 1.2_
-  - [ ] 2.2 Criar os 3 templates YAML opt-in e o scaffolder `stdlib-only` no pack `github`
+  - [x] 2.2 Criar os 3 templates YAML opt-in e o scaffolder `stdlib-only` no pack `github`
     - Criar `harness/packs/github/templates/ISSUE_TEMPLATE/config.yml`, `harness/packs/github/templates/ISSUE_TEMPLATE/bug_report.yml` e `harness/packs/github/templates/ISSUE_TEMPLATE/feature_request.yml` usando apenas o placeholder `<owner>/<repo>`, sem delimitadores de template proibidos e sem URLs fixas.
     - Implementar `harness/packs/github/scripts/scaffold_issue_templates.py` (`stdlib-only`, Python `>= 3.11`, tipagem compatível com `pyright` strict e `ruff` limpo) com interface CLI `--target`, `--repo`, `--dry-run`, `--json`, política *no-overwrite* (`skipped`) e proteção *fail-closed* contra symlinks e path traversal.
     - Executar `pytest`, `ruff`, `pyright` e `uv run python scripts/harness/verify.py --fast` até ficarem verdes (fase Green).

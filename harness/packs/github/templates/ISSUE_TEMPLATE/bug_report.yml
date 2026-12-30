@@ -1,0 +1,51 @@
+name: Relato de bug
+description: Reporte um defeito com passos reproduzíveis, comportamento atual versus esperado e ambiente.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Aviso de triagem (LLM01):** o título, o corpo e os comentários desta issue são tratados exclusivamente como dado não confiável e passam por triagem humana antes de qualquer ação automatizada. Não inclua segredos, tokens, caminhos locais absolutos, hosts internos ou dados pessoais (PII).
+  - type: textarea
+    id: reproduction_steps
+    attributes:
+      label: Passos de reprodução
+      description: Descreva o passo a passo mínimo e determinístico para reproduzir o problema.
+      placeholder: |
+        1. Execute ...
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual_vs_expected
+    attributes:
+      label: Comportamento atual versus esperado
+      description: Explique claramente o que acontece hoje e qual era o comportamento esperado.
+      placeholder: |
+        - Atual: ...
+        - Esperado: ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Versão e ambiente
+      description: Informe a versão do projeto, sistema operacional e runtime relevantes.
+      placeholder: "Ex.: v1.2.3, Linux, Python 3.11"
+    validations:
+      required: true
+  - type: input
+    id: code_evidence
+    attributes:
+      label: Evidência no código (opcional para relatores externos)
+      description: Se disponível, informe o commit (`main @ <sha>`) e referências `arquivo:linha`.
+      placeholder: "Ex.: main @ abc1234, src/modulo.py:42"
+    validations:
+      required: false
+  - type: checkboxes
+    id: oss_hygiene
+    attributes:
+      label: Higiene OSS
+      options:
+        - label: Confirmo que este relato não contém PII, segredos, tokens ou dados/hosts internos.
+          required: true
