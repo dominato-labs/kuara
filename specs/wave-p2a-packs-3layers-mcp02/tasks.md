@@ -69,13 +69,13 @@ Regras do plano:
     - _Requisitos: 1.1, 1.2, 2.1, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 5.2, 6.2, 6.3_
     - _Depende de: 3.1_
 
-- [ ] 4. Pinning TOFU real (`--verify-mcp-schemas`) e classificação honesta `remote-https-unpinned` (`MCP-02`)
-  - [ ] 4.1 Escrever testes TDD determinísticos offline em `tests/harness/test_mcp_catalog.py` e `tests/harness/test_doctor.py` (devem falhar antes da implementação)
+- [x] 4. Pinning TOFU real (`--verify-mcp-schemas`) e classificação honesta `remote-https-unpinned` (`MCP-02`)
+  - [x] 4.1 Escrever testes TDD determinísticos offline em `tests/harness/test_mcp_catalog.py` e `tests/harness/test_doctor.py` (devem falhar antes da implementação)
     - Cobrir em `tests/harness/test_mcp_catalog.py` a classificação `remote-https-unpinned` para os 7 servidores `streamable-http` sem snapshot em disco, a classificação `remote-tofu-sha256` quando o hash SHA-256 canônico do payload `tools/list` coincidir com `mcp-schemas.lock.json`, a detecção de *drift* com `server_id`, `expected_sha256` e `observed_sha256`, e a rejeição *fail-closed* de symlink, path traversal e lockfile `> 1 MiB`.
     - Cobrir em `tests/harness/test_doctor.py` a execução offline de `doctor.main(["--verify-mcp-schemas", "--mcp-payloads-dir", ...])` retornando `0` em cenário válido/unpinned e `1` em *drift* ou lockfile inválido, sem qualquer chamada de rede, relógio real ou `sleep`.
     - _Requisitos: 8.1, 8.2, 8.3, 8.4_
     - _Depende de: 3.2_
-  - [ ] 4.2 Implementar classificação honesta e verificação TOFU em `harness/mcp-catalog.toml`, `scripts/harness/mcp_catalog.py` e `scripts/harness/doctor.py`
+  - [x] 4.2 Implementar classificação honesta e verificação TOFU em `harness/mcp-catalog.toml`, `scripts/harness/mcp_catalog.py` e `scripts/harness/doctor.py`
     - Atualizar os 7 servidores `streamable-http` em `harness/mcp-catalog.toml` para `version_pinning_mode = "remote-https-unpinned"`.
     - Adicionar `"remote-https-unpinned"` a `PINNING_MODES` e implementar `compute_tools_list_sha256`, `load_mcp_schemas_lock` (*fail-closed* contra symlink, escape de `root`, tamanho `> 1 MiB` e hex inválido) e `verify_mcp_schemas` em `scripts/harness/mcp_catalog.py`.
     - Adicionar `--verify-mcp-schemas` e `--mcp-payloads-dir` em `scripts/harness/doctor.py` (repassados automaticamente por `kuara doctor` sem alterar `cli.py`), reportando `server_id`, `expected_sha256` e `observed_sha256` sem vazar payloads ou credenciais.

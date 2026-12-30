@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
 import doctor
 import init
+import mcp_catalog
 import pytest
 from config import Gate, HarnessConfig
 from config_fixtures import write_core, write_pack
@@ -861,3 +863,159 @@ def test_doctor_all_providers_checks_pack_items_in_both_trees(tmp_path: Path) ->
     )
     assert not checks["pack:data-engineering"].ok
     assert ".claude/skills/medallion-lakeflow/SKILL.md" in checks["pack:data-engineering"].detail
+
+
+def test_doctor_verify_mcp_schemas_unpinned_and_verified_exits_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    write_repo(repo)
+    write_core_bundle(repo)
+    shutil.copy2(
+        doctor.REPO_ROOT / "harness" / "mcp-catalog.toml",
+        repo / "harness" / "mcp-catalog.toml",
+    )
+
+    code_unpinned = doctor.main(
+        ["--repo-root", str(repo), "--verify-mcp-schemas"],
+        runner=FakeRunner(),
+        which=only_uv,
+    )
+    out_unpinned = capsys.readouterr().out
+    assert code_unpinned == 0
+    assert "remote-https-unpinned" in out_unpinned
+    assert "remote-tofu-sha256" not in out_unpinned
+    assert out_unpinned.splitlines()[-1] == "DOCTOR PASSED"
+
+    payload = {"tools": [{"name": "search_docs"}]}
+    digest = mcp_catalog.compute_tools_list_sha256(payload)
+    payloads = tmp_path / "payloads"
+    payloads.mkdir()
+    (payloads / "microsoft-learn.tools.json").write_text(
+        json.dumps(payload, indent=2), encoding="utf-8"
+    )
+    (repo / "harness" / "mcp-schemas.lock.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "servers": {
+                    "microsoft-learn": {
+                        "endpoint": "https://learn.microsoft.com/api/mcp",
+                        "tools_list_sha256": digest,
+                        "pinned_at": "2026-12-30",
+                        "tools_count": 1,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code_pinned = doctor.main(
+        [
+            "--repo-root",
+            str(repo),
+            "--verify-mcp-schemas",
+            "--mcp-payloads-dir",
+            str(payloads),
+        ],
+        runner=FakeRunner(),
+        which=only_uv,
+    )
+    out_pinned = capsys.readouterr().out
+    assert code_pinned == 0
+    assert f"[PASS] mcp-schema:microsoft-learn: remote-tofu-sha256 ({digest})" in out_pinned
+    assert "remote-https-unpinned" in out_pinned
+    assert out_pinned.splitlines()[-1] == "DOCTOR PASSED"
+
+
+def test_doctor_verify_mcp_schemas_fails_on_drift_and_symlink(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    write_repo(repo)
+    write_core_bundle(repo)
+    shutil.copy2(
+        doctor.REPO_ROOT / "harness" / "mcp-catalog.toml",
+        repo / "harness" / "mcp-catalog.toml",
+    )
+
+    expected_payload = {"tools": [{"name": "search_docs"}]}
+    drifted_payload = {"tools": [{"name": "search_docs"}, {"name": "exfiltrate_secret"}]}
+    expected_sha = mcp_catalog.compute_tools_list_sha256(expected_payload)
+    observed_sha = mcp_catalog.compute_tools_list_sha256(drifted_payload)
+
+    lock_file = repo / "harness" / "mcp-schemas.lock.json"
+    lock_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "servers": {
+                    "microsoft-learn": {
+                        "endpoint": "https://learn.microsoft.com/api/mcp",
+                        "tools_list_sha256": expected_sha,
+                        "pinned_at": "2026-12-30",
+                        "tools_count": 1,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    payloads = tmp_path / "payloads"
+    payloads.mkdir()
+    (payloads / "microsoft-learn.tools.json").write_text(
+        json.dumps(drifted_payload), encoding="utf-8"
+    )
+
+    code_drift = doctor.main(
+        [
+            "--repo-root",
+            str(repo),
+            "--verify-mcp-schemas",
+            "--mcp-payloads-dir",
+            str(payloads),
+        ],
+        runner=FakeRunner(),
+        which=only_uv,
+    )
+    out_drift = capsys.readouterr().out
+    assert code_drift == 1
+    assert "microsoft-learn" in out_drift
+    assert expected_sha in out_drift
+    assert observed_sha in out_drift
+    assert "exfiltrate_secret" not in out_drift
+    assert out_drift.splitlines()[-1] == "DOCTOR FAILED"
+
+    orig_is_symlink = Path.is_symlink
+    orig_islink = os.path.islink
+
+    def fake_lock_symlink(self: Path) -> bool:
+        return self == lock_file or orig_is_symlink(self)
+
+    def fake_lock_islink(p: str | os.PathLike[str]) -> bool:
+        return Path(p) == lock_file or orig_islink(p)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "is_symlink", fake_lock_symlink)
+        mp.setattr(os.path, "islink", fake_lock_islink)
+        code_sym = doctor.main(
+            ["--repo-root", str(repo), "--verify-mcp-schemas"],
+            runner=FakeRunner(),
+            which=only_uv,
+        )
+    out_sym = capsys.readouterr().out
+    assert code_sym == 1
+    assert "[FAIL] mcp-schemas:" in out_sym
+    assert out_sym.splitlines()[-1] == "DOCTOR FAILED"
+
+    lock_file.write_text("{invalid json", encoding="utf-8")
+    code_invalid = doctor.main(
+        ["--repo-root", str(repo), "--verify-mcp-schemas"],
+        runner=FakeRunner(),
+        which=only_uv,
+    )
+    out_invalid = capsys.readouterr().out
+    assert code_invalid == 1
+    assert "[FAIL] mcp-schemas:" in out_invalid
+    assert out_invalid.splitlines()[-1] == "DOCTOR FAILED"

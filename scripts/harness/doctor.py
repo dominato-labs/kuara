@@ -798,6 +798,21 @@ def diagnose(
     return tuple(checks)
 
 
+def _resolve_mcp_catalog(
+    root: Path,
+    layout: config.Layout,
+    *,
+    harness_root: Path | None = None,
+) -> tuple[Path, config.Layout]:
+    fallback_root = REPO_ROOT if harness_root is None else harness_root
+    repo_layout = config.detect_layout(fallback_root)
+    if (root / layout.mcp_catalog_rel).is_file():
+        return root, layout
+    if (fallback_root / repo_layout.mcp_catalog_rel).is_file():
+        return fallback_root, repo_layout
+    return root, layout
+
+
 def check_mcp_configs(
     root: Path,
     *,
@@ -810,14 +825,7 @@ def check_mcp_configs(
         return ()
 
     layout = config.detect_layout(root)
-    fallback_root = REPO_ROOT if harness_root is None else harness_root
-    repo_layout = config.detect_layout(fallback_root)
-    if (root / layout.mcp_catalog_rel).is_file():
-        catalog_root, catalog_layout = root, layout
-    elif (fallback_root / repo_layout.mcp_catalog_rel).is_file():
-        catalog_root, catalog_layout = fallback_root, repo_layout
-    else:
-        catalog_root, catalog_layout = root, layout
+    catalog_root, catalog_layout = _resolve_mcp_catalog(root, layout, harness_root=harness_root)
     try:
         catalog = mcp_catalog.load_mcp_catalog(catalog_root, layout=catalog_layout)
     except mcp_catalog.McpCatalogError as exc:
@@ -856,6 +864,97 @@ def check_mcp_configs(
     )
 
 
+def check_mcp_schemas(
+    root: Path,
+    *,
+    config_path: Path | None = None,
+    harness_root: Path | None = None,
+    payloads_dir: Path | None = None,
+) -> tuple[Check, ...]:
+    """Offline, fail-closed TOFU verification of remote `streamable-http` MCP schemas."""
+    layout = _layout_for_config(root, config_path)
+    catalog_root, catalog_layout = _resolve_mcp_catalog(root, layout, harness_root=harness_root)
+    try:
+        catalog = mcp_catalog.load_mcp_catalog(catalog_root, layout=catalog_layout)
+    except mcp_catalog.McpCatalogError as exc:
+        cli_rel = (layout.runtime_rel / "cli.py").as_posix()
+        return (
+            Check(
+                "mcp-schemas",
+                False,
+                str(exc),
+                f"Restore or fix {layout.mcp_catalog_rel.as_posix()} (`python {cli_rel} init`).",
+            ),
+        )
+
+    lock_path = mcp_catalog.resolve_mcp_schemas_lock_path(root, layout=layout)
+    try:
+        results = mcp_catalog.verify_mcp_schemas(
+            root,
+            catalog=catalog,
+            lock_path=lock_path,
+            payloads_dir=payloads_dir,
+            layout=layout,
+        )
+    except mcp_catalog.McpCatalogError as exc:
+        lock_rel = lock_path.relative_to(root).as_posix()
+        return (
+            Check(
+                "mcp-schemas",
+                False,
+                str(exc),
+                f"Fix or regenerate {lock_rel} as a regular file <= 1 MiB.",
+            ),
+        )
+
+    if not results:
+        return (Check("mcp-schemas", True, "no remote streamable-http servers in catalog"),)
+
+    checks: list[Check] = []
+    for res in results:
+        if res.status == "invalid_lock":
+            checks.append(
+                Check(
+                    f"mcp-schema:{res.server_id}",
+                    False,
+                    res.detail,
+                    "Fix or regenerate mcp-schemas.lock.json.",
+                )
+            )
+        elif res.status == "drift":
+            checks.append(
+                Check(
+                    f"mcp-schema:{res.server_id}",
+                    False,
+                    (
+                        f"drift detected: expected={res.expected_sha256} "
+                        f"observed={res.observed_sha256}"
+                    ),
+                    (
+                        f"Review tool schema changes for `{res.server_id}` "
+                        "before updating mcp-schemas.lock.json."
+                    ),
+                )
+            )
+        elif res.status == "verified":
+            checks.append(
+                Check(
+                    f"mcp-schema:{res.server_id}",
+                    True,
+                    f"remote-tofu-sha256 ({res.expected_sha256})",
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    f"mcp-schema:{res.server_id}",
+                    True,
+                    "remote-https-unpinned (no TOFU snapshot in disk)",
+                )
+            )
+    return tuple(checks)
+
+
 def run_checks(
     *,
     runner: Runner = verify.subprocess_runner,
@@ -868,6 +967,8 @@ def run_checks(
     include_user_mcp: bool = False,
     home_dir: Path | None = None,
     harness_root: Path | None = None,
+    verify_mcp_schemas: bool = False,
+    mcp_payloads_dir: Path | None = None,
 ) -> tuple[Check, ...]:
     target = config.resolve_config_path(root) if config_path is None else config_path
     effective_harness = REPO_ROOT if harness_root is None else harness_root
@@ -943,6 +1044,15 @@ def run_checks(
             harness_root=harness_fallback,
         )
     )
+    if verify_mcp_schemas:
+        checks.extend(
+            check_mcp_schemas(
+                root,
+                config_path=target,
+                harness_root=harness_fallback,
+                payloads_dir=mcp_payloads_dir,
+            )
+        )
     return tuple(checks)
 
 
@@ -971,13 +1081,19 @@ def main(
     parser.add_argument("--repo-root", type=Path, default=None)
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--include-user-mcp", action="store_true")
+    parser.add_argument("--verify-mcp-schemas", action="store_true")
+    parser.add_argument("--mcp-payloads-dir", type=Path, default=None)
+    usage = (
+        "usage: doctor.py [--repo-root DIR] [--config PATH] "
+        "[--include-user-mcp] [--verify-mcp-schemas] [--mcp-payloads-dir DIR]"
+    )
     try:
         parsed, unknown = parser.parse_known_args(args)
     except SystemExit:
-        print("usage: doctor.py [--repo-root DIR] [--config PATH] [--include-user-mcp]")
+        print(usage)
         return 1
     if unknown:
-        print("usage: doctor.py [--repo-root DIR] [--config PATH] [--include-user-mcp]")
+        print(usage)
         return 1
     effective_root = root if parsed.repo_root is None else parsed.repo_root
     effective_harness = REPO_ROOT if harness_root is None else harness_root
@@ -998,6 +1114,8 @@ def main(
         include_user_mcp=bool(parsed.include_user_mcp),
         home_dir=home_dir,
         harness_root=harness_root,
+        verify_mcp_schemas=bool(parsed.verify_mcp_schemas),
+        mcp_payloads_dir=parsed.mcp_payloads_dir,
     )
     print(render(checks))
     return 0 if all(check.ok for check in checks) else 1
