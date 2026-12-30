@@ -8,6 +8,11 @@ description: "Engenharia de integrações com o ecossistema Anthropic Claude (Me
 
 Diretrizes operacionais para projetar, implementar e auditar integrações de produção com a **Anthropic Messages API**, SDKs oficiais, **Prompt Caching**, raciocínio (**Adaptive Thinking** e **Extended Thinking**), **Tool Use** determinístico e **Message Batches API**.
 
+## Quando NÃO usar
+
+- Para auditoria e governança genérica de servidores MCP (OAuth, pinagem e STDIO) -> use [mcp-governance](../mcp-governance/SKILL.md).
+- Para arquitetura RAG vetorial com pré-filtragem ACL (*Authorization-First*) -> use [secure-rag-design](../secure-rag-design/SKILL.md).
+
 ## 1. Endpoint Canônico, SDKs e Resiliência
 
 - **Messages API exclusiva:** utilize exclusivamente o endpoint `/v1/messages`, descartando endpoints legados de **Text Completions**.

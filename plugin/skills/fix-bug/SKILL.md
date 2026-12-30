@@ -1,12 +1,18 @@
 ---
 name: fix-bug
 license: MIT
-description: "Corrige defeito com reprodução, teste de regressão escrito antes da correção e que precisa falhar primeiro, análise de causa raiz, mudança mínima e parada após 2 falhas da mesma abordagem. Use quando algo quebrou, um teste falha inesperadamente, há regressão ou o usuário relata comportamento errado."
+compatibility: "Requer suíte de testes e Python >= 3.11 (verify.py)."
+description: "Corrige defeito com reprodução, teste de regressão que falha antes da correção, causa raiz, mudança mínima e parada após 2 falhas. Use quando algo quebrou ou há regressão. Não use para novas features."
 ---
 
 # Correção de Bug
 
 Sem reprodução não há correção, há palpite. Sem teste de regressão, o bug não está corrigido.
+
+## Quando NÃO usar
+
+- Para planejar ou implementar feature nova ou mudança arquitetural -> use [spec-driven](../spec-driven/SKILL.md) ou [spec-fast-track](../spec-fast-track/SKILL.md).
+- Para auditar entregas já prontas sem editar arquivos -> use [review](../review/SKILL.md).
 
 ## Passos
 

@@ -1,12 +1,17 @@
 ---
 name: streamlit-production
 license: MIT
-description: "Streamlit pronto para produção: arquitetura em 4 camadas, cache correto (@st.cache_data vs @st.cache_resource com TTL), @st.fragment, isolamento de session_state, paginação e testes com AppTest."
+description: "Streamlit pronto para produção: arquitetura em 4 camadas, cache correto (@st.cache_data vs @st.cache_resource com TTL), @st.fragment, isolamento de session_state, paginação e testes com AppTest. Não use para apps SPA/BFF React ou Power BI."
 ---
 
 # Engenharia de Aplicações Streamlit em Produção
 
 Guia para transformar protótipos Streamlit em aplicações rápidas, seguras e testáveis, evitando armadilhas comuns de reexecução completa de script e compartilhamento acidental de estado.
+
+## Quando NÃO usar
+
+- Para frontends SPA/React com BFF e autenticação OAuth 2.1 -> use [modular-monolith-bff](../modular-monolith-bff/SKILL.md) e [frontend-visual-craft](../frontend-visual-craft/SKILL.md).
+- Para modelagem analítica em projetos Power BI locais -> use [powerbi-pbip-tmdl](../powerbi-pbip-tmdl/SKILL.md).
 
 ## Arquitetura em 4 Camadas
 

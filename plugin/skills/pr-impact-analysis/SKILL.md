@@ -1,12 +1,17 @@
 ---
 name: pr-impact-analysis
 license: MIT
-description: "Análise estruturada de raio de impacto (blast radius), contratos quebrados, migrações e riscos operacionais antes de concluir entregas Tier 2, sem substituir auditoria independente."
+description: "Análise de raio de impacto (blast radius), contratos, migrações e riscos antes de entregas Tier 2, sem substituir auditoria. Não use para emitir VEREDITO PASS/FAIL."
 ---
 
 # Análise de Impacto de PR / Mudança (Blast Radius)
 
 Avalia o alcance real de uma alteração antes da revisão final ou abertura de PR, identificando dependências ocultas, quebras de contrato e riscos de implantação.
+
+## Quando NÃO usar
+
+- Para emitir auditoria independente e `VEREDITO: PASS` ou `FAIL` -> use [review](../review/SKILL.md).
+- Para redigir o corpo do PR ou abrir o Pull Request via REST -> use [conventional-commits-pr](../conventional-commits-pr/SKILL.md) ou [pr-via-rest-api](../pr-via-rest-api/SKILL.md).
 
 ## Escopo e Papel
 

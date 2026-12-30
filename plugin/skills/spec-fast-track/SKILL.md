@@ -1,12 +1,18 @@
 ---
 name: spec-fast-track
 license: MIT
-description: "Fluxo inline para tarefas Tier 1 (escopo fechado em poucos arquivos, sem mudança de contrato ou superfície de segurança), com plano curto no chat, zero arquivos em specs/ e verify --fast."
+compatibility: "Requer Git e Python >= 3.11 (verify.py)."
+description: "Fluxo inline Tier 1 (poucos arquivos, sem contrato ou segurança), com plano curto no chat, zero arquivos em specs/ e verify --fast. Não use para features grandes, contratos ou segurança."
 ---
 
 # Spec Fast-Track (Tier 1)
 
 Fluxo econômico para aproximadamente 80% das tarefas do dia a dia: correções pontuais, melhorias localizadas e ajustes de baixo risco que não alteram contratos externos, esquemas de dados, dependências ou controles de segurança.
+
+## Quando NÃO usar
+
+- Para features > 5 arquivos, novos contratos/dependências, arquitetura ou superfícies sensíveis (auth, rede, PII, segredos, harness) -> promova para [spec-driven](../spec-driven/SKILL.md).
+- Para correção de defeito que exige teste de regressão falhando primeiro -> use [fix-bug](../fix-bug/SKILL.md).
 
 ## Critério de Entrada (Triagem Tier 1)
 

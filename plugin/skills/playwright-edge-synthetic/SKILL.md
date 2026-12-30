@@ -1,12 +1,18 @@
 ---
 name: playwright-edge-synthetic
 license: MIT
-description: "Testes E2E de borda e monitoramento sintético com Playwright: bypassCSP: false com armadilha de CSP, page.clock determinístico para AbortController sem waitForTimeout, tsconfig.e2e.json isolado, APIRequestContext para cookies/CSRF/OAuth e cron sintético @smoke fora de pico."
+compatibility: "Requer Node.js e @playwright/test (Chromium) para execução E2E e sintética."
+description: "Testes E2E de borda e monitoramento sintético com Playwright: bypassCSP: false com armadilha de CSP, page.clock determinístico para AbortController sem waitForTimeout, tsconfig.e2e.json isolado, APIRequestContext para cookies/CSRF/OAuth e cron sintético @smoke fora de pico. Não use para testes unitários ou gravação de vídeo."
 ---
 
 # Playwright de Borda, CSP Estrita e Monitoramento Sintético
 
 Use esta skill para configurar testes E2E determinísticos, inspeção HTTP de fronteira e monitoramento sintético `@smoke` com `@playwright/test`.
+
+## Quando NÃO usar
+
+- Para testes unitários determinísticos ou suítes Python offline -> use [write-tests](../write-tests/SKILL.md).
+- Para gravação de vídeo tutorial ou explicativo -> use [product-video-tutorial](../product-video-tutorial/SKILL.md) ou [explainer-video](../explainer-video/SKILL.md).
 
 ## 1. Fidelidade de Borda e Paridade CSP (`script-src 'self'`)
 

@@ -45,13 +45,13 @@ Regras do plano:
     - _Requisitos: 2.1, 2.2, 3.1, 3.2, 3.3, 3.6_
     - _Depende de: 2.1_
 
-- [ ] 4. Lote C das `30` skills `<= 5.000 B` e suíte `tests/harness/test_skill_polarity.py`
-  - [ ] 4.1 Criar `tests/harness/test_skill_polarity.py` validando `52/52` skills e casos sintéticos (Red)
+- [x] 4. Lote C das `30` skills `<= 5.000 B` e suíte `tests/harness/test_skill_polarity.py`
+  - [x] 4.1 Criar `tests/harness/test_skill_polarity.py` validando `52/52` skills e casos sintéticos (Red)
     - Validar polaridade negativa em `description` + corpo (`## Quando NÃO usar`), `<= 5.000 B` LF em `52/52` `SKILL.md`, `yaml_problems() == []`, `compatibility:` (`<= 500` chars) e idioma PT-BR, incluindo casos sintéticos negativos em `tmp_path` (deve falhar antes do Lote C).
     - Demo: `uv run pytest tests/harness/test_skill_polarity.py` falha listando apenas as skills do Lote C ainda pendentes.
     - _Requisitos: 2.1, 2.2, 2.4, 3.1, 3.3, 3.6_
     - _Depende de: 3.1_
-  - [ ] 4.2 Atualizar as `30` skills `<= 5.000 B` com polaridade negativa e `compatibility:` em PT-BR (Green)
+  - [x] 4.2 Atualizar as `30` skills `<= 5.000 B` com polaridade negativa e `compatibility:` em PT-BR (Green)
     - Adicionar cláusula negativa concisa no `description` (`<= 90` chars extras) e seção `## Quando NÃO usar` no corpo de todas as `30` skills restantes, além de `compatibility:` nas elegíveis, mantendo `<= 5.000 B` LF e `yaml_problems() == []`.
     - Demo: `uv run pytest tests/harness/test_skill_polarity.py tests/harness/test_rule_content.py tests/harness/test_explainer_video_skill.py` e `uv run python scripts/harness/verify.py --fast` retornam código `0`.
     - _Requisitos: 2.1, 2.2, 2.4, 3.1, 3.3, 3.6_

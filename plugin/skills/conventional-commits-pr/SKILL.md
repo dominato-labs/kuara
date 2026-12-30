@@ -1,12 +1,18 @@
 ---
 name: conventional-commits-pr
 license: MIT
-description: "Padroniza commits atômicos no formato Conventional Commits 1.0.0 e descrições estruturadas de Pull Requests com resumo, raio de impacto, evidência real de sensores e plano de rollback. Use ao preparar commits, revisar histórico de branch ou redigir descrição de PR."
+compatibility: "Requer Git CLI e execução prévia dos gates locais (verify.py ou testes/lint)."
+description: "Padroniza commits atômicos no formato Conventional Commits 1.0.0 e descrições estruturadas de Pull Requests com resumo, raio de impacto, evidência real de sensores e plano de rollback. Use ao preparar commits, revisar histórico de branch ou redigir descrição de PR. Não use para notas de release (use changelog-patch-notes)."
 ---
 
 # Conventional Commits e Anatomia de Pull Request (`conventional-commits-pr`)
 
 Garante histórico Git legível por humanos e automações de release, além de Pull Requests auditáveis baseados em evidência real.
+
+## Quando NÃO usar
+
+- Para gerar `CHANGELOG.md` ou Patch Notes de produto orientados ao usuário -> use [changelog-patch-notes](../changelog-patch-notes/SKILL.md).
+- Para abrir PR via API REST quando o `gh` ou GitHub MCP falhar -> use [pr-via-rest-api](../pr-via-rest-api/SKILL.md).
 
 ## 1. Formato de Commit (Conventional Commits 1.0.0)
 
