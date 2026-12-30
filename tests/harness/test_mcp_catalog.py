@@ -554,14 +554,15 @@ def test_load_pack_validates_recommended_mcps(
     [
         ("azure-cloud", ("microsoft-learn", "azure-mcp-ro")),
         ("bi-pbip", ("microsoft-learn", "powerbi-authoring-ro")),
-        ("terraform", ("microsoft-learn", "terraform-registry-ro")),
+        ("terraform", ("terraform-registry-ro",)),
         ("ai-engineering", ("google-developer-knowledge",)),
         ("python", ("google-developer-knowledge",)),
         ("web-ui", ("google-developer-knowledge", "playwright-qa-isolated")),
         ("web-bff", ("playwright-qa-isolated",)),
         ("github", ("github-readonly",)),
-        ("data-engineering", ("databricks-devhub-docs", "databricks-unity-gateway")),
-        ("data-contracts", ("databricks-devhub-docs", "databricks-unity-gateway")),
+        ("databricks", ("databricks-devhub-docs", "databricks-unity-gateway")),
+        ("data-engineering", ()),
+        ("data-contracts", ()),
     ],
 )
 def test_packs_declare_expected_recommended_mcps(
@@ -574,6 +575,21 @@ def test_packs_declare_expected_recommended_mcps(
     core_recs, _ = mc.recommend_mcps(catalog, {})
     assert [item["id"] for item in core_recs] == ["spec-board-mcp"]
     assert core_recs[0]["source"] == "core"
+
+
+def test_mcp03_decouples_vendor_mcps_from_neutral_packs() -> None:
+    assert "microsoft-learn" not in config.load_pack(REPO_ROOT, "terraform").recommended_mcps
+    assert "microsoft-learn" in config.load_pack(REPO_ROOT, "azure-cloud").recommended_mcps
+    assert "microsoft-learn" in config.load_pack(REPO_ROOT, "bi-pbip").recommended_mcps
+
+    for neutral in ("data-engineering", "data-contracts"):
+        mcps = config.load_pack(REPO_ROOT, neutral).recommended_mcps
+        assert "databricks-devhub-docs" not in mcps
+        assert "databricks-unity-gateway" not in mcps
+
+    db_mcps = config.load_pack(REPO_ROOT, "databricks").recommended_mcps
+    assert "databricks-devhub-docs" in db_mcps
+    assert "databricks-unity-gateway" in db_mcps
 
 
 def test_mcp_governance_skill_covers_required_controls() -> None:

@@ -49,7 +49,7 @@ EXPECTED_GATES = {
     ),
     "node": ("node-lint", "node-types", "node-tests", "node-audit"),
     "web-ui": (),
-    "web-bff": (),
+    "web-bff": ("bff-security",),
     "research-guard": (),
     "data-engineering": ("spark-antipatterns",),
     "databricks": ("dabs-sanity",),
@@ -72,6 +72,7 @@ FAST_GATES = {
     "py-alembic",
     "node-lint",
     "node-types",
+    "bff-security",
     "spark-antipatterns",
     "dabs-sanity",
     "data-contracts-sanity",
@@ -185,6 +186,7 @@ def test_pack_rules_folder_matches_declared_rules(name: str) -> None:
     [
         "python",
         "node",
+        "web-bff",
         "data-engineering",
         "databricks",
         "data-contracts",
@@ -349,6 +351,7 @@ def test_enabled_packs_merge_their_gates_after_core(tmp_path: Path) -> None:
         "secrets",
         *EXPECTED_GATES["python"],
         *EXPECTED_GATES["node"],
+        *EXPECTED_GATES["web-bff"],
         *EXPECTED_GATES["data-engineering"],
         *EXPECTED_GATES["databricks"],
         *EXPECTED_GATES["data-contracts"],
@@ -637,3 +640,24 @@ def test_chatbot_agents_rule_points_to_all_six_pack_skills() -> None:
         "OTel GenAI",
     ):
         assert floor in text, f"chatbot-agents.md missing preserved floor `{floor}`"
+
+
+def test_py_alembic_hint_is_in_pt_br() -> None:
+    gate = next(g for g in load("python").gates if g.name == "py-alembic")
+
+    assert "Fix Alembic revision" not in gate.hint
+    assert "Corrija" in gate.hint
+
+
+def test_api_contracts_and_github_packs_preserved() -> None:
+    api_contracts = load("api-contracts")
+    assert tuple(g.name for g in api_contracts.gates) == ("contract-hashes",)
+    assert api_contracts.skills == (
+        "json-schema-cross-repo",
+        "openapi-contract-first",
+        "cross-repo-handoff",
+    )
+
+    github = load("github")
+    assert tuple(g.name for g in github.gates) == ("github-workflows-lint",)
+    assert github.skills == ("pipeline-ci-cd",)

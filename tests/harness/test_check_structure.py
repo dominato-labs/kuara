@@ -360,6 +360,14 @@ def test_repo_packs_and_rules_validate_cleanly() -> None:
     assert cs.check_packs(config.REPO_ROOT) == []
 
 
+def test_terraform_rule_globs_include_tofu() -> None:
+    rule_path = config.REPO_ROOT / "harness" / "packs" / "terraform" / "rules" / "terraform.md"
+    meta = cs.parse_front_matter(rule_path.read_text(encoding="utf-8"))
+
+    assert meta is not None
+    assert "**/*.tofu" in meta.get("globs", "")
+
+
 def test_plugin_checks_only_run_when_the_manifest_exists(tmp_path: Path) -> None:
     write(tmp_path, "plugin/mcp_config.json", "{}")
 
