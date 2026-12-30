@@ -1,7 +1,7 @@
 # Progresso: wave-p1b-arch-refactor-fleet
 
 - **Feature:** `wave-p1b-arch-refactor-fleet` em `specs/wave-p1b-arch-refactor-fleet/`
-- **Fase atual:** Implement (Fatia 3 — `ARCH-05` `_shell_tokens.py` em andamento)
+- **Fase atual:** Implement (Fatia 4 — `ARCH-06` Parte A `payload.py` em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-B
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`ARCH-02`, tabelas declarativas em `dialect.py`, `test_dialect.py` + `test_init.py` + `ruff` + `pyright` + `check_structure` + `check_changelog` verdes)
-- **Em andamento:** Fatia 3 (`3.1`–`3.2` — `ARCH-05` módulo plano `scripts/harness/_shell_tokens.py` + 3 consumidores)
+- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`d7ef6e0`, `ARCH-02`); Fatia 3 (`ARCH-05`, `_shell_tokens.py` + 3 consumidores, `test_shell_tokens.py` + `test_terraform_pack.py` + `test_pack_github.py` + `test_guards.py` + `ruff` + `pyright` verdes)
+- **Em andamento:** Fatia 4 (`4.1`–`4.2` — `ARCH-06` Parte A: decomposição de `scripts/harness/payload.py::parse` para `CC <= 20`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir Fatias 3..8 em ordem sequencial com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
+- **Próximo passo:** Concluir Fatias 4..8 em ordem sequencial com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
 
 ## Gates
 

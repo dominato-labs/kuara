@@ -54,15 +54,15 @@ Regras do plano:
     - _Requisitos: 1.1, 1.2, 1.3, 1.4_
     - _Depende de: 2.1_
 
-- [ ] 3. Fatia 3 — `ARCH-05`: Módulo `stdlib-only` `scripts/harness/_shell_tokens.py` + 3 consumidores
-  - [ ] 3.1 Criar `tests/harness/test_shell_tokens.py` cobrindo API, 3 consumidores, 4 contextos e anti-symlink (deve falhar)
+- [x] 3. Fatia 3 — `ARCH-05`: Módulo `stdlib-only` `scripts/harness/_shell_tokens.py` + 3 consumidores
+  - [x] 3.1 Criar `tests/harness/test_shell_tokens.py` cobrindo API, 3 consumidores, 4 contextos e anti-symlink (deve falhar)
     - Escrever testes determinísticos em `tmp_path` para: segmentação top-level (`;`, `&&`, `||`, `|`, `&`, `\n`), tokenização, `tokenize_words`, extração de subshells `$(...)`/backticks, `strip_outer_quotes`, `unwrap_wrapper`, `keyword_body`, `command_verb`, `split_shell_lines`; aspas desbalanceadas e subshells aninhadas sem exceção; ausência de parsers duplicados nos 3 consumidores; resolução `_load_shell_tokens()` nos 4 contextos (checkout fonte, `--vendored`, Thin-Repo via `kuara.cli.resolve_source_root()`, standalone/`spec_from_file_location`) e rejeição de symlink escapando da raiz autorizada.
     - _Arquivos: `tests/harness/test_shell_tokens.py`_
     - _Verificação: `uv run pytest tests/harness/test_shell_tokens.py -q` (deve falhar antes da criação de `_shell_tokens.py`)_
     - Demo: `uv run pytest tests/harness/test_shell_tokens.py -q` falha por ausência de `scripts/harness/_shell_tokens.py`.
     - _Requisitos: 2.1, 2.2, 2.3, 2.4_
     - _Depende de: 2.2_
-  - [ ] 3.2 Criar `scripts/harness/_shell_tokens.py` e migrar os 3 consumidores (`guards.py`, `terraform_guard.py`, `check_github_workflows.py`)
+  - [x] 3.2 Criar `scripts/harness/_shell_tokens.py` e migrar os 3 consumidores (`guards.py`, `terraform_guard.py`, `check_github_workflows.py`)
     - Implementar o módulo plano `stdlib-only` `scripts/harness/_shell_tokens.py`, migrar `scripts/harness/guards.py` (preparando o reúso por `_guards_shell.py`), `harness/packs/terraform/scripts/terraform_guard.py` e `harness/packs/github/scripts/check_github_workflows.py` para usar `_shell_tokens` / `_load_shell_tokens()` com validação anti-symlink e remover implementações duplicadas de parsing shell.
     - _Arquivos: `scripts/harness/_shell_tokens.py`, `scripts/harness/guards.py`, `harness/packs/terraform/scripts/terraform_guard.py`, `harness/packs/github/scripts/check_github_workflows.py`_
     - _Verificação: `uv run pytest tests/harness/test_shell_tokens.py tests/harness/test_terraform_pack.py tests/harness/test_pack_github.py tests/harness/test_guards.py -q && uv run ruff check . && uv run pyright`_

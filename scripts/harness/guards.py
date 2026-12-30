@@ -26,13 +26,13 @@ import fnmatch
 import os
 import posixpath
 import re
-import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from os import environ as _ENV
 from pathlib import Path
 from urllib.parse import urlparse
 
+import _shell_tokens
 import check_secrets
 import check_untrusted
 import cli
@@ -46,45 +46,8 @@ _RUNNER_SHELLS = frozenset({"sh", "bash", "bash.exe", "zsh", "dash", "ksh"})
 _RUNNER_PWSH = frozenset({"pwsh", "pwsh.exe", "powershell", "powershell.exe"})
 _EVAL_VERBS = frozenset({"eval", "iex", "invoke-expression"})
 _START_PROCESS_VERBS = frozenset({"start-process", "saps", "start"})
-_START_PROCESS_VALUE_FLAGS = frozenset(
-    {
-        "-workingdirectory",
-        "-verb",
-        "-windowstyle",
-        "-redirectstandardoutput",
-        "-redirectstandarderror",
-        "-redirectstandardinput",
-        "-credential",
-    }
-)
-_START_PROCESS_SWITCH_FLAGS = frozenset(
-    {
-        "-wait",
-        "-nonewwindow",
-        "-passthru",
-        "-usenewenvironment",
-        "-loaduserprofile",
-        "-whatif",
-        "-confirm",
-    }
-)
-_PWSH_VALUE_EXACT = frozenset({"-ep", "-w", "-wd", "-of", "-if"})
-# Unique prefixes (>= min_len) of PowerShell host parameters that consume the next argument.
-_PWSH_VALUE_PREFIXES: tuple[tuple[int, str], ...] = (
-    (3, "-executionpolicy"),
-    (3, "-windowstyle"),
-    (3, "-workingdirectory"),
-    (3, "-outputformat"),
-    (3, "-inputformat"),
-    (5, "-configurationname"),
-    (2, "-version"),
-    (3, "-custompipename"),
-    (3, "-settingsfile"),
-)
 # `-Method:Post`; the name part has no dot or slash, so URLs and paths are never split.
 _PWSH_COLON_PARAM_RE = re.compile(r"^(-[A-Za-z][A-Za-z0-9]*):(.+)$")
-_REDIR_TOKEN_RE = re.compile(r"^(?:&|\d+|\*)?(>>|>\||<>|<<<|>|<)(.*)$")
-_FD_DUP_RE = re.compile(r"^&(?:\d+|-)$")
 _WIN_SWITCH_RE = re.compile(r"^/-?[A-Za-z]{1,16}(?::.*)?$")
 _WIN_CMD_FILE_VERBS = frozenset(
     {"copy", "move", "xcopy", "del", "erase", "rd", "rmdir", "ren", "rename", "robocopy"}
@@ -147,66 +110,6 @@ _INLINE_HOST_ARG_RE = re.compile(
     re.IGNORECASE,
 )
 _RUNNER_CMD = frozenset({"cmd", "cmd.exe"})
-_WRAPPER_PREFIXES = frozenset(
-    {"timeout", "sudo", "env", "xargs", "nohup", "nice", "command", "builtin", "time"}
-)
-# Shell keywords followed by a command in the same segment (`then git push`, `! git commit`).
-_POSIX_INLINE_KEYWORDS = frozenset({"if", "elif", "then", "else", "do", "while", "until", "!"})
-# PowerShell keywords whose body is a `{ ... }` scriptblock in the same segment.
-_PWSH_BLOCK_KEYWORDS = frozenset(
-    {"if", "elseif", "else", "while", "for", "foreach", "switch", "try", "catch", "finally", "do"}
-)
-# Keywords whose body may not run: a `cd` inside them leaves the directory unresolved.
-_CONDITIONAL_KEYWORDS = (_POSIX_INLINE_KEYWORDS | _PWSH_BLOCK_KEYWORDS) - {"!", "try", "finally"}
-_WRAPPER_VALUE_OPTS: dict[str, frozenset[str]] = {
-    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
-    "time": frozenset({"-f", "--format", "-o", "--output"}),
-    "sudo": frozenset(
-        {
-            "-u",
-            "--user",
-            "-g",
-            "--group",
-            "-h",
-            "--host",
-            "-p",
-            "--prompt",
-            "-r",
-            "--role",
-            "-t",
-            "--type",
-            "-U",
-            "--other-user",
-            "-C",
-            "--close-from",
-            "-T",
-            "--command-timeout",
-        }
-    ),
-    "env": frozenset({"-u", "--unset", "-C", "--chdir", "--argv0"}),
-    "xargs": frozenset(
-        {
-            "-n",
-            "--max-args",
-            "-P",
-            "--max-procs",
-            "-L",
-            "--max-lines",
-            "-I",
-            "--replace",
-            "-d",
-            "--delimiter",
-            "-E",
-            "--eof",
-            "-a",
-            "--arg-file",
-            "-s",
-            "--max-chars",
-        }
-    ),
-    "nice": frozenset({"-n", "--adjustment"}),
-}
-_TIMEOUT_DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhdSMHD]?$")
 _READ_ONLY_CMDS = frozenset(
     {
         "cat",
@@ -645,593 +548,68 @@ def _split_top_level(
 ) -> list[tuple[str, bool, bool, bool]]:
     """Split into (segment_text, piped_in, piped_out, background) respecting quotes."""
     posix_mode = os.name != "nt" and not windows_syntax
-    segments: list[tuple[str, bool, bool, bool]] = []
-    buf: list[str] = []
-    in_single = False
-    in_double = False
-    escaped = False
-    prev_piped = False
-    i = 0
-    length = len(command)
-
-    def _flush(piped_out: bool, background: bool = False) -> None:
-        nonlocal prev_piped
-        text = "".join(buf).strip()
-        buf.clear()
-        if text:
-            segments.append((text, prev_piped, piped_out, background))
-        prev_piped = piped_out
-
-    while i < length:
-        ch = command[i]
-        if escaped:
-            buf.append(ch)
-            escaped = False
-            i += 1
-            continue
-        if ch == "\\" and not in_single and posix_mode:
-            buf.append(ch)
-            escaped = True
-            i += 1
-            continue
-        if ch == "'" and not in_double:
-            in_single = not in_single
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == '"' and not in_single:
-            in_double = not in_double
-            buf.append(ch)
-            i += 1
-            continue
-        if not in_single and not in_double:
-            if ch == "\n" or ch == ";":
-                _flush(False)
-                i += 1
-                continue
-            if command.startswith(("&&", "||"), i):
-                _flush(False)
-                i += 2
-                continue
-            if ch == "|":
-                if buf and buf[-1] == ">":
-                    buf.append(ch)
-                else:
-                    _flush(True)
-                i += 1
-                continue
-            if ch == "&":
-                if (buf and buf[-1] in "<>") or command.startswith(">", i + 1):
-                    buf.append(ch)  # `2>&1`, `>&2`, `&>file` are redirections, not jobs
-                    i += 1
-                    continue
-                _flush(False, background=True)
-                i += 1
-                continue
-        buf.append(ch)
-        i += 1
-
-    _flush(False)
-    return segments
+    return [
+        (seg.text, seg.piped_in, seg.piped_out, seg.background)
+        for seg in _shell_tokens.split_top_level(
+            command,
+            windows_syntax=windows_syntax,
+            posix_mode=posix_mode,
+            respect_subshells=False,
+        )
+    ]
 
 
 def _tokenize(segment: str, *, windows_syntax: bool = False) -> tuple[list[str], list[str]]:
     """Return (tokens, raw_tokens) surviving unbalanced quotes safely."""
     posix_mode = os.name != "nt" and not windows_syntax
-    raw: list[str] = []
-    clean: list[str] = []
-    current_raw: list[str] = []
-    current_clean: list[str] = []
-    in_single = False
-    in_double = False
-    escaped = False
-    has_token = False
-
-    def _finish() -> None:
-        nonlocal has_token
-        if has_token or current_raw:
-            raw.append("".join(current_raw))
-            clean.append("".join(current_clean))
-            current_raw.clear()
-            current_clean.clear()
-            has_token = False
-
-    for ch in segment:
-        if escaped:
-            current_raw.append(ch)
-            current_clean.append(ch)
-            escaped = False
-            has_token = True
-            continue
-        if ch == "\\" and not in_single and posix_mode:
-            current_raw.append(ch)
-            escaped = True
-            has_token = True
-            continue
-        if ch == "'" and not in_double:
-            in_single = not in_single
-            current_raw.append(ch)
-            has_token = True
-            continue
-        if ch == '"' and not in_single:
-            in_double = not in_double
-            current_raw.append(ch)
-            has_token = True
-            continue
-        if ch.isspace() and not in_single and not in_double:
-            _finish()
-            continue
-        if (
-            ch in (">", "<")
-            and not in_single
-            and not in_double
-            and current_raw
-            and not re.fullmatch(r"(?:\d+|\*|&|>|<)+", "".join(current_raw))
-        ):
-            _finish()
-        current_raw.append(ch)
-        current_clean.append(ch)
-        has_token = True
-
-    _finish()
-    # On POSIX, shlex succeeds on clean quoting; fallback already handles unbalanced quotes
-    if posix_mode:
-        try:
-            lexer = shlex.shlex(segment, posix=True, punctuation_chars=False)
-            lexer.whitespace_split = True
-            lexer.commenters = ""
-            parsed = list(lexer)
-            if len(parsed) == len(raw):
-                return parsed, raw
-        except ValueError:
-            pass
-    return clean, raw
+    return _shell_tokens.tokenize_with_raw(
+        segment, windows_syntax=windows_syntax, posix_mode=posix_mode
+    )
 
 
 def _extract_redirections(tokens: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Separate redirection targets (`<file`, `3> file`, `*> file`, `&> file`) from args."""
-    args: list[str] = []
-    redirs: list[str] = []
-    expect_target = False
-    for tok in tokens:
-        if expect_target:
-            if not _FD_DUP_RE.match(tok):
-                redirs.append(tok)
-            expect_target = False
-            continue
-        match = _REDIR_TOKEN_RE.match(tok)
-        if match:
-            target = match.group(2)
-            if not target:
-                expect_target = True
-            elif not _FD_DUP_RE.match(target):
-                redirs.append(target)
-            continue
-        args.append(tok)
+    args, redirs = _shell_tokens.extract_redirections(tokens)
     return tuple(args), tuple(redirs)
 
 
 def _inline_subshells(segment: str, *, windows_syntax: bool = False) -> list[str]:
     """Extract commands embedded in backticks or $(...) outside single quotes."""
     posix_mode = os.name != "nt" and not windows_syntax
-    found: list[str] = []
-    in_single = False
-    in_double = False
-    i = 0
-    length = len(segment)
-    while i < length:
-        ch = segment[i]
-        if ch == "\\" and not in_single and posix_mode:
-            i += 2
-            continue
-        if ch == "'" and not in_double:
-            in_single = not in_single
-            i += 1
-            continue
-        if ch == '"' and not in_single:
-            in_double = not in_double
-            i += 1
-            continue
-        if not in_single:
-            if ch == "`":
-                end = segment.find("`", i + 1)
-                if end != -1:
-                    found.append(segment[i + 1 : end])
-                    i = end + 1
-                    continue
-            if segment.startswith("$(", i):
-                depth = 1
-                j = i + 2
-                while j < length and depth > 0:
-                    if segment[j] == "(":
-                        depth += 1
-                    elif segment[j] == ")":
-                        depth -= 1
-                    j += 1
-                if depth == 0:
-                    inner = segment[i + 2 : j - 1]
-                    if not re.fullmatch(
-                        r"\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+",
-                        inner,
-                    ):
-                        found.append(inner)
-                    i = j
-                    continue
-        i += 1
-    return found
+    return _shell_tokens.extract_subshells(
+        segment,
+        windows_syntax=windows_syntax,
+        posix_mode=posix_mode,
+        skip_ps_interp="dotted",
+    )
 
 
 def _strip_outer_quotes(text: str) -> str:
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
-        return text[1:-1]
-    return text
-
-
-def _unescape_posix_split_arg(raw_val: str) -> str:
-    stripped = _strip_outer_quotes(raw_val)
-    if stripped != raw_val:
-        return stripped
-    # POSIX outer shell unescapes `\ ` before passing argv to `env -S`, which splits on spaces.
-    return raw_val.replace("\\ ", " ") if os.name != "nt" else raw_val
-
-
-def _wrapper_opt_step(tok: str, value_opts: frozenset[str]) -> int:
-    """Return token stride (`2` if option consumes the next token, else `1`), handling clusters."""
-    if tok in value_opts:
-        return 2
-    if tok.startswith("-") and not tok.startswith("--") and len(tok) > 2:
-        short_vals = {opt[1] for opt in value_opts if len(opt) == 2 and opt.startswith("-")}
-        for idx, ch in enumerate(tok[1:]):
-            if ch in short_vals:
-                return 2 if idx == len(tok) - 2 else 1
-    return 1
-
-
-def _scan_env_args(tokens: Sequence[str], *, allow_split_string: bool) -> tuple[int, str | None]:
-    """Skip leading `env` options and `VAR=VAL` entries; optionally unwrap `-S`/`--split-string`."""
-    value_opts = _WRAPPER_VALUE_OPTS["env"]
-    pos = 0
-    while pos < len(tokens):
-        raw_tok = tokens[pos]
-        tok = raw_tok.strip("\"'")
-        if tok == "--":
-            return pos + 1, None
-        if allow_split_string:
-            split_inner = _unwrap_env_split_string(raw_tok, tokens[pos + 1 :])
-            if split_inner is not None:
-                return pos, split_inner
-        if tok.startswith("-"):
-            pos += _wrapper_opt_step(tok, value_opts)
-            continue
-        if _ENV_ASSIGN_RE.match(tok):
-            pos += 1
-            continue
-        break
-    return pos, None
-
-
-def _unwrap_env_split_string(raw_tok: str, tail: Sequence[str]) -> str | None:
-    """Extract the inner command from `env -S ...` or `env --split-string=...`."""
-    tok = _strip_outer_quotes(raw_tok)
-    extracted: str | None = None
-    rest_tail: Sequence[str] = tail
-    if tok.startswith("--split-string="):
-        extracted = _unescape_posix_split_arg(tok.partition("=")[2])
-    elif tok == "--split-string":
-        if not tail:
-            return None
-        extracted = _unescape_posix_split_arg(tail[0])
-        rest_tail = tail[1:]
-    elif tok.startswith("-") and not tok.startswith("--") and "S" in tok[1:]:
-        before_s, _, rest_flag = tok[1:].partition("S")
-        if set(before_s) <= {"i", "0", "v"}:
-            if rest_flag.startswith("="):
-                extracted = _unescape_posix_split_arg(rest_flag[1:])
-            elif rest_flag:
-                extracted = _unescape_posix_split_arg(rest_flag)
-            elif tail:
-                extracted = _unescape_posix_split_arg(tail[0])
-                rest_tail = tail[1:]
-            else:
-                return None
-    if extracted is None:
-        return None
-    tail_parts = [_unescape_posix_split_arg(p) for p in rest_tail]
-    raw_inner = " ".join(part for part in (extracted, *tail_parts) if part)
-    if not raw_inner:
-        return None
-    inner_clean, inner_raw = _tokenize(raw_inner, windows_syntax=True)
-    start, _ = _scan_env_args(inner_clean, allow_split_string=False)
-    return " ".join(inner_raw[start:]) or None
+    return _shell_tokens.strip_outer_quotes(text)
 
 
 def _raw_tail_args(raw_tokens: Sequence[str], *, split_params: bool = True) -> list[str]:
     """Return raw post-verb tokens without redirections, leading env assigns, or grouping."""
-    prep = _split_param_values(raw_tokens) if split_params else raw_tokens
-    raw_args, _ = _extract_redirections(_ungroup(prep))
-    raw_idx = 0
-    while raw_idx < len(raw_args) and _ENV_ASSIGN_RE.match(raw_args[raw_idx]):
-        raw_idx += 1
-    return list(raw_args[raw_idx + 1 :])
+    return _shell_tokens.raw_tail_args(raw_tokens, split_params=split_params)
 
 
 def _unwrap_wrapper(seg: _Segment) -> str | None:
     """If `seg` executes an inner shell script or command via a wrapper, return the inner text."""
-    args = seg.tokens
-    idx = 0
-    while idx < len(args) and _ENV_ASSIGN_RE.match(args[idx]):
-        idx += 1
-    if idx >= len(args):
-        return None
-    verb = Path(args[idx].replace("\\", "/")).name.lower()
-    rest = list(args[idx + 1 :])
-
-    if verb in _RUNNER_SHELLS:
-        for pos, tok in enumerate(rest):
-            if _has_short_flag(tok, "c") and pos + 1 < len(rest):
-                return rest[pos + 1]
-    if verb in _RUNNER_PWSH:
-        return _pwsh_inner_command(rest)
-    if verb in _RUNNER_CMD:
-        for pos, tok in enumerate(rest):
-            if tok.lower() in ("/c", "/k") and pos + 1 < len(rest):
-                return " ".join(rest[pos + 1 :])
-    if verb in _EVAL_VERBS and rest:
-        if rest[0].lower() in ("-command", "-c"):
-            rest = rest[1:]
-        inner = " ".join(rest).strip()
-        # PowerShell `iex (cmd)` runs the grouped pipeline first; inspect it as a command.
-        if inner.startswith("(") and inner.endswith(")"):
-            inner = inner[1:-1]
-        return inner or None
-    if verb in _START_PROCESS_VERBS:
-        return _start_process_command(_raw_tail_args(seg.raw_tokens, split_params=False))
-    if verb in _WRAPPER_PREFIXES:
-        raw_rest = _raw_tail_args(seg.raw_tokens)
-        if verb == "env":
-            pos, split_inner = _scan_env_args(raw_rest, allow_split_string=True)
-            if split_inner is not None:
-                return split_inner
-            return " ".join(raw_rest[pos:]) if pos < len(raw_rest) else None
-        value_opts = _WRAPPER_VALUE_OPTS.get(verb, frozenset())
-        pos = 0
-        while pos < len(raw_rest):
-            tok = raw_rest[pos].strip("\"'")
-            if tok == "--":
-                pos += 1
-                break
-            if verb == "timeout" and _TIMEOUT_DURATION_RE.match(tok):
-                pos += 1
-                continue
-            if tok.startswith("-"):
-                pos += _wrapper_opt_step(tok, value_opts)
-                continue
-            break
-        if pos < len(raw_rest):
-            return " ".join(raw_rest[pos:])
-    return None
-
-
-def _is_pwsh_value_flag(tok: str) -> bool:
-    return tok in _PWSH_VALUE_EXACT or any(
-        len(tok) >= min_len and full.startswith(tok) for min_len, full in _PWSH_VALUE_PREFIXES
+    return _shell_tokens.unwrap_wrapper_command(
+        seg.tokens, seg.raw_tokens, posix_mode=(os.name != "nt")
     )
 
 
 def _pwsh_scan(rest: Sequence[str]) -> tuple[str | None, bool]:
     """Return `(inner_command, uses_encoded_command)` while respecting outer host flags only."""
-    pos = 0
-    while pos < len(rest):
-        tok = rest[pos].lower()
-        if tok == "-c" or (len(tok) >= 3 and "-command".startswith(tok)):
-            return (" ".join(rest[pos + 1 :]) or None), False
-        if tok == "-f" or (len(tok) >= 2 and "-file".startswith(tok)):
-            return None, False  # remaining args belong to the script on disk
-        if _is_pwsh_value_flag(tok):
-            pos += 2
-            continue
-        if _is_encoded_flag(tok):
-            return None, True
-        if tok == "--":
-            pos += 1
-            return (" ".join(rest[pos:]) or None), False
-        if tok.startswith("-"):
-            pos += 1
-            continue
-        return (" ".join(rest[pos:]) or None), False
-    return None, False
-
-
-def _pwsh_inner_command(rest: Sequence[str]) -> str | None:
-    """The command `pwsh`/`powershell` runs: `-Command x`, or the first positional argument."""
-    inner, _ = _pwsh_scan(rest)
-    return inner
-
-
-def _quote_cmd_arg(arg: str) -> str:
-    lowered = arg.lower()
-    if (
-        not arg
-        or not any(ch.isspace() for ch in arg)
-        or arg.startswith("-")
-        or lowered.startswith(("/c ", "/k "))
-    ):
-        return arg
-    if "'" not in arg:
-        return f"'{arg}'"
-    if '"' not in arg:
-        return f'"{arg}"'
-    escaped = arg.replace("'", "'\"'\"'")
-    return f"'{escaped}'"
-
-
-def _split_win_arg(raw_tok: str, *, split_commas: bool) -> list[str]:
-    """Strip quotes without consuming backslashes; optionally split unquoted commas."""
-    items: list[str] = []
-    buf: list[str] = []
-    quote: str | None = None
-    saw_quote = False
-    i = 0
-    length = len(raw_tok)
-    while i < length:
-        ch = raw_tok[i]
-        if quote is None:
-            if ch in ("'", '"'):
-                quote = ch
-                saw_quote = True
-            elif split_commas and ch == ",":
-                part = "".join(buf)
-                if part:
-                    items.append(part)
-                buf.clear()
-            else:
-                buf.append(ch)
-        elif ch == quote:
-            if i + 1 < length and raw_tok[i + 1] == quote:
-                buf.append(ch)
-                i += 2
-                continue
-            quote = None
-        else:
-            buf.append(ch)
-        i += 1
-    tail = "".join(buf)
-    if split_commas:
-        if tail:
-            items.append(tail)
-    elif tail or saw_quote:
-        items.append(tail)
-    return items
-
-
-def _strip_paren_array_tok(tok: str, depth: int) -> tuple[str, int]:
-    """Advance paren depth over one PowerShell array token, stopping before the outer `)`."""
-    buf: list[str] = []
-    quote: str | None = None
-    for ch in tok:
-        if quote is not None:
-            if ch == quote:
-                quote = None
-            buf.append(ch)
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            buf.append(ch)
-        elif ch == "(":
-            depth += 1
-            buf.append(ch)
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                break
-            buf.append(ch)
-        else:
-            buf.append(ch)
-    return "".join(buf), depth
-
-
-def _consume_start_process_arg_list(rest: Sequence[str], start: int) -> tuple[list[str], int]:
-    """Collect `-ArgumentList` or positional array items (`'-c','rm'` or `@('-c', 'rm')`)."""
-    if start >= len(rest):
-        return [], start
-    first = rest[start]
-    if first.startswith(("@(", "(")):
-        items: list[str] = []
-        depth = 1
-        pos = start
-        pending = first[2:] if first.startswith("@(") else first[1:]
-        while pos < len(rest) and depth > 0:
-            tok = pending if pos == start else rest[pos]
-            cleaned, depth = _strip_paren_array_tok(tok, depth)
-            if cleaned:
-                items.extend(_split_win_arg(cleaned, split_commas=True))
-            pos += 1
-        return items, pos
-    items = []
-    pos = start
-    while pos < len(rest):
-        raw_item = rest[pos]
-        items.extend(_split_win_arg(raw_item, split_commas=True))
-        pos += 1
-        if not raw_item.endswith(",") and not (pos < len(rest) and rest[pos].startswith(",")):
-            break
-    return items, pos
-
-
-def _start_process_command(rest: Sequence[str]) -> str | None:
-    """`Start-Process <file> -ArgumentList <args>` runs `<file> <args>`."""
-    file_path = ""
-    arg_items: list[str] = []
-    positional: list[str] = []
-    pos = 0
-    while pos < len(rest):
-        tok = rest[pos]
-        colon_match = _PWSH_COLON_PARAM_RE.match(tok)
-        if colon_match:
-            param, inline_val = colon_match.groups()
-            param_lower = param.lower()
-            if param_lower in ("-filepath", "-file", "-path"):
-                val_parts = _split_win_arg(inline_val, split_commas=False)
-                file_path = val_parts[0] if val_parts else ""
-                pos += 1
-                continue
-            if param_lower in ("-argumentlist", "-args", "-arguments", "-arg"):
-                parsed_args, rel_pos = _consume_start_process_arg_list(
-                    [inline_val, *rest[pos + 1 :]], 0
-                )
-                arg_items.extend(parsed_args)
-                pos += rel_pos
-                continue
-            pos += 1
-            continue
-        tok_parts = _split_win_arg(tok, split_commas=False)
-        tok_clean = tok_parts[0] if tok_parts else ""
-        lowered = tok_clean.lower()
-        val_parts = _split_win_arg(rest[pos + 1], split_commas=False) if pos + 1 < len(rest) else []
-        value = val_parts[0] if val_parts else ""
-        if lowered in ("-filepath", "-file", "-path"):
-            file_path, pos = value, pos + 2
-        elif lowered in ("-argumentlist", "-args", "-arguments", "-arg"):
-            parsed_args, pos = _consume_start_process_arg_list(rest, pos + 1)
-            arg_items.extend(parsed_args)
-        elif lowered in _START_PROCESS_VALUE_FLAGS:
-            pos += 2
-        elif lowered in _START_PROCESS_SWITCH_FLAGS or (
-            lowered.startswith("-") and not file_path and not positional
-        ):
-            pos += 1
-        elif file_path or positional:
-            parsed_args, pos = _consume_start_process_arg_list(rest, pos)
-            positional.extend(parsed_args)
-        else:
-            positional.append(tok_clean)
-            pos += 1
-    if not file_path:
-        file_path = positional[0] if positional else ""
-        extra_positional = positional[1:]
-    else:
-        extra_positional = positional
-    all_args = [*arg_items, *extra_positional]
-    rendered_args = " ".join(_quote_cmd_arg(arg) for arg in all_args if arg)
-    return f"{file_path} {rendered_args}".strip() or None
-
-
-def _is_encoded_flag(tok: str) -> bool:
-    """`-EncodedCommand` and the prefixes PowerShell accepts (`-e`, `-enc`, `-ec`, ...)."""
-    lowered = tok.lower()
-    return lowered == "-ec" or (len(lowered) >= 2 and "-encodedcommand".startswith(lowered))
+    return _shell_tokens.pwsh_scan(rest)
 
 
 def _segment_verb(raw_tokens: Sequence[str]) -> str:
     cleaned_tokens = [tok.strip("\"'") for tok in raw_tokens]
     ungrouped = _ungroup(cleaned_tokens)
-    idx = 0
-    while idx < len(ungrouped) and _ENV_ASSIGN_RE.match(ungrouped[idx]):
-        idx += 1
-    if idx >= len(ungrouped):
-        return ""
-    cleaned = ungrouped[idx].replace("\\", "/")
-    return cleaned.rsplit("/", 1)[-1].lower()
+    verb, _args = _shell_tokens.split_command_verb(ungrouped)
+    return verb
 
 
 _POSIX_ONLY_SHELLS = _RUNNER_SHELLS - {"bash.exe"}
@@ -1354,66 +732,22 @@ def _parse_commands(
 
 
 def _keyword_body(seg_text: str, verb: str, raw_tokens: Sequence[str]) -> tuple[str | None, str]:
-    """Command text a compound command runs in this segment, and its kind.
-
-    Kinds: `plain` (`! cmd`), `conditional` (`then`, `do`, `case` arms, `if (...) { ... }`) and
-    `function` (`f() { ... }`, `function f { ... }`), whose body runs later.
-    """
-    first = raw_tokens[0] if raw_tokens else ""
-    second = raw_tokens[1] if len(raw_tokens) > 1 else ""
-    if verb == "function" or first.endswith("()") or second.startswith("()"):
-        brace = seg_text.find("{")
-        return (seg_text[brace:], "function") if brace != -1 else (None, "plain")
-    if verb == "case" or (first.endswith(")") and "(" not in first):
-        _, _, rest = seg_text.partition(")")
-        return rest.strip() or None, "conditional"
-    kind = "conditional" if verb in _CONDITIONAL_KEYWORDS else "plain"
-    if verb in _PWSH_BLOCK_KEYWORDS and "{" in seg_text:
-        return seg_text[seg_text.index("{") :], kind
-    if verb in _POSIX_INLINE_KEYWORDS:
-        _, _, rest = seg_text.strip().partition(" ")
-        return rest.strip() or None, kind
-    return None, "plain"
+    """Command text a compound command runs in this segment, and its kind."""
+    return _shell_tokens.extract_keyword_body(seg_text, verb, raw_tokens)
 
 
 def _split_param_values(tokens: Sequence[str]) -> list[str]:
     """PowerShell `-Param:Value` becomes `-Param`, `Value` so every guard sees both parts."""
-    result: list[str] = []
-    for tok in tokens:
-        match = _PWSH_COLON_PARAM_RE.match(tok)
-        if match:
-            result.extend((match.group(1), match.group(2)))
-        else:
-            result.append(tok)
-    return result
+    return _shell_tokens.split_param_values(tokens)
 
 
 def _ungroup(tokens: Sequence[str]) -> tuple[str, ...]:
     """Drop scriptblock/grouping delimiters so `& { rm -rf x }` is inspected as `rm -rf x`."""
-    toks = list(tokens)
-    if len(toks) >= 2 and toks[0] == "." and toks[1][:1] in ("{", "("):
-        toks.pop(0)
-    if toks and toks[0][:1] in ("{", "("):
-        first = toks[0][1:]
-        toks[0:1] = [first] if first else []
-        if toks and toks[-1][-1:] in ("}", ")"):
-            last = toks[-1][:-1]
-            toks[-1:] = [last] if last else []
-    if toks and "(" in toks[0]:
-        # `iex(git reset --hard)`: an eval verb glued to its grouped argument.
-        verb, _, rest = toks[0].partition("(")
-        if verb.lower() in _EVAL_VERBS:
-            toks[0:1] = [verb, "(" + rest]
-    return tuple(toks)
+    return _shell_tokens.ungroup_tokens(tokens)
 
 
 def _command_verb(tokens: Sequence[str]) -> tuple[str, tuple[str, ...]]:
-    idx = 0
-    while idx < len(tokens) and _ENV_ASSIGN_RE.match(tokens[idx]):
-        idx += 1
-    if idx >= len(tokens):
-        return "", ()
-    return Path(tokens[idx].replace("\\", "/")).name.lower(), tuple(tokens[idx + 1 :])
+    return _shell_tokens.split_command_verb(tokens)
 
 
 _SecretSettings = tuple[
