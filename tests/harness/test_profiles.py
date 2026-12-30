@@ -53,7 +53,7 @@ EXPECTED_GATES = {
     "databricks": ("dabs-sanity",),
     "data-contracts": ("data-contracts-sanity",),
     "api-contracts": ("contract-hashes", "openapi-lint"),
-    "bi-pbip": ("pbip-sanity",),
+    "bi-pbip": ("pbip-sanity", "pbip-bpa"),
     "terraform": ("terraform-sanity",),
     "azure-cloud": (),
     "ai-agents": (),
