@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P3
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3; Fatias 1, 2, 3, 4, 5, 6 e 7 (`1.1`..`7.1` — suíte determinística offline `tests/skill_evals/` cobrindo `52/52` skills, `104` casos pos/neg, `5` casos `OBED-01`..`OBED-05`, `169` testes verdes, `export_promptfoo_config()`)
-- **Em andamento:** nenhuma (pronto para Fatia 8)
-- **Bloqueios e anti-loop:** `check_controls.py` sinaliza `scripts/harness/check_structure.py` e `scripts/harness/validate_spec.py` modificados até a selagem humana única em `8.2` (`check_tamper.py --update`) — esperado pelo plano
-- **Próximo passo:** Executar Fatia 8 (`8.1` ADR-0009 + docs + bump `0.7.0`, depois `8.2` humano e `8.3` checkpoint final)
+- **Concluído:** Gates 1–3; Fatias 1–7 (`1.1`..`7.1`) e Tarefa `8.1` (`ADR-0009`, `README.md`, `docs/CATALOG.md`, `CHANGELOG.md`, bump sincronizado `0.6.0 -> 0.7.0`, `uv.lock` e testes de versão)
+- **Em andamento:** `WAITING_HUMAN` na Tarefa `8.2` (`- _Executor: humano_` — selagem de `harness/baseline.json` via `check_tamper.py --update`)
+- **Bloqueios e anti-loop:** `check_controls.py` sinaliza `scripts/harness/check_structure.py`, `scripts/harness/validate_spec.py` e `scripts/harness/doctor.py` modificados até a selagem humana única em `8.2` (`check_tamper.py --update`) — esperado pelo plano
+- **Próximo passo:** Aguardar ação humana (`WAITING_HUMAN`) na Tarefa `8.2` (`uv run python scripts/harness/check_tamper.py --update` + `uv run python scripts/harness/check_tamper.py`) antes de prosseguir para `8.3`
 
 ## Gates
 
