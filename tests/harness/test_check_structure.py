@@ -887,7 +887,7 @@ def test_agents_template_is_self_sufficient() -> None:
     assert ".agents/rules/" in text
     assert ".agents/agents/" in text
     assert ".agents/skills/" in text
-    assert "ai-engineering" in text
+    assert "ai-agents" in text
     assert "github" in text
     assert cs.check_agents_template(cs.REPO_ROOT) == []
 
@@ -1689,7 +1689,7 @@ def test_check_claude_hooks_and_disable_all_hooks(tmp_path: Path) -> None:
     pack_root = tmp_path / "pack"
     write(
         pack_root,
-        ".harness/packs/research-guard/scripts/research_guard.py",
+        ".harness/policies/research/scripts/research_guard.py",
         "# stub\n",
     )
     _write_claude_hooks_dotdir(
@@ -1716,7 +1716,7 @@ def test_check_claude_hooks_and_disable_all_hooks(tmp_path: Path) -> None:
                             "type": "command",
                             "command": (
                                 'python "${CLAUDE_PROJECT_DIR}/'
-                                '.harness/packs/research-guard/scripts/research_guard.py" '
+                                '.harness/policies/research/scripts/research_guard.py" '
                                 "--agent claude"
                             ),
                             "timeout": 30,
@@ -2257,7 +2257,7 @@ def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) 
         ".harness/config.toml",
         '[project]\nname = "cl-thin"\nproviders = ["claude"]\n',
     )
-    write(cl_thin, ".harness/packs/research-guard/scripts/research_guard.py", "# stub\n")
+    write(cl_thin, ".harness/policies/research/scripts/research_guard.py", "# stub\n")
     _write_cl_hooks(
         cl_thin,
         "kuara hook {cli_event} --agent claude",
@@ -2268,7 +2268,7 @@ def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) 
                     "type": "command",
                     "command": (
                         'python "${CLAUDE_PROJECT_DIR}/'
-                        '.harness/packs/research-guard/scripts/research_guard.py" --agent claude'
+                        '.harness/policies/research/scripts/research_guard.py" --agent claude'
                     ),
                     "timeout": 30,
                 }

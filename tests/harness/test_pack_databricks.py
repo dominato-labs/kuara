@@ -15,7 +15,7 @@ import config
 import pytest
 
 REPO_ROOT = config.REPO_ROOT
-PACK_DIR = REPO_ROOT / "harness" / "packs" / "databricks"
+PACK_DIR = REPO_ROOT / "harness" / "packs-contrib" / "databricks"
 RULE_PATH = PACK_DIR / "rules" / "databricks.md"
 SCRIPT_PATH = PACK_DIR / "scripts" / "check_dabs_sanity.py"
 ADR_PATH = REPO_ROOT / "docs" / "adr" / "0003-context-profiles-packs-and-mcp-governance.md"
@@ -100,7 +100,10 @@ def test_databricks_pack_manifest_and_structure() -> None:
     assert gate.group == "stack"
     assert gate.timeout == 120
     assert gate.requires_glob == "databricks.yml,resources/**/*.y*ml"
-    assert gate.command == ("python", "harness/packs/databricks/scripts/check_dabs_sanity.py")
+    assert gate.command == (
+        "python",
+        "harness/packs-contrib/databricks/scripts/check_dabs_sanity.py",
+    )
     assert gate.hint.strip()
     assert SCRIPT_PATH.is_file()
 
@@ -124,11 +127,11 @@ def test_databricks_rule_frontmatter_size_and_nine_domains() -> None:
     assert meta.get("trigger") == "glob"
 
     globs = {item.strip() for item in meta.get("globs", "").split(",") if item.strip()}
+    assert "**/*.py" not in globs
     expected_globs = {
         "databricks.yml",
         "resources/**/*.yml",
         "resources/**/*.yaml",
-        "**/*.py",
         "**/*.sql",
     }
     assert expected_globs <= globs

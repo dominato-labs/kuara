@@ -20,6 +20,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_GLOBS = (
     "scripts/harness/*.py",
     "harness/packs/*/scripts/*.py",
+    "harness/packs-contrib/*/scripts/*.py",
+    "harness/policies/*/scripts/*.py",
     "plugin/scripts/*.py",
     "tools/*.py",
 )
@@ -42,7 +44,15 @@ def local_modules(path: Path, root: Path) -> frozenset[str]:
     parent = path.parent.resolve()
     if parent == (root / "tools").resolve():
         stems |= {module.stem for module in (root / HARNESS_DIR).glob("*.py")}
-    elif parent in {d.resolve() for d in root.glob("harness/packs/*/scripts")}:
+    elif parent in {
+        d.resolve()
+        for pat in (
+            "harness/packs/*/scripts",
+            "harness/packs-contrib/*/scripts",
+            "harness/policies/*/scripts",
+        )
+        for d in root.glob(pat)
+    }:
         stems |= {m.stem for m in (root / HARNESS_DIR).glob("check_secrets.py")}
     return frozenset(stems)
 
@@ -147,9 +157,9 @@ def test_runtime_scripts_are_discovered() -> None:
         "harness/packs/python/scripts/audit_deps.py",
         "harness/packs/python/scripts/check_test_determinism.py",
         "harness/packs/python/scripts/verificar_comentarios.py",
-        "harness/packs/research-guard/scripts/research_guard.py",
+        "harness/policies/research/scripts/research_guard.py",
         "harness/packs/data-engineering/scripts/check_spark_antipatterns.py",
-        "harness/packs/bi-pbip/scripts/check_pbip_sanity.py",
+        "harness/packs-contrib/bi-pbip/scripts/check_pbip_sanity.py",
     } <= set(IDS)
 
 

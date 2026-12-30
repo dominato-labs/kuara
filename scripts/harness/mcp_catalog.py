@@ -708,20 +708,34 @@ def load_mcp_catalog(root: Path, *, layout: config.Layout | None = None) -> McpC
     return catalog
 
 
+def _iter_pack_and_policy_manifests(root: Path, active: config.Layout) -> list[Path]:
+    manifests: list[Path] = []
+    seen_dirs: set[Path] = set()
+    for rel_dir, filename in (
+        (active.packs_rel, config.PACK_FILE),
+        (active.packs_contrib_rel, config.PACK_FILE),
+        (active.policies_rel, config.POLICY_FILE),
+    ):
+        base = root / rel_dir
+        if not base.is_dir() or base in seen_dirs:
+            continue
+        seen_dirs.add(base)
+        manifests.extend(sorted(base.glob(f"*/{filename}")))
+    return manifests
+
+
 def pack_declares_recommended_mcps(root: Path, *, layout: config.Layout | None = None) -> bool:
-    """Return True if any `<packs_rel>/*/pack.toml` declares `recommended_mcps`."""
+    """Return True if any pack or policy manifest declares `recommended_mcps`."""
     active = _resolve_layout(root, layout)
-    packs_dir = root / active.packs_rel
-    if not packs_dir.is_dir():
-        return False
-    for manifest in sorted(packs_dir.glob("*/pack.toml")):
+    for manifest in _iter_pack_and_policy_manifests(root, active):
         try:
             data = cast(dict[str, object], tomllib.loads(manifest.read_text(encoding="utf-8-sig")))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
-        pack_tbl = data.get("pack")
-        if isinstance(pack_tbl, dict) and "recommended_mcps" in cast(dict[str, object], pack_tbl):
-            return True
+        for key in ("pack", "policy"):
+            tbl = data.get(key)
+            if isinstance(tbl, dict) and "recommended_mcps" in cast(dict[str, object], tbl):
+                return True
     return False
 
 
@@ -729,18 +743,16 @@ def _validate_pack_recommended_mcps(
     root: Path, known_ids: frozenset[str], *, layout: config.Layout | None = None
 ) -> list[str]:
     active = _resolve_layout(root, layout)
-    packs_dir = root / active.packs_rel
     catalog_label = active.mcp_catalog_rel.as_posix()
-    if not packs_dir.is_dir():
-        return []
     errors: list[str] = []
-    for manifest in sorted(packs_dir.glob("*/pack.toml")):
+    for manifest in _iter_pack_and_policy_manifests(root, active):
         rel_path = manifest.relative_to(root).as_posix()
         try:
             data = cast(dict[str, object], tomllib.loads(manifest.read_text(encoding="utf-8-sig")))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
-        pack_obj = data.get("pack")
+        section_key = "policy" if "policy" in data else "pack"
+        pack_obj = data.get(section_key)
         if not isinstance(pack_obj, dict):
             continue
         pack_tbl = cast(dict[str, object], pack_obj)
@@ -748,7 +760,7 @@ def _validate_pack_recommended_mcps(
             continue
         rec_obj = pack_tbl["recommended_mcps"]
         if not isinstance(rec_obj, list):
-            errors.append(f"{rel_path}: `pack.recommended_mcps` must be a list of MCP IDs")
+            errors.append(f"{rel_path}: `{section_key}.recommended_mcps` must be a list of MCP IDs")
             continue
         for item in cast(list[object], rec_obj):
             if not isinstance(item, str) or KEBAB_RE.fullmatch(item) is None:

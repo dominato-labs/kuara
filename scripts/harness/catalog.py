@@ -70,22 +70,19 @@ PACK_EVAL_ORDER = (
     "web-bff",
     "terraform",
     "azure-cloud",
-    "research-guard",
     "data-engineering",
     "databricks",
     "data-contracts",
     "api-contracts",
     "bi-pbip",
-    "ai-engineering",
-    "chatbot-agents",
+    "ai-agents",
     "github",
-    "release-craft",
 )
 
 PLATFORM_PACKS = frozenset(
-    {"data-engineering", "databricks", "bi-pbip", "chatbot-agents", "terraform", "web-bff"}
+    {"data-engineering", "databricks", "bi-pbip", "ai-agents", "terraform", "web-bff"}
 )
-AUXILIARY_PACKS = frozenset({"github", "research-guard", "release-craft"})
+AUXILIARY_PACKS = frozenset({"github"})
 
 WEB_UI_DEPS = ("react", "next", "vue", "svelte", "astro", "tailwindcss", "vite")
 STRONG_BFF_DEPS = ("next-auth", "@auth/", "authlib", "cookie-parser", "jose")
@@ -441,9 +438,6 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
             detected["azure-cloud"] = f"Detected Azure/Fabric signal `{azure_tok}` in `{rel_file}`"
             break
 
-    if "docs/links.txt" in signals.rel_files:
-        detected["research-guard"] = "Detected docs/links.txt"
-
     data_dep = _has_dep(signals, DATA_ENG_DEPS)
     if data_dep is not None:
         detected["data-engineering"] = f"Detected data engineering dependency `{data_dep}`"
@@ -500,13 +494,9 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
     if pbip_files:
         detected["bi-pbip"] = f"Detected Power BI project files ({pbip_files[0]})"
 
-    ai_dep = _has_dep(signals, AI_ENG_DEPS)
+    ai_dep = _has_dep(signals, (*AI_ENG_DEPS, *CHATBOT_DEPS))
     if ai_dep is not None:
-        detected["ai-engineering"] = f"Detected AI/MCP/RAG dependency `{ai_dep}`"
-
-    chatbot_dep = _has_dep(signals, CHATBOT_DEPS)
-    if chatbot_dep is not None:
-        detected["chatbot-agents"] = f"Detected conversational agent dependency `{chatbot_dep}`"
+        detected["ai-agents"] = f"Detected AI/agent dependency `{ai_dep}`"
 
     workflow_files = sorted(
         f
@@ -516,16 +506,17 @@ def _detect_packs(signals: _TargetSignals) -> dict[str, str]:
     if workflow_files:
         detected["github"] = f"Detected GitHub workflow `{workflow_files[0]}`"
 
-    if "CHANGELOG.md" in signals.basenames:
-        detected["release-craft"] = "Detected CHANGELOG.md"
-
     return detected
 
 
 def _pack_included_skills(source: Path, packs: Sequence[str]) -> set[str]:
     included: set[str] = set()
     for pack_name in packs:
-        manifest = source / config.PACKS_RELATIVE / pack_name / config.PACK_FILE
+        try:
+            pack_dir = config.resolve_pack_dir(source, pack_name)
+        except ConfigError:
+            continue
+        manifest = pack_dir / config.PACK_FILE
         if not manifest.is_file():
             continue
         try:
@@ -585,7 +576,11 @@ def _pack_recommended_mcps(source: Path, packs: Sequence[str]) -> dict[str, tupl
     for pack_name in packs:
         if pack_name not in config.SUPPORTED_PACKS:
             continue
-        manifest = source / config.PACKS_RELATIVE / pack_name / config.PACK_FILE
+        try:
+            pack_dir = config.resolve_pack_dir(source, pack_name)
+        except ConfigError:
+            continue
+        manifest = pack_dir / config.PACK_FILE
         if not manifest.is_file():
             continue
         try:

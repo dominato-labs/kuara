@@ -540,8 +540,15 @@ def check_packs(
     harness_layout = config.detect_layout(harness_root) if harness_root is not None else None
     is_canonical = (root / "plugin" / "plugin.json").is_file()
     active_providers = _active_providers(root) if providers is None else tuple(providers)
-    for name in packs:
+    for raw_name in packs:
+        name = config.PACK_ALIASES.get(raw_name, raw_name)
+        if name.startswith("policy:"):
+            continue
         manifest = root / packs_rel / name / config.PACK_FILE
+        if not manifest.is_file() and name in config.CONTRIB_PACKS:
+            contrib_manifest = root / layout.packs_contrib_rel / name / config.PACK_FILE
+            if contrib_manifest.is_file():
+                manifest = contrib_manifest
         hint = f"Run `python {cli_rel} init --packs {name}`."
         if manifest.is_file():
             installed = True
@@ -570,13 +577,21 @@ def check_packs(
                     if missing:
                         installed = False
                         detail = f"missing pack item(s): {', '.join(missing)}"
-        elif (
-            harness_root is not None
-            and harness_layout is not None
-            and (harness_root / harness_layout.packs_rel / name / config.PACK_FILE).is_file()
-        ):
-            installed = True
-            detail = f"external:{harness_layout.packs_rel.as_posix()}/{name}/{config.PACK_FILE}"
+        elif harness_root is not None and harness_layout is not None:
+            ext_manifest = harness_root / harness_layout.packs_rel / name / config.PACK_FILE
+            if not ext_manifest.is_file() and name in config.CONTRIB_PACKS:
+                ext_manifest = (
+                    harness_root / harness_layout.packs_contrib_rel / name / config.PACK_FILE
+                )
+            if ext_manifest.is_file():
+                installed = True
+                detail = f"external:{ext_manifest.relative_to(harness_root).as_posix()}"
+            else:
+                installed = False
+                detail = (
+                    f"enabled in {cfg_rel} but "
+                    f"{packs_rel.as_posix()}/{name}/{config.PACK_FILE} is missing"
+                )
         else:
             installed = False
             detail = (

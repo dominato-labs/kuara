@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P2-A (`0.4.0 -> 0.5.0`, `ADR-0007`)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Pesquisa de contratos, `requirements.md` (Gate 1 aprovado), `design.md` (Gate 2 aprovado), `tasks.md` (Gate 3 aprovado), Fatia 1 (`1.1` + `1.2`: `python` PT-BR, `node` multi-lockfile, `web-bff` `bff-security`, `terraform` `*.tofu`, desacoplamento `MCP-03`)
-- **Em andamento:** Aguardando revisão/commit da Fatia 1 e início da Fatia 2
-- **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Revisar diff/commitar Fatia 1 e avançar para Fatia 2 (`2.1` + `2.2`)
+- **Concluído:** Pesquisa de contratos, `requirements.md` (Gate 1 aprovado), `design.md` (Gate 2 aprovado), `tasks.md` (Gate 3 aprovado), Fatia 1 (`1.1` + `1.2`: `python` PT-BR, `node` multi-lockfile, `web-bff` `bff-security`, `terraform` `*.tofu`, desacoplamento `MCP-03`), Fatia 2 (`2.1` + `2.2`: Camada 1 `ai-agents`, Camada 2 `harness/policies/{research,release}` + `[policies]`, Camada 3 `harness/packs-contrib/{azure-cloud,databricks,bi-pbip}`, `_guards_integrity.py`, `check_changelog.py`, `harness.toml`, `README.md`, `docs/CATALOG.md`)
+- **Em andamento:** Aguardando validação/commit da Fatia 2 pelo coordenador (nota: `check_tamper.py` acusa os 10 módulos modificados em `scripts/harness/` até a fatia humana `6.1`)
+- **Bloqueios e anti-loop:** nenhum (`baseline.json` intacto por regra até fatia humana `6.1`)
+- **Próximo passo:** Fatia 3 (`3.1` + `3.2`: heurísticas de recomendação em `scripts/harness/catalog.py` — `PACK-01`..`PACK-16`)
 
 ## Gates
 

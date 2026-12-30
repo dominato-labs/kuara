@@ -571,8 +571,8 @@ def test_recommend_release_craft_from_changelog_keeps_profile_one(tmp_path: Path
     rec = catalog.inspect_target(REPO_ROOT, target)
 
     assert rec.profile == 1
-    assert "release-craft" in rec.packs
-    assert "CHANGELOG.md" in rec.reasons["release-craft"]
+    assert "release-craft" not in rec.packs
+    assert "release" not in rec.packs
 
 
 def test_recommend_product_video_tutorial_from_video_harness_dir(tmp_path: Path) -> None:

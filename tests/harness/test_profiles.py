@@ -12,25 +12,24 @@ import config
 import pytest
 from config import Pack
 
-PACKS = (
+CORE_PACKS = (
     "python",
     "node",
     "web-ui",
     "web-bff",
-    "research-guard",
     "data-engineering",
-    "databricks",
     "data-contracts",
     "api-contracts",
-    "bi-pbip",
     "terraform",
-    "azure-cloud",
-    "ai-engineering",
+    "ai-agents",
     "github",
-    "release-craft",
-    "chatbot-agents",
 )
+CONTRIB_PACKS = ("azure-cloud", "databricks", "bi-pbip")
+PACKS = (*CORE_PACKS, *CONTRIB_PACKS)
+POLICIES = ("research", "release")
 PACKS_DIR = config.REPO_ROOT / "harness" / "packs"
+PACKS_CONTRIB_DIR = config.REPO_ROOT / "harness" / "packs-contrib"
+POLICIES_DIR = config.REPO_ROOT / "harness" / "policies"
 MAX_RULE_BYTES = 24_000
 TRIGGERS = frozenset({"always_on", "glob", "model_decision", "manual"})
 FRONTMATTER_KEYS = frozenset({"trigger", "globs", "description"})
@@ -50,7 +49,6 @@ EXPECTED_GATES = {
     "node": ("node-lint", "node-types", "node-tests", "node-audit"),
     "web-ui": (),
     "web-bff": ("bff-security",),
-    "research-guard": (),
     "data-engineering": ("spark-antipatterns",),
     "databricks": ("dabs-sanity",),
     "data-contracts": ("data-contracts-sanity",),
@@ -58,10 +56,12 @@ EXPECTED_GATES = {
     "bi-pbip": ("pbip-sanity",),
     "terraform": ("terraform-sanity",),
     "azure-cloud": (),
-    "ai-engineering": (),
+    "ai-agents": (),
     "github": ("github-workflows-lint",),
-    "release-craft": ("changelog-sanity", "version-bump"),
-    "chatbot-agents": (),
+}
+POLICY_GATES = {
+    "research": (),
+    "release": ("changelog-sanity", "version-bump"),
 }
 FAST_GATES = {
     "py-format",
@@ -141,19 +141,44 @@ def load(name: str) -> Pack:
 
 
 def pack_files() -> list[Path]:
-    return sorted(
-        path for path in PACKS_DIR.rglob("*") if path.is_file() and "__pycache__" not in path.parts
-    )
+    files: list[Path] = []
+    for base in (PACKS_DIR, PACKS_CONTRIB_DIR, POLICIES_DIR):
+        if base.is_dir():
+            files.extend(
+                path
+                for path in base.rglob("*")
+                if path.is_file() and "__pycache__" not in path.parts
+            )
+    return sorted(files)
 
 
 def rule_paths() -> list[Path]:
-    return [load(name).root / rule for name in PACKS for rule in load(name).rules]
+    paths = [load(name).root / rule for name in PACKS for rule in load(name).rules]
+    for policy in POLICIES:
+        loaded = config.load_policy(config.REPO_ROOT, policy)
+        paths.extend(loaded.root / rule for rule in loaded.rules)
+    return paths
 
 
 def test_every_supported_pack_ships() -> None:
-    shipped = {path.name for path in PACKS_DIR.iterdir() if path.is_dir()}
+    shipped_core = {path.name for path in PACKS_DIR.iterdir() if path.is_dir()}
+    shipped_contrib = {path.name for path in PACKS_CONTRIB_DIR.iterdir() if path.is_dir()}
+    shipped_policies = {path.name for path in POLICIES_DIR.iterdir() if path.is_dir()}
 
-    assert shipped == set(PACKS) == config.SUPPORTED_PACKS
+    assert shipped_core == set(CORE_PACKS) == config.CORE_PACKS
+    assert shipped_contrib == set(CONTRIB_PACKS) == config.CONTRIB_PACKS
+    assert shipped_policies == set(POLICIES) == config.POLICY_NAMES
+    assert (shipped_core | shipped_contrib) == set(PACKS) == config.SUPPORTED_PACKS
+    for retired_dir in (
+        "ai-engineering",
+        "chatbot-agents",
+        "research-guard",
+        "release-craft",
+        "azure-cloud",
+        "databricks",
+        "bi-pbip",
+    ):
+        assert not (PACKS_DIR / retired_dir).exists()
 
 
 @pytest.mark.parametrize("name", PACKS)
@@ -194,13 +219,23 @@ def test_pack_rules_folder_matches_declared_rules(name: str) -> None:
         "bi-pbip",
         "terraform",
         "github",
-        "release-craft",
     ],
 )
 def test_python_gate_scripts_exist(name: str) -> None:
     for gate in load(name).gates:
         if gate.command[0] == "python":
             assert (config.REPO_ROOT / gate.command[1]).is_file(), gate.name
+
+
+def test_policy_gates_and_scripts_exist() -> None:
+    for policy_name in POLICIES:
+        pol = config.load_policy(config.REPO_ROOT, policy_name)
+        assert pol.name == policy_name
+        assert tuple(gate.name for gate in pol.gates) == POLICY_GATES[policy_name]
+        for gate in pol.gates:
+            assert gate.group == "stack"
+            if gate.command[0] == "python":
+                assert (config.REPO_ROOT / gate.command[1]).is_file(), gate.name
 
 
 def test_api_contracts_gate_metadata() -> None:
@@ -220,17 +255,17 @@ def test_python_pack_gates_require_matching_files() -> None:
     assert all(gate.requires_glob == "package.json" for gate in load("node").gates)
 
 
-def test_research_guard_registers_antigravity_pre_tool_hook() -> None:
-    pack = load("research-guard")
+def test_research_policy_registers_antigravity_pre_tool_hook() -> None:
+    policy = config.load_policy(config.REPO_ROOT, "research")
 
-    assert len(pack.hooks) == 1
-    hook = pack.hooks[0]
+    assert len(policy.hooks) == 1
+    hook = policy.hooks[0]
     assert (hook.event, hook.matcher, hook.timeout) == ("PreToolUse", "", 30)
     assert '"' not in hook.command
     interpreter, script = hook.command.split()
     assert interpreter == "python"
     resolved = (config.REPO_ROOT / ".agents" / script).resolve()
-    assert resolved == (pack.root / "scripts" / "research_guard.py").resolve()
+    assert resolved == (policy.root / "scripts" / "research_guard.py").resolve()
     assert resolved.is_file()
 
 
@@ -269,10 +304,8 @@ def test_python_rule_targets_python_files() -> None:
     assert (fields["trigger"], fields["globs"]) == ("glob", "**/*.py")
 
 
-def test_chatbot_agents_rule_uses_model_decision() -> None:
-    text = (PACKS_DIR / "chatbot-agents" / "rules" / "chatbot-agents.md").read_text(
-        encoding="utf-8"
-    )
+def test_ai_agents_rule_uses_model_decision() -> None:
+    text = (PACKS_DIR / "ai-agents" / "rules" / "ai-agents.md").read_text(encoding="utf-8")
     fields, problems = frontmatter(text)
 
     assert problems == []
@@ -281,7 +314,9 @@ def test_chatbot_agents_rule_uses_model_decision() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", pack_files(), ids=lambda path: path.relative_to(PACKS_DIR).as_posix()
+    "path",
+    pack_files(),
+    ids=lambda path: path.relative_to(config.REPO_ROOT / "harness").as_posix(),
 )
 def test_pack_file_has_no_project_leaks(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
@@ -322,10 +357,22 @@ def test_frontmatter_validator_accepts_quoted_values() -> None:
 
 
 def test_enabled_packs_merge_their_gates_after_core(tmp_path: Path) -> None:
-    for name in PACKS:
+    for name in CORE_PACKS:
         shutil.copytree(
             PACKS_DIR / name,
             tmp_path / "harness" / "packs" / name,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    for name in CONTRIB_PACKS:
+        shutil.copytree(
+            PACKS_CONTRIB_DIR / name,
+            tmp_path / "harness" / "packs-contrib" / name,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    for policy in POLICIES:
+        shutil.copytree(
+            POLICIES_DIR / policy,
+            tmp_path / "harness" / "policies" / policy,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
     core = tmp_path / "harness" / "core.toml"
@@ -338,6 +385,8 @@ def test_enabled_packs_merge_their_gates_after_core(tmp_path: Path) -> None:
     target = tmp_path / "harness.toml"
     target.write_text(
         f'[project]\nname = "demo"\n\n[packs]\nenabled = [{enabled}]\n\n'
+        "[policies.research]\nenabled = true\n\n"
+        "[policies.release]\nenabled = true\n\n"
         '[[gates]]\nname = "custom"\n'
         'command = ["make", "check"]\nhint = "Corrija."\ngroup = "stack"\n',
         encoding="utf-8",
@@ -347,20 +396,21 @@ def test_enabled_packs_merge_their_gates_after_core(tmp_path: Path) -> None:
 
     names = [gate.name for gate in cfg.gates]
     assert cfg.packs == PACKS
+    assert cfg.policies == config.PoliciesConfig(research=True, release=True)
     assert names == [
         "secrets",
         *EXPECTED_GATES["python"],
         *EXPECTED_GATES["node"],
         *EXPECTED_GATES["web-bff"],
         *EXPECTED_GATES["data-engineering"],
-        *EXPECTED_GATES["databricks"],
         *EXPECTED_GATES["data-contracts"],
         *EXPECTED_GATES["api-contracts"],
-        *EXPECTED_GATES["bi-pbip"],
         *EXPECTED_GATES["terraform"],
-        *EXPECTED_GATES["ai-engineering"],
+        *EXPECTED_GATES["ai-agents"],
         *EXPECTED_GATES["github"],
-        *EXPECTED_GATES["release-craft"],
+        *EXPECTED_GATES["databricks"],
+        *EXPECTED_GATES["bi-pbip"],
+        *POLICY_GATES["release"],
         "custom",
     ]
 
@@ -470,14 +520,24 @@ def test_factored_pack_boundaries_and_cohesion() -> None:
     assert data_contracts.agents == ()
     assert data_contracts.skills == ("data-contracts-odcs", "schema-drift-gatekeeper")
 
-    ai_eng = load("ai-engineering")
-    assert ai_eng.rules == ("rules/ai-engineering.md",)
-    assert ai_eng.agents == ()
-    assert ai_eng.skills == ("anthropic-claude-api", "mcp-governance", "secure-rag-design")
+    ai_agents = load("ai-agents")
+    assert ai_agents.rules == ("rules/ai-agents.md",)
+    assert ai_agents.agents == ()
+    assert ai_agents.skills == (
+        "anthropic-claude-api",
+        "mcp-governance",
+        "secure-rag-design",
+        "chatbot-context-memory",
+        "chatbot-agent-loop",
+        "chatbot-protocols-hitl",
+        "chatbot-evals-llmops",
+    )
+    assert len(ai_agents.skills) == len(set(ai_agents.skills)) == 7
+    assert ai_agents.recommended_mcps == ("google-developer-knowledge",)
 
-    research_guard = load("research-guard")
-    assert research_guard.rules == ("rules/research-policy.md",)
-    assert research_guard.skills == ()
+    research_pol = config.load_policy(config.REPO_ROOT, "research")
+    assert research_pol.rules == ("rules/research-policy.md",)
+    assert research_pol.skills == ()
 
     github = load("github")
     assert github.rules == ("rules/github.md",)
@@ -486,11 +546,44 @@ def test_factored_pack_boundaries_and_cohesion() -> None:
 
 
 def test_all_packs_have_empty_agents_and_schema_keeps_optional_key() -> None:
-    """Requisito 1.5: todos os 16 packs têm agents == () mantendo 'agents' em PACK_META_KEYS."""
+    """Todos os packs têm agents == () mantendo 'agents' em PACK_META_KEYS."""
     assert "agents" in config.PACK_META_KEYS
-    assert len(config.SUPPORTED_PACKS) == 16
+    assert len(config.CORE_PACKS) == 10
+    assert len(config.CONTRIB_PACKS) == 3
+    assert len(config.POLICY_NAMES) == 2
+    assert len(config.SUPPORTED_PACKS) == 13
     for name in sorted(config.SUPPORTED_PACKS):
         assert load(name).agents == (), f"pack `{name}` must have empty agents"
+
+
+def test_invariants_52_skills_10_guards_4_hooks_preserved() -> None:
+    import json
+
+    import guards
+
+    cat = config.load_catalog(config.REPO_ROOT)
+    assert len(cat.skills) == 52
+    skill_dirs = [p for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()]
+    assert len(skill_dirs) == 52
+    core_cfg = config.parse(
+        tomllib.loads((config.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8")),
+        config_label="harness/core.toml",
+    )
+    assert len(core_cfg.controls.required_guards) == 10
+    assert len(guards.ALL) == 9
+    from typing import cast
+
+    hooks_doc = cast(
+        dict[str, object],
+        json.loads((config.REPO_ROOT / ".agents" / "hooks.json").read_text(encoding="utf-8")),
+    )
+    wired_events = {
+        event
+        for group_val in hooks_doc.values()
+        if isinstance(group_val, dict)
+        for event in cast(dict[str, object], group_val)
+    }
+    assert wired_events == {"PreToolUse", "PostToolUse", "SessionStart", "Stop"}
 
 
 @pytest.mark.parametrize(
@@ -504,11 +597,19 @@ def test_all_packs_have_empty_agents_and_schema_keeps_optional_key() -> None:
             ("azure-terraform-waf", "entra-fabric-oidc"),
         ),
         (
-            "ai-engineering",
-            "rules/ai-engineering.md",
+            "ai-agents",
+            "rules/ai-agents.md",
             "model_decision",
             None,
-            ("anthropic-claude-api", "mcp-governance", "secure-rag-design"),
+            (
+                "anthropic-claude-api",
+                "mcp-governance",
+                "secure-rag-design",
+                "chatbot-context-memory",
+                "chatbot-agent-loop",
+                "chatbot-protocols-hitl",
+                "chatbot-evals-llmops",
+            ),
         ),
         (
             "github",
@@ -538,7 +639,7 @@ def test_new_domain_pack_rules_have_valid_frontmatter_and_skill_pointers(
     pack = load(pack_name)
     assert rule_rel in pack.rules
 
-    path = PACKS_DIR / pack_name / rule_rel
+    path = pack.root / rule_rel
     assert path.is_file(), f"missing rule file: {path}"
     assert len(path.read_bytes()) < MAX_RULE_BYTES
 
@@ -556,7 +657,7 @@ def test_new_domain_pack_rules_have_valid_frontmatter_and_skill_pointers(
 
 
 def test_bi_pbip_rule_expands_globs_and_points_to_skills() -> None:
-    path = PACKS_DIR / "bi-pbip" / "rules" / "bi-pbip.md"
+    path = PACKS_CONTRIB_DIR / "bi-pbip" / "rules" / "bi-pbip.md"
     assert len(path.read_bytes()) < MAX_RULE_BYTES
 
     text = path.read_text(encoding="utf-8")
@@ -608,8 +709,8 @@ def test_data_engineering_rule_points_to_data_skills() -> None:
         assert floor in text, f"data-engineering.md missing preserved floor `{floor}`"
 
 
-def test_chatbot_agents_rule_points_to_all_six_pack_skills() -> None:
-    path = PACKS_DIR / "chatbot-agents" / "rules" / "chatbot-agents.md"
+def test_ai_agents_rule_points_to_all_seven_pack_skills() -> None:
+    path = PACKS_DIR / "ai-agents" / "rules" / "ai-agents.md"
     assert len(path.read_bytes()) < MAX_RULE_BYTES
 
     text = path.read_text(encoding="utf-8")
@@ -619,6 +720,7 @@ def test_chatbot_agents_rule_points_to_all_six_pack_skills() -> None:
     assert bool(fields.get("description"))
 
     for slug in (
+        "anthropic-claude-api",
         "chatbot-context-memory",
         "chatbot-agent-loop",
         "chatbot-protocols-hitl",
@@ -626,9 +728,10 @@ def test_chatbot_agents_rule_points_to_all_six_pack_skills() -> None:
         "mcp-governance",
         "secure-rag-design",
     ):
-        assert slug in text, f"chatbot-agents.md missing skill pointer `{slug}`"
+        assert slug in text, f"ai-agents.md missing skill pointer `{slug}`"
 
     for floor in (
+        "Messages API",
         "KV-Cache",
         "CoALA",
         "max_turns",
@@ -639,7 +742,7 @@ def test_chatbot_agents_rule_points_to_all_six_pack_skills() -> None:
         "pass^k",
         "OTel GenAI",
     ):
-        assert floor in text, f"chatbot-agents.md missing preserved floor `{floor}`"
+        assert floor in text, f"ai-agents.md missing preserved floor `{floor}`"
 
 
 def test_py_alembic_hint_is_in_pt_br() -> None:

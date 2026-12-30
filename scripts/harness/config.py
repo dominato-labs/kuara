@@ -22,26 +22,35 @@ CORE_KEYS = frozenset({"controls", "gates", "subagent_routing"})
 DEFAULT_TIMEOUT = 600
 GROUPS = ("core", "harness", "stack")
 SUPPORTED_PROVIDERS: tuple[str, ...] = ("antigravity", "claude")
-SUPPORTED_PACKS = frozenset(
+CORE_PACKS = frozenset(
     {
         "python",
         "node",
         "web-ui",
         "web-bff",
-        "research-guard",
-        "data-engineering",
-        "databricks",
-        "data-contracts",
-        "bi-pbip",
         "terraform",
-        "azure-cloud",
-        "ai-engineering",
-        "github",
-        "chatbot-agents",
+        "data-engineering",
+        "data-contracts",
         "api-contracts",
-        "release-craft",
+        "ai-agents",
+        "github",
     }
 )
+CONTRIB_PACKS = frozenset(
+    {
+        "azure-cloud",
+        "databricks",
+        "bi-pbip",
+    }
+)
+POLICY_NAMES = frozenset({"research", "release"})
+PACK_ALIASES: Mapping[str, str] = {
+    "ai-engineering": "ai-agents",
+    "chatbot-agents": "ai-agents",
+    "research-guard": "policy:research",
+    "release-craft": "policy:release",
+}
+SUPPORTED_PACKS = CORE_PACKS | CONTRIB_PACKS
 CORE_AGENT_NAMES = frozenset(
     {
         "researcher",
@@ -57,6 +66,7 @@ TOP_LEVEL_KEYS = frozenset(
     {
         "project",
         "packs",
+        "policies",
         "skills",
         "secrets",
         "untrusted",
@@ -76,6 +86,8 @@ TOP_LEVEL_KEYS = frozenset(
 )
 PROJECT_KEYS = frozenset({"name", "profile", "providers"})
 PACKS_KEYS = frozenset({"enabled"})
+POLICIES_KEYS = frozenset({"research", "release"})
+POLICY_ENTRY_KEYS = frozenset({"enabled"})
 SKILLS_KEYS = frozenset({"enabled"})
 AGENTS_KEYS = frozenset({"allow_override"})
 INIT_KEYS = frozenset({"skip_templates"})
@@ -117,8 +129,12 @@ PATTERN_KEYS = frozenset({"name", "regex"})
 GATE_KEYS = frozenset({"name", "command", "hint", "fast", "group", "timeout", "requires_glob"})
 GATE_REQUIRED = ("name", "command", "hint", "group")
 PACKS_RELATIVE = Path("harness") / "packs"
+PACKS_CONTRIB_RELATIVE = Path("harness") / "packs-contrib"
+POLICIES_RELATIVE = Path("harness") / "policies"
 PACK_FILE = "pack.toml"
+POLICY_FILE = "policy.toml"
 PACK_TOP_KEYS = frozenset({"pack", "gates", "hooks"})
+POLICY_TOP_KEYS = frozenset({"policy", "pack", "gates", "hooks"})
 PACK_META_KEYS = frozenset({"name", "description", "rules", "skills", "agents", "recommended_mcps"})
 PACK_ITEM_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 PACK_HOOK_KEYS = frozenset({"event", "command", "timeout", "matcher"})
@@ -241,6 +257,8 @@ class Layout:
     catalog_rel: Path
     packs_rel: Path
     mcp_catalog_rel: Path = Path("harness") / "mcp-catalog.toml"
+    packs_contrib_rel: Path = Path("harness") / "packs-contrib"
+    policies_rel: Path = Path("harness") / "policies"
 
 
 SOURCE_LAYOUT = Layout(
@@ -252,6 +270,8 @@ SOURCE_LAYOUT = Layout(
     catalog_rel=Path("harness") / "catalog.toml",
     packs_rel=Path("harness") / "packs",
     mcp_catalog_rel=Path("harness") / "mcp-catalog.toml",
+    packs_contrib_rel=Path("harness") / "packs-contrib",
+    policies_rel=Path("harness") / "policies",
 )
 
 DOTDIR_LAYOUT = Layout(
@@ -263,6 +283,8 @@ DOTDIR_LAYOUT = Layout(
     catalog_rel=Path(".harness") / "catalog.toml",
     packs_rel=Path(".harness") / "packs",
     mcp_catalog_rel=Path(".harness") / "mcp-catalog.toml",
+    packs_contrib_rel=Path(".harness") / "packs",
+    policies_rel=Path(".harness") / "policies",
 )
 
 
@@ -478,12 +500,21 @@ class GardeningSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class PoliciesConfig:
+    """Opt-in declarative cross-cutting policies configured under [policies]."""
+
+    research: bool = False
+    release: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class HarnessConfig:
     project_name: str
     exempt_paths: tuple[str, ...]
     extra_patterns: tuple[SecretPattern, ...]
     gates: tuple[Gate, ...]
     packs: tuple[str, ...] = ()
+    policies: PoliciesConfig = PoliciesConfig()
     profile: int | None = None
     skills: tuple[str, ...] = ()
     safe_values: tuple[str, ...] = ()
@@ -725,17 +756,53 @@ def _parse_safe_value_patterns(value: object) -> tuple[re.Pattern[str], ...]:
     return tuple(compiled)
 
 
-def _parse_packs(value: object) -> tuple[str, ...]:
+def _parse_policies(value: object) -> PoliciesConfig:
+    if value is None:
+        return PoliciesConfig()
+    table = _table(value, "policies")
+    _check_keys(table, POLICIES_KEYS, "policies")
+    flags = {"research": False, "release": False}
+    for policy_name in ("research", "release"):
+        if policy_name not in table:
+            continue
+        sub = _table(table[policy_name], f"policies.{policy_name}")
+        _check_keys(sub, POLICY_ENTRY_KEYS, f"policies.{policy_name}")
+        enabled = sub.get("enabled", False)
+        if not isinstance(enabled, bool):
+            raise ConfigError(f"policies.{policy_name}.enabled must be a boolean")
+        flags[policy_name] = enabled
+    return PoliciesConfig(research=flags["research"], release=flags["release"])
+
+
+def _parse_packs_and_aliases(
+    value: object, policies: PoliciesConfig
+) -> tuple[tuple[str, ...], PoliciesConfig]:
     table = _table(value, "packs")
     _check_keys(table, PACKS_KEYS, "packs")
     enabled = _str_list(table.get("enabled", []), "packs.enabled", allow_empty=True)
+    resolved: list[str] = []
+    research_enabled = policies.research
+    release_enabled = policies.release
+    valid_names = sorted(SUPPORTED_PACKS | frozenset(PACK_ALIASES))
     for pack in enabled:
-        if pack not in SUPPORTED_PACKS:
+        if pack in SUPPORTED_PACKS:
+            if pack not in resolved:
+                resolved.append(pack)
+            continue
+        mapped = PACK_ALIASES.get(pack)
+        if mapped is None:
             raise ConfigError(
-                f"packs.enabled: unsupported pack `{pack}` "
-                f"(supported: {', '.join(sorted(SUPPORTED_PACKS))})"
+                f"packs.enabled: unsupported pack `{pack}` (supported: {', '.join(valid_names)})"
             )
-    return tuple(dict.fromkeys(enabled))
+        if mapped.startswith("policy:"):
+            pol = mapped.split(":", 1)[1]
+            if pol == "research":
+                research_enabled = True
+            elif pol == "release":
+                release_enabled = True
+        elif mapped not in resolved:
+            resolved.append(mapped)
+    return tuple(resolved), PoliciesConfig(research=research_enabled, release=release_enabled)
 
 
 def _kebab_list(value: object, where: str) -> tuple[str, ...]:
@@ -1372,11 +1439,14 @@ def parse(data: dict[str, object], *, config_label: str = "harness.toml") -> Har
         if gate.name in seen:
             raise ConfigError(f"duplicate gate name `{gate.name}`")
         seen.add(gate.name)
+    policies_cfg = _parse_policies(data.get("policies"))
+    packs_tuple, policies_cfg = _parse_packs_and_aliases(data.get("packs", {}), policies_cfg)
     return HarnessConfig(
         project_name=_str(project.get("name", "unnamed-project"), "project.name"),
         profile=_parse_profile(project.get("profile")),
         providers=_parse_providers(project.get("providers")),
-        packs=_parse_packs(data.get("packs", {})),
+        packs=packs_tuple,
+        policies=policies_cfg,
         skills=_parse_skills(data.get("skills", {})),
         exempt_paths=_str_list(
             secrets.get("exempt_paths", []), "secrets.exempt_paths", allow_empty=True
@@ -1563,33 +1633,74 @@ def _parse_pack_recommended_mcps(
     return items
 
 
-def load_pack(root: Path, name: str, *, layout: Layout | None = None) -> Pack:
-    """Read `<packs_rel>/<name>/pack.toml` under `root`; every pack gate must be `stack`."""
-    if name not in SUPPORTED_PACKS:
-        raise ConfigError(
-            f"unsupported pack `{name}` (supported: {', '.join(sorted(SUPPORTED_PACKS))})"
-        )
+def resolve_pack_dir(root: Path, name: str, layout: Layout | None = None) -> Path:
+    """Resolve a Core Pack, Contrib Pack, or Policy directory (supporting legacy aliases)."""
     active_layout = detect_layout(root) if layout is None else layout
-    pack_dir = root / active_layout.packs_rel / name
-    manifest = pack_dir / PACK_FILE
-    where = f"{active_layout.packs_rel.as_posix()}/{name}/{PACK_FILE}"
-    if not manifest.is_file():
+    canonical = PACK_ALIASES.get(name, name)
+    if canonical.startswith("policy:") or canonical in POLICY_NAMES:
+        policy_name = canonical.split(":", 1)[1] if canonical.startswith("policy:") else canonical
+        policy_dir = root / active_layout.policies_rel / policy_name
+        if not (policy_dir / POLICY_FILE).is_file():
+            cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
+            raise ConfigError(
+                f"{active_layout.policies_rel.as_posix()}/{policy_name}/{POLICY_FILE} "
+                f"does not exist; the policy `{policy_name}` is enabled in "
+                f"{active_layout.config_rel.as_posix()} "
+                f"but not installed (run `python {cli_rel} init --packs {name}`)"
+            )
+        return policy_dir
+    if canonical in CORE_PACKS:
+        pack_dir = root / active_layout.packs_rel / canonical
+        if not (pack_dir / PACK_FILE).is_file():
+            cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
+            raise ConfigError(
+                f"{active_layout.packs_rel.as_posix()}/{canonical}/{PACK_FILE} does not exist; "
+                f"the pack `{canonical}` is enabled in {active_layout.config_rel.as_posix()} "
+                f"but not installed (run `python {cli_rel} init --packs {canonical}`)"
+            )
+        return pack_dir
+    if canonical in CONTRIB_PACKS:
+        contrib_dir = root / active_layout.packs_contrib_rel / canonical
+        if (contrib_dir / PACK_FILE).is_file():
+            return contrib_dir
+        fallback_dir = root / active_layout.packs_rel / canonical
+        if (fallback_dir / PACK_FILE).is_file():
+            return fallback_dir
         cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
         raise ConfigError(
-            f"{where} does not exist; the pack `{name}` is enabled in "
+            f"{active_layout.packs_contrib_rel.as_posix()}/{canonical}/{PACK_FILE} "
+            f"does not exist; the pack `{canonical}` is enabled in "
             f"{active_layout.config_rel.as_posix()} "
-            f"but not installed (run `python {cli_rel} init --packs {name}`)"
+            f"but not installed (run `python {cli_rel} init --packs {canonical}`)"
         )
+    valid_names = sorted(SUPPORTED_PACKS | frozenset(PACK_ALIASES) | POLICY_NAMES)
+    raise ConfigError(f"unsupported pack `{name}` (supported: {', '.join(valid_names)})")
+
+
+def _parse_pack_manifest_common(
+    root: Path,
+    manifest: Path,
+    pack_dir: Path,
+    where: str,
+    expected_name: str,
+    *,
+    active_layout: Layout,
+    is_policy: bool,
+) -> Pack:
     data = _read(manifest)
-    _check_keys(data, PACK_TOP_KEYS, where)
-    meta = _table(data.get("pack", {}), f"{where} [pack]")
-    _check_keys(meta, PACK_META_KEYS, f"{where} [pack]")
-    declared = _str(meta.get("name"), f"{where} [pack].name")
-    if declared != name:
-        raise ConfigError(f"{where}: [pack].name `{declared}` must equal the folder `{name}`")
-    description = _str(meta.get("description"), f"{where} [pack].description")
+    top_keys = POLICY_TOP_KEYS if is_policy else PACK_TOP_KEYS
+    _check_keys(data, top_keys, where)
+    section_key = "policy" if (is_policy and "policy" in data) else "pack"
+    meta = _table(data.get(section_key, {}), f"{where} [{section_key}]")
+    _check_keys(meta, PACK_META_KEYS, f"{where} [{section_key}]")
+    declared = _str(meta.get("name"), f"{where} [{section_key}].name")
+    if declared != expected_name:
+        raise ConfigError(
+            f"{where}: [{section_key}].name `{declared}` must equal the folder `{expected_name}`"
+        )
+    description = _str(meta.get("description"), f"{where} [{section_key}].description")
     has_plugin = (root / "plugin" / "plugin.json").is_file()
-    rules = _str_list(meta.get("rules", []), f"{where} [pack].rules", allow_empty=True)
+    rules = _str_list(meta.get("rules", []), f"{where} [{section_key}].rules", allow_empty=True)
     for rule in rules:
         rule_path = (pack_dir / rule).resolve()
         try:
@@ -1613,7 +1724,7 @@ def load_pack(root: Path, name: str, *, layout: Layout | None = None) -> Pack:
         for index, raw in enumerate(cast(list[object], raw_hooks))
     )
     return Pack(
-        name=name,
+        name=expected_name,
         description=description,
         root=pack_dir,
         rules=rules,
@@ -1622,6 +1733,53 @@ def load_pack(root: Path, name: str, *, layout: Layout | None = None) -> Pack:
         gates=gates_cfg.gates,
         hooks=hooks,
         recommended_mcps=recommended_mcps,
+    )
+
+
+def load_policy(root: Path, name: str, *, layout: Layout | None = None) -> Pack:
+    """Read `<policies_rel>/<policy>/policy.toml` under `root`; gates must be `stack`."""
+    mapped = PACK_ALIASES.get(name, name)
+    policy_name = mapped.split(":", 1)[1] if mapped.startswith("policy:") else mapped
+    if policy_name not in POLICY_NAMES:
+        raise ConfigError(
+            f"unsupported policy `{name}` (supported: {', '.join(sorted(POLICY_NAMES))})"
+        )
+    active_layout = detect_layout(root) if layout is None else layout
+    policy_dir = resolve_pack_dir(root, policy_name, layout=active_layout)
+    manifest = policy_dir / POLICY_FILE
+    where = manifest.relative_to(root).as_posix()
+    return _parse_pack_manifest_common(
+        root,
+        manifest,
+        policy_dir,
+        where,
+        policy_name,
+        active_layout=active_layout,
+        is_policy=True,
+    )
+
+
+def load_pack(root: Path, name: str, *, layout: Layout | None = None) -> Pack:
+    """Read `<packs_rel>/<name>/pack.toml` (or contrib/policy alias) under `root`."""
+    mapped = PACK_ALIASES.get(name, name)
+    if mapped.startswith("policy:"):
+        return load_policy(root, mapped.split(":", 1)[1], layout=layout)
+    canonical = mapped
+    if canonical not in SUPPORTED_PACKS:
+        valid_names = sorted(SUPPORTED_PACKS | frozenset(PACK_ALIASES))
+        raise ConfigError(f"unsupported pack `{name}` (supported: {', '.join(valid_names)})")
+    active_layout = detect_layout(root) if layout is None else layout
+    pack_dir = resolve_pack_dir(root, canonical, layout=active_layout)
+    manifest = pack_dir / PACK_FILE
+    where = manifest.relative_to(root).as_posix()
+    return _parse_pack_manifest_common(
+        root,
+        manifest,
+        pack_dir,
+        where,
+        canonical,
+        active_layout=active_layout,
+        is_policy=False,
     )
 
 
@@ -1686,14 +1844,24 @@ def load(path: Path | None = None, *, harness_root: Path | None = None) -> Harne
     )
     packs_list: list[Pack] = []
     for name in merged.packs:
-        if (
-            (config_root / local_layout.packs_rel / name / PACK_FILE).is_file()
-            or harness_root is None
-            or harness_layout is None
-        ):
+        has_local = (config_root / local_layout.packs_rel / name / PACK_FILE).is_file() or (
+            name in CONTRIB_PACKS
+            and (config_root / local_layout.packs_contrib_rel / name / PACK_FILE).is_file()
+        )
+        if has_local or harness_root is None or harness_layout is None:
             packs_list.append(load_pack(config_root, name, layout=local_layout))
         else:
             packs_list.append(load_pack(harness_root, name, layout=harness_layout))
+    for policy_name in ("research", "release"):
+        if not getattr(merged.policies, policy_name):
+            continue
+        has_local_policy = (
+            config_root / local_layout.policies_rel / policy_name / POLICY_FILE
+        ).is_file()
+        if has_local_policy or harness_root is None or harness_layout is None:
+            packs_list.append(load_policy(config_root, policy_name, layout=local_layout))
+        else:
+            packs_list.append(load_policy(harness_root, policy_name, layout=harness_layout))
     return merge_packs(merged, tuple(packs_list), layout=local_layout)
 
 

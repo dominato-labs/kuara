@@ -112,26 +112,31 @@ Obrigatórias via `required_guards` em `harness/core.toml`:
 9. `harness_integrity` — impede quebra sintática, shadowing e escrita direta em `scripts/harness/cli.py`.
 10. `pr_confirmation` — exige aprovação humana explícita para abertura de Pull Request.
 
-### Packs opt-in (`harness/packs/`)
+### Core Packs (`harness/packs/`, `10`), Contrib (`harness/packs-contrib/`, `3`) e Policies (`harness/policies/`, `2`)
 
-| Pack | Regras | Skills | Gates / hooks |
+| Pack (Core) | Regras | Skills | Gates / hooks |
 | :--- | :--- | :--- | :--- |
 | `python` | `python.md` | — | `py-format`, `py-lint`, `py-types`, `py-tests`, `py-audit`, `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
 | `node` | `node.md` | — | `node-lint`, `node-types`, `node-tests`, `node-audit`. |
 | `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | WCAG 2.2 AA e Core Web Vitals. |
 | `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | Fronteira BFF, OAuth/OIDC com `__Host-` e CSRF. |
-| `research-guard` | `research-policy.md` | — | Hook `PreToolUse` (`research_guard.py`). |
 | `data-engineering` | `data-engineering.md` | `medallion-lakeflow`, `spark-delta-optimization` | `spark-antipatterns`. |
-| `databricks` | `databricks.md` | `dataops-ci-cd`, `medallion-lakeflow`, `spark-delta-optimization` | `dabs-sanity`. |
 | `data-contracts` | `data-contracts.md` | `data-contracts-odcs`, `schema-drift-gatekeeper` | `data-contracts-sanity`. |
 | `api-contracts` | `api-contracts.md` | `json-schema-cross-repo`, `openapi-contract-first`, `cross-repo-handoff` | `contract-hashes`. |
-| `bi-pbip` | `bi-pbip.md` | `powerbi-pbip-tmdl`, `dataviz-accessibility-darkmode` | `pbip-sanity`. |
 | `terraform` | `terraform.md` | `terraform-iac` | `terraform-sanity` e hook `PreToolUse` (`terraform_guard.py`). |
-| `azure-cloud` | `azure-cloud.md` | `entra-fabric-oidc`, `azure-terraform-waf` | Azure WAF/CAF, AVM, Entra ID e Microsoft Fabric OIDC. |
-| `ai-engineering` | `ai-engineering.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design` | Engenharia de integrações LLM, RAG com ACL e governança MCP. |
+| `ai-agents` | `ai-agents.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design`, `chatbot-context-memory`, `chatbot-agent-loop`, `chatbot-protocols-hitl`, `chatbot-evals-llmops` | Integrações LLM, RAG com ACL, governança MCP e chatbots. |
 | `github` | `github-ci.md` | `pipeline-ci-cd` | `github-workflows-lint` (OIDC, SHA pinning, FinOps e `AGENT-CI-*`). |
-| `release-craft` | `release-craft.md` | `conventional-commits-pr`, `changelog-patch-notes` | `changelog-sanity`, `version-bump`. |
-| `chatbot-agents` | `chatbot-agents.md` | `chatbot-agent-loop`, `chatbot-context-memory`, `chatbot-protocols-hitl`, `chatbot-evals-llmops`, `mcp-governance`, `secure-rag-design` | Orquestração, memória, protocolos e avaliação de chatbots. |
+
+| Pack (Contrib) | Regras | Skills | Gates / hooks |
+| :--- | :--- | :--- | :--- |
+| `azure-cloud` | `azure-cloud.md` | `entra-fabric-oidc`, `azure-terraform-waf` | Azure WAF/CAF, AVM, Entra ID e Microsoft Fabric OIDC. |
+| `databricks` | `databricks.md` | `dataops-ci-cd`, `medallion-lakeflow`, `spark-delta-optimization` | `dabs-sanity`. |
+| `bi-pbip` | `bi-pbip.md` | `powerbi-pbip-tmdl`, `dataviz-accessibility-darkmode` | `pbip-sanity`. |
+
+| Policy (`[policies]`) | Regras | Skills | Gates / hooks |
+| :--- | :--- | :--- | :--- |
+| `research` | `research-policy.md` | — | Hook `PreToolUse` (`research_guard.py`). |
+| `release` | `release-craft.md` | `conventional-commits-pr`, `changelog-patch-notes` | `changelog-sanity`, `version-bump`. |
 
 ---
 

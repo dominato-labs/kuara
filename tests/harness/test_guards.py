@@ -2667,6 +2667,52 @@ def test_guards_block_root_find_matching_existing_pack_files(tmp_path: Path) -> 
         assert hits, f"expected {cmd!r} to be blocked"
 
 
+def test_guards_protect_harness_policies_and_claude_rules_policies(tmp_path: Path) -> None:
+    state_dir = tmp_path / ".state"
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(state_dir, 0o700)
+
+    policy_script = tmp_path / ".harness" / "policies" / "research" / "scripts"
+    policy_script.mkdir(parents=True)
+    (policy_script / "research_guard.py").write_text("# guard\n", encoding="utf-8")
+    policy_rule = tmp_path / ".claude" / "rules" / "policies"
+    policy_rule.mkdir(parents=True)
+    (policy_rule / "research-policy.md").write_text("# policy\n", encoding="utf-8")
+
+    for variant in ("write_to_file", "multi_replace_file_content"):
+        for rel_path, content in (
+            (".harness/policies/research/policy.toml", '[policy]\nname = "research"\n'),
+            (".harness/policies/research/scripts/research_guard.py", "x = 1\n"),
+            (".claude/rules/policies/research-policy.md", "# policy\n"),
+        ):
+            target = str(tmp_path / rel_path)
+            raw = envelope(variant, tool_args(variant, target, content), tmp_path)
+            hits = _evaluate_dotdir_guards(raw, tmp_path)
+            assert any(name in ("privileged_config", "harness_integrity") for name, _ in hits), (
+                f"expected write block for {rel_path} via {variant}"
+            )
+
+    for cmd in (
+        "rm -rf .harness/policies",
+        "echo x > .harness/policies/research/policy.toml",
+        "rm -rf .claude/rules/policies",
+        "Remove-Item -Recurse .claude/rules/policies",
+        "echo x > .claude/rules/policies/research-policy.md",
+        'find .harness -name "policy.toml" -delete',
+        'find . -name "research_guard.py" -delete',
+        'find . -name "research-policy.md" -delete',
+        'find .claude/rules -path "*/policies/research-policy.md" -delete',
+        'Remove-Item -Recurse .claude/rules -Include "research-policy.md"',
+    ):
+        raw = envelope("run_command", {"CommandLine": cmd, "Cwd": str(tmp_path)}, tmp_path)
+        hits = _evaluate_dotdir_guards(raw, tmp_path)
+        assert any(
+            name in ("dangerous_shell", "privileged_config", "harness_integrity")
+            for name, _ in hits
+        ), f"expected shell block for {cmd!r}"
+
+
 @pytest.mark.parametrize(
     "command",
     [

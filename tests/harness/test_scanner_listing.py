@@ -40,7 +40,9 @@ def load_pack(rel: str, module_name: str) -> ModuleType:
 check_spark_antipatterns = load_pack(
     "data-engineering/scripts/check_spark_antipatterns.py", "check_spark_antipatterns"
 )
-check_pbip_sanity = load_pack("bi-pbip/scripts/check_pbip_sanity.py", "check_pbip_sanity")
+check_pbip_sanity = load_pack(
+    "../packs-contrib/bi-pbip/scripts/check_pbip_sanity.py", "check_pbip_sanity"
+)
 
 
 class ScannerMain(Protocol):

@@ -555,7 +555,7 @@ def test_load_pack_validates_recommended_mcps(
         ("azure-cloud", ("microsoft-learn", "azure-mcp-ro")),
         ("bi-pbip", ("microsoft-learn", "powerbi-authoring-ro")),
         ("terraform", ("terraform-registry-ro",)),
-        ("ai-engineering", ("google-developer-knowledge",)),
+        ("ai-agents", ("google-developer-knowledge",)),
         ("python", ("google-developer-knowledge",)),
         ("web-ui", ("google-developer-knowledge", "playwright-qa-isolated")),
         ("web-bff", ("playwright-qa-isolated",)),

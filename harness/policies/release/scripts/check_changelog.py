@@ -67,8 +67,22 @@ _README_VER_RE = re.compile(
 _FEAT_HEADER_RE = re.compile(r"^feat(?:\([^)]*\))?(!)?:", re.IGNORECASE)
 _BREAKING_HEADER_RE = re.compile(r"^[a-z]+(?:\([^)]*\))?!:", re.IGNORECASE)
 _FIX_HEADER_RE = re.compile(r"^fix(?:\([^)]*\))?:", re.IGNORECASE)
-_MINOR_ADDED_PREFIXES = ("harness/packs/", "plugin/skills/", "plugin/agents/")
-_PRODUCT_SURFACE_PREFIXES = ("scripts/harness/", "harness/packs/", "plugin/", "src/", "app/")
+_MINOR_ADDED_PREFIXES = (
+    "harness/packs/",
+    "harness/packs-contrib/",
+    "harness/policies/",
+    "plugin/skills/",
+    "plugin/agents/",
+)
+_PRODUCT_SURFACE_PREFIXES = (
+    "scripts/harness/",
+    "harness/packs/",
+    "harness/packs-contrib/",
+    "harness/policies/",
+    "plugin/",
+    "src/",
+    "app/",
+)
 
 GitRunner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
 

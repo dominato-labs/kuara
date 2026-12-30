@@ -39,8 +39,8 @@ Regras do plano:
     - _Requisitos: 1.3, 2.1, 2.2, 2.5, 3.1, 3.5, 7.1, 7.2, 7.3_
     - _Depende de: 1.1_
 
-- [ ] 2. Migração atômica das 3 Camadas (`ai-agents`, `harness/policies/`, `harness/packs-contrib/`, `_guards_integrity.py`, `check_changelog.py` e `harness.toml`)
-  - [ ] 2.1 Escrever testes TDD para Camada 1 (`ai-agents`), Camada 2 (`[policies]`), Camada 3 (`packs-contrib`), integridade anti-tamper e cobertura de `check_changelog.py` (devem falhar antes da implementação)
+- [x] 2. Migração atômica das 3 Camadas (`ai-agents`, `harness/policies/`, `harness/packs-contrib/`, `_guards_integrity.py`, `check_changelog.py` e `harness.toml`)
+  - [x] 2.1 Escrever testes TDD para Camada 1 (`ai-agents`), Camada 2 (`[policies]`), Camada 3 (`packs-contrib`), integridade anti-tamper e cobertura de `check_changelog.py` (devem falhar antes da implementação)
     - Criar `tests/harness/test_policies.py` cobrindo validação de `[policies.research]` e `[policies.release]` em `config.py`, `init.py`, `verify.py`, `catalog.py` e `check_structure.py`, rejeição de chaves/tipos inválidos, `0` bytes de `research-policy.md` em `always_on` quando desabilitado, ativação por `enabled = true` e pelos aliases legados `research-guard` (`state_dir` com `mode=0o700`) e `release-craft`.
     - Criar `tests/harness/test_packs_contrib.py` cobrindo resolução transparente de `azure-cloud`, `databricks` e `bi-pbip` em `--packs`, `recommend`, Thin-Repo, `--vendored`, empacotamento `_build_backend.py` (lista do `.whl`/sdist), `check_structure.py` e `check_leaks`.
     - Atualizar `tests/harness/test_guards.py` verificando que `_guards_integrity.py` bloqueia escrita direta e mutação shell em `.harness/policies` e `.claude/rules/policies` em repositórios consumidores.
@@ -49,7 +49,7 @@ Regras do plano:
     - Atualizar `tests/harness/test_profiles.py`, `tests/harness/test_config.py` e `tests/harness/test_init.py` cobrindo `ai-agents` com `0` skills duplicadas (7 skills únicas), ausência de `ai-engineering/` e `chatbot-agents/` como diretórios ativos, deduplicação silenciosa dos aliases legados `ai-engineering` + `chatbot-agents` -> `("ai-agents",)` e preservação das `52` skills em PT-BR, `10` guardas e `4` hooks.
     - _Requisitos: 4.1, 4.3, 5.1, 5.3, 5.4, 5.5, 6.1, 6.4, 6.5, 9.1_
     - _Depende de: 1.2_
-  - [ ] 2.2 Executar a migração atômica das 3 Camadas e atualizar runtime, guardas e dogfooding
+  - [x] 2.2 Executar a migração atômica das 3 Camadas e atualizar runtime, guardas e dogfooding
     - Criar `harness/packs/ai-agents/` consolidando regras, agentes e as 7 skills únicas (`mcp-governance`, `secure-rag-design`, `anthropic-claude-api` e 4 skills `chatbot-*`) e remover `harness/packs/ai-engineering/` e `harness/packs/chatbot-agents/`.
     - Mover `harness/packs/research-guard/` -> `harness/policies/research/` (`policy.toml`) e `harness/packs/release-craft/` -> `harness/policies/release/` (`policy.toml`), atualizando `_MINOR_ADDED_PREFIXES` e `_PRODUCT_SURFACE_PREFIXES` em `harness/policies/release/scripts/check_changelog.py` para incluir `"harness/packs-contrib/"` e `"harness/policies/"`, e atualizando os gates e `include` de `harness.toml` na mesma fatia.
     - Mover `azure-cloud`, `databricks` (removendo `**/*.py` do frontmatter `globs:` de `rules/databricks.md`) e `bi-pbip` de `harness/packs/` para `harness/packs-contrib/`.
