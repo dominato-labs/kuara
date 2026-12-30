@@ -98,8 +98,8 @@ Regras do plano:
     - _Requisitos: 10.3, 10.6_
     - _Depende de: 5.1_
 
-- [ ] 6. Bloco 6 — Selagem humana da baseline anti-tamper (`ADR-0001`, `ADR-0005`, `ADR-0006`)
-  - [ ] 6.1 Selar `harness/baseline.json` via `uv run python scripts/harness/check_tamper.py --update`
+- [x] 6. Bloco 6 — Selagem humana da baseline anti-tamper (`ADR-0001`, `ADR-0005`, `ADR-0006`)
+  - [x] 6.1 Selar `harness/baseline.json` via `uv run python scripts/harness/check_tamper.py --update`
     - _Executor: humano_
     - Confirmar via `git diff --stat` que houve `0` linhas editadas em `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json`.
     - Executar `uv run python scripts/harness/check_tamper.py --update` para selar os hashes atualizados de `scripts/harness/check_secrets.py` (`TOOL-02`) e `scripts/harness/doctor.py` (`KIT_VERSION = "0.6.0"`).
