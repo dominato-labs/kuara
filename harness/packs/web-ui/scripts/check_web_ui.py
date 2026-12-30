@@ -61,6 +61,8 @@ IGNORE_DIRS = frozenset(
         "venv",
     }
 )
+STATIC_EXCLUDED_DIRS = frozenset({"test", "tests", "__tests__", "e2e", "fixtures"})
+ROOT_EXCLUDED_DIRS = frozenset({"docs"})
 VALID_DTCG_TYPES = frozenset(
     {
         "border",
@@ -192,6 +194,20 @@ def _is_axe_spec(path: Path) -> bool:
     )
 
 
+def _is_excluded_static_path(path: Path, resolved_root: Path) -> bool:
+    """Exclude test files, test directories, fixtures, and top-level docs from UI/token linting."""
+    try:
+        rel_parts = path.relative_to(resolved_root).parts
+    except ValueError:
+        return False
+    if len(rel_parts) > 1 and rel_parts[0].lower() in ROOT_EXCLUDED_DIRS:
+        return True
+    if any(part.lower() in STATIC_EXCLUDED_DIRS for part in rel_parts[:-1]):
+        return True
+    name_lower = path.name.lower()
+    return ".test." in name_lower or ".spec." in name_lower
+
+
 def _resolve_contained(path: Path, resolved_root: Path) -> Path | None:
     """Return `path.resolve(strict=True)` when it stays inside `resolved_root`, else None."""
     try:
@@ -235,10 +251,11 @@ def collect_target_files(
             if file_path in seen:
                 continue
             seen.add(file_path)
-            if file_path.suffix.lower() in UI_EXTENSIONS:
-                ui_files.append(file_path)
-            if _is_token_file(file_path):
-                token_files.append(file_path)
+            if not _is_excluded_static_path(file_path, resolved_root):
+                if file_path.suffix.lower() in UI_EXTENSIONS:
+                    ui_files.append(file_path)
+                if _is_token_file(file_path):
+                    token_files.append(file_path)
             if _is_axe_spec(file_path):
                 axe_specs.append(file_path)
         return sorted(ui_files), sorted(token_files), sorted(axe_specs)
@@ -250,10 +267,11 @@ def collect_target_files(
             file_path = _resolve_contained(base / name, resolved_root)
             if file_path is None:
                 continue
-            if file_path.suffix.lower() in UI_EXTENSIONS:
-                ui_files.append(file_path)
-            if _is_token_file(file_path):
-                token_files.append(file_path)
+            if not _is_excluded_static_path(file_path, resolved_root):
+                if file_path.suffix.lower() in UI_EXTENSIONS:
+                    ui_files.append(file_path)
+                if _is_token_file(file_path):
+                    token_files.append(file_path)
             if _is_axe_spec(file_path):
                 axe_specs.append(file_path)
 

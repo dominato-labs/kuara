@@ -36,9 +36,11 @@ Exit code: 0 when clean or only warnings (without `--strict-finops`), 1 when err
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import importlib.util
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -50,6 +52,84 @@ from types import ModuleType
 from typing import Protocol, cast
 
 
+def _iter_venv_kit_dirs(venv_root: Path) -> list[Path]:
+    found: list[Path] = []
+    if venv_root.is_symlink() or os.path.islink(venv_root):
+        return found
+    win_kit = venv_root / "Lib" / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
+    if win_kit.is_dir() and not win_kit.is_symlink():
+        found.append(win_kit)
+    posix_lib = venv_root / "lib"
+    if posix_lib.is_dir() and not posix_lib.is_symlink():
+        for py_dir in sorted(posix_lib.glob("python*")):
+            posix_kit = py_dir / "site-packages" / "kuara" / "_kit" / "scripts" / "harness"
+            if posix_kit.is_dir() and not posix_kit.is_symlink():
+                found.append(posix_kit)
+    return found
+
+
+def _is_under_any(path: Path, roots: Sequence[Path]) -> bool:
+    for root in roots:
+        try:
+            if path.is_relative_to(root):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _iter_kuara_tool_runtime_dirs(repo_root: Path | None = None) -> list[Path]:
+    venv_roots: list[Path] = []
+    untrusted_roots: list[Path] = []
+    with contextlib.suppress(OSError):
+        untrusted_roots.append(Path.cwd().resolve())
+    if repo_root is not None:
+        with contextlib.suppress(OSError):
+            untrusted_roots.append(repo_root.resolve())
+    which_kuara = shutil.which("kuara")
+    if which_kuara:
+        try:
+            exe = Path(which_kuara).resolve()
+        except OSError:
+            exe = None
+        if exe is not None and not _is_under_any(exe, untrusted_roots):
+            venv_roots.append(exe.parent.parent)
+            try:
+                with exe.open("rb") as fh:
+                    first_line = fh.readline(512)
+                if first_line.startswith(b"#!"):
+                    shebang = first_line[2:].decode("utf-8", errors="ignore").strip().split()
+                    if shebang:
+                        py_exe = Path(shebang[-1] if shebang[0].endswith("env") else shebang[0])
+                        resolved_py = py_exe.resolve()
+                        if not _is_under_any(resolved_py, untrusted_roots):
+                            venv_roots.append(resolved_py.parent.parent)
+            except OSError:
+                pass
+    uv_tool_dir = os.environ.get("UV_TOOL_DIR")
+    if uv_tool_dir:
+        venv_roots.append(Path(uv_tool_dir) / "kuara")
+    for env_var in ("APPDATA", "LOCALAPPDATA"):
+        val = os.environ.get(env_var)
+        if val:
+            venv_roots.append(Path(val) / "uv" / "tools" / "kuara")
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    if xdg_data:
+        venv_roots.append(Path(xdg_data) / "uv" / "tools" / "kuara")
+    home = Path.home()
+    venv_roots.extend(
+        [
+            home / ".local" / "share" / "uv" / "tools" / "kuara",
+            home / "pipx" / "venvs" / "kuara",
+            home / ".local" / "pipx" / "venvs" / "kuara",
+        ]
+    )
+    kit_dirs: list[Path] = []
+    for venv_root in venv_roots:
+        kit_dirs.extend(_iter_venv_kit_dirs(venv_root))
+    return kit_dirs
+
+
 def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
     """Resolve and load `_shell_tokens` across source, vendored, thin-repo, and standalone modes."""
     cached = sys.modules.get("_shell_tokens")
@@ -57,24 +137,41 @@ def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
         return cached
 
     here = (Path(__file__) if script_path is None else script_path).resolve()
-    candidates: list[tuple[Path, Path]] = []
+    candidates: list[tuple[Path, Path, Path | None]] = []
+    repo_anchor: Path | None = here.parents[4] if len(here.parents) > 4 else None
     if len(here.parents) > 4:
         src_base = here.parents[4] / "scripts" / "harness"
-        candidates.append((src_base, src_base / "_shell_tokens.py"))
+        candidates.append((src_base, src_base / "_shell_tokens.py", here.parents[4]))
     if len(here.parents) > 3:
         vendored_base = here.parents[3] / "runtime"
-        candidates.append((vendored_base, vendored_base / "_shell_tokens.py"))
+        candidates.append((vendored_base, vendored_base / "_shell_tokens.py", here.parents[3]))
     try:
         kuara_cli = importlib.import_module("kuara.cli")
         src_root = cast(Path, kuara_cli.resolve_source_root())
-    except (ImportError, FileNotFoundError, OSError):
+    except ImportError:
+        src_root = None
+        spec = importlib.util.find_spec("kuara")
+        if spec is not None and spec.origin:
+            pkg_root = Path(spec.origin).resolve().parent
+            kit_base = pkg_root / "_kit" / "scripts" / "harness"
+            candidates.append((kit_base, kit_base / "_shell_tokens.py", pkg_root))
+        for tool_base in _iter_kuara_tool_runtime_dirs(repo_anchor):
+            candidates.append((tool_base, tool_base / "_shell_tokens.py", None))
+    except (FileNotFoundError, OSError):
         src_root = None
     if src_root is not None:
         thin_base = src_root / "scripts" / "harness"
-        candidates.append((thin_base, thin_base / "_shell_tokens.py"))
+        candidates.append((thin_base, thin_base / "_shell_tokens.py", src_root))
+    env_root = os.environ.get("KUARA_HARNESS_ROOT")
+    if env_root:
+        env_path = Path(env_root)
+        for env_base in (env_path / "scripts" / "harness", env_path):
+            candidates.append((env_base, env_base / "_shell_tokens.py", env_path))
 
-    for base_dir, candidate in candidates:
-        if candidate.is_symlink():
+    for base_dir, candidate, anchor_root in candidates:
+        if base_dir.is_symlink() or os.path.islink(base_dir):
+            raise RuntimeError(f"Refusing symlinked _shell_tokens directory: {base_dir}")
+        if candidate.is_symlink() or os.path.islink(candidate):
             raise RuntimeError(f"Refusing symlinked _shell_tokens candidate: {candidate}")
         if not candidate.exists():
             continue
@@ -85,6 +182,12 @@ def _load_shell_tokens(script_path: Path | None = None) -> ModuleType:
             raise RuntimeError(f"Could not resolve _shell_tokens candidate: {candidate}") from exc
         if not resolved_candidate.is_relative_to(resolved_base):
             raise RuntimeError(f"Refusing _shell_tokens outside authorized root: {candidate}")
+        if anchor_root is not None:
+            resolved_anchor = anchor_root.resolve()
+            if not resolved_base.is_relative_to(
+                resolved_anchor
+            ) or not resolved_candidate.is_relative_to(resolved_anchor):
+                raise RuntimeError(f"Refusing _shell_tokens outside anchor root: {candidate}")
         if not candidate.is_file():
             continue
         spec = importlib.util.spec_from_file_location("_shell_tokens", candidate)

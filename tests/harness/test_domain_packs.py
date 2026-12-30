@@ -245,9 +245,27 @@ def test_pack_scanner_fails_without_harness_runtime(tmp_path: Path, pack: str, s
     target.parent.mkdir(parents=True)
     shutil.copyfile(config.resolve_pack_dir(REPO_ROOT, pack) / "scripts" / script, target)
 
+    isolated_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in {
+            "PYTHONPATH",
+            "KUARA_HARNESS_ROOT",
+            "UV_TOOL_DIR",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "XDG_DATA_HOME",
+        }
+    }
+    isolated_env["HOME"] = str(tmp_path / "empty_home")
+    isolated_env["USERPROFILE"] = str(tmp_path / "empty_home")
+    isolated_env["PATH"] = ""
+
     result = subprocess.run(
-        [sys.executable, "-B", str(target), "--root", str(tmp_path)],
+        [sys.executable, "-B", "-S", str(target), "--root", str(tmp_path)],
         cwd=tmp_path,
+        env=isolated_env,
         timeout=60,
         capture_output=True,
         text=True,

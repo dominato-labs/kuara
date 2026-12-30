@@ -994,9 +994,10 @@ def _hint(layout: config.Layout) -> str:
     return (
         "Fix the files listed above. Keep AGENTS.md a short map (detail goes to rules or skills), "
         "keep every rule below 24000 bytes with valid front matter, wire .agents/hooks.json with "
-        f"`python ../{cli_rel} hook <event> --agent antigravity` (no double quotes) and "
-        "keep plugin/ free of private-domain and other-IDE content. Never edit this gate to make "
-        "it pass."
+        "`kuara hook <event> --agent antigravity` (Thin-Repo) or "
+        f"`python ../{cli_rel} hook <event> --agent antigravity` (--vendored, no double quotes) "
+        "and keep plugin/ free of private-domain and other-IDE content. Never edit this gate to "
+        "make it pass."
     )
 
 

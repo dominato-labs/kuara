@@ -1633,6 +1633,16 @@ def _parse_pack_recommended_mcps(
     return items
 
 
+def _init_pack_hint(root: Path, active_layout: Layout, pack_arg: str) -> str:
+    if (
+        active_layout == DOTDIR_LAYOUT
+        and not (root / active_layout.runtime_rel / "cli.py").is_file()
+    ):
+        return f"kuara init --packs {pack_arg}"
+    cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
+    return f"python {cli_rel} init --packs {pack_arg}"
+
+
 def resolve_pack_dir(root: Path, name: str, layout: Layout | None = None) -> Path:
     """Resolve a Core Pack, Contrib Pack, or Policy directory (supporting legacy aliases)."""
     active_layout = detect_layout(root) if layout is None else layout
@@ -1641,22 +1651,22 @@ def resolve_pack_dir(root: Path, name: str, layout: Layout | None = None) -> Pat
         policy_name = canonical.split(":", 1)[1] if canonical.startswith("policy:") else canonical
         policy_dir = root / active_layout.policies_rel / policy_name
         if not (policy_dir / POLICY_FILE).is_file():
-            cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
+            init_cmd = _init_pack_hint(root, active_layout, name)
             raise ConfigError(
                 f"{active_layout.policies_rel.as_posix()}/{policy_name}/{POLICY_FILE} "
                 f"does not exist; the policy `{policy_name}` is enabled in "
                 f"{active_layout.config_rel.as_posix()} "
-                f"but not installed (run `python {cli_rel} init --packs {name}`)"
+                f"but not installed (run `{init_cmd}`)"
             )
         return policy_dir
     if canonical in CORE_PACKS:
         pack_dir = root / active_layout.packs_rel / canonical
         if not (pack_dir / PACK_FILE).is_file():
-            cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
+            init_cmd = _init_pack_hint(root, active_layout, canonical)
             raise ConfigError(
                 f"{active_layout.packs_rel.as_posix()}/{canonical}/{PACK_FILE} does not exist; "
                 f"the pack `{canonical}` is enabled in {active_layout.config_rel.as_posix()} "
-                f"but not installed (run `python {cli_rel} init --packs {canonical}`)"
+                f"but not installed (run `{init_cmd}`)"
             )
         return pack_dir
     if canonical in CONTRIB_PACKS:
@@ -1666,12 +1676,12 @@ def resolve_pack_dir(root: Path, name: str, layout: Layout | None = None) -> Pat
         fallback_dir = root / active_layout.packs_rel / canonical
         if (fallback_dir / PACK_FILE).is_file():
             return fallback_dir
-        cli_rel = (active_layout.runtime_rel / "cli.py").as_posix()
+        init_cmd = _init_pack_hint(root, active_layout, canonical)
         raise ConfigError(
             f"{active_layout.packs_contrib_rel.as_posix()}/{canonical}/{PACK_FILE} "
             f"does not exist; the pack `{canonical}` is enabled in "
             f"{active_layout.config_rel.as_posix()} "
-            f"but not installed (run `python {cli_rel} init --packs {canonical}`)"
+            f"but not installed (run `{init_cmd}`)"
         )
     valid_names = sorted(SUPPORTED_PACKS | frozenset(PACK_ALIASES) | POLICY_NAMES)
     raise ConfigError(f"unsupported pack `{name}` (supported: {', '.join(valid_names)})")
