@@ -1,12 +1,17 @@
 ---
 name: secure-rag-design
 license: MIT
-description: "Arquitetura RAG segura (LLM01, LLM02, LLM08): Authorization-First Retrieval com pré-filtragem ACL antes do top-K vetorial, rastreabilidade de proveniência, índices segregados e higienização contra injeção."
+description: "Arquitetura RAG segura (LLM01, LLM02, LLM08): Authorization-First Retrieval com pré-filtragem ACL antes do top-K vetorial, rastreabilidade de proveniência, índices segregados e higienização contra injeção. Não use para navegação de vaults Obsidian ou APIs Claude."
 ---
 
 # Arquitetura RAG Segura (Authorization-First)
 
 Diretrizes obrigatórias para sistemas de geração aumentada por recuperação (RAG), evitando vazamento entre inquilinos (*cross-tenant*), injeção indireta de prompt e indexação sem governança.
+
+## Quando NÃO usar
+
+- Para navegação por camadas em grafos Markdown/Obsidian sem busca vetorial -> use [vault-graph-rag](../vault-graph-rag/SKILL.md).
+- Para engenharia direta da Anthropic Messages API -> use [anthropic-claude-api](../anthropic-claude-api/SKILL.md).
 
 ## Princípio Central: Authorization-First Retrieval (LLM08)
 

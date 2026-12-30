@@ -1,12 +1,18 @@
 ---
 name: write-tests
 license: MIT
-description: "Escreve ou atualiza testes automatizados com asserção de comportamento, dados sintéticos, determinismo sem rede, relógio real ou sleep, e independência entre casos. Use quando código novo, critério de aceite sem teste ou bug corrigido precisa de cobertura, ou quando um teste quebrou por mudança legítima."
+compatibility: "Requer suíte de testes e Python >= 3.11 (verify.py)."
+description: "Escreve ou atualiza testes automatizados determinísticos (sem rede, relógio real ou sleep) com dados sintéticos e asserção de comportamento. Use para cobertura nova, regressão ou testes quebrados. Não use para validar UI viva no browser."
 ---
 
 # Escrita de Testes
 
 Siga a regra `testing.md` do plugin e as convenções de testes do projeto (`.agents/rules/tech.md` e `.agents/rules/structure.md` indicam suítes, ferramentas e pastas).
+
+## Quando NÃO usar
+
+- Para verificar aplicação web/serviço vivo via browser -> use [verify-app](../verify-app/SKILL.md).
+- Para suítes E2E/sintéticas `@smoke` com `@playwright/test` -> use [playwright-edge-synthetic](../playwright-edge-synthetic/SKILL.md).
 
 ## Quando Usar
 

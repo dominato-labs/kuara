@@ -1,12 +1,17 @@
 ---
 name: modular-monolith-bff
 license: MIT
-description: "Arquitetura Modular Monolith com BFF: fronteiras de domínio sem joins cruzados entre esquemas, contratos tipados internos, pool de conexões centralizado, paginação por cursor e TanStack Query."
+description: "Arquitetura Modular Monolith com BFF: fronteiras de domínio sem joins cruzados entre esquemas, contratos tipados internos, pool de conexões centralizado, paginação por cursor e TanStack Query. Não use para autenticação OAuth/cookies ou UI Streamlit."
 ---
 
 # Monólito Modular e BFF
 
 Padrão arquitetural pragmático para construir aplicações completas com alta coesão de domínio e baixo custo operacional antes que microsserviços distribuídos sejam realmente necessários.
+
+## Quando NÃO usar
+
+- Para detalhes de OAuth 2.1, PKCE, CSRF e cookies `__Host-` -> use [auth-bff-oauth](../auth-bff-oauth/SKILL.md).
+- Para aplicações analíticas em Python com Streamlit -> use [streamlit-production](../streamlit-production/SKILL.md).
 
 ## Fronteiras de Domínio (*Bounded Contexts*)
 

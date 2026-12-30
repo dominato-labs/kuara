@@ -518,8 +518,12 @@ def test_implementer_agent_documents_in_progress_marker() -> None:
 
 
 def test_spec_driven_skill_documents_optional_spec_board() -> None:
-    skill_path = REPO_ROOT / "plugin" / "skills" / "spec-driven" / "SKILL.md"
-    text = skill_path.read_text(encoding="utf-8")
+    skill_dir = REPO_ROOT / "plugin" / "skills" / "spec-driven"
+    parts = [(skill_dir / "SKILL.md").read_text(encoding="utf-8")]
+    refs_dir = skill_dir / "references"
+    if refs_dir.is_dir():
+        parts.extend(p.read_text(encoding="utf-8") for p in sorted(refs_dir.glob("*.md")))
+    text = "\n".join(parts)
     lowered = text.lower()
 
     assert "spec-board-mcp" in text

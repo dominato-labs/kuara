@@ -1,12 +1,17 @@
 ---
 name: resilience-patterns
 license: MIT
-description: "Padrões de resiliência e cache distribuído: timeout explícito, Exponential Backoff com Full Jitter, Circuit Breaker, Bulkhead, Outbox Transacional, Saga e proteção contra Cache Stampede (XFetch/Singleflight)."
+description: "Padrões de resiliência e cache distribuído: timeout explícito, Exponential Backoff com Full Jitter, Circuit Breaker, Bulkhead, Outbox Transacional, Saga e proteção contra Cache Stampede (XFetch/Singleflight). Não use para dimensionamento de filas ETL/WIP."
 ---
 
 # Padrões de Resiliência e Cache Distribuído
 
 Catálogo prático de defesa contra falhas parciais de rede, indisponibilidade de dependências e tempestades de requisições em APIs, workers e caches distribuídos (ex.: Redis).
+
+## Quando NÃO usar
+
+- Para dimensionamento matemático de filas ETL/streaming (Lei de Little e Kingman) -> use [etl-queue-wip](../etl-queue-wip/SKILL.md).
+- Para arquitetura de coleta web e conformidade `robots.txt` -> use [responsible-scraping](../responsible-scraping/SKILL.md).
 
 ## Proteção de Chamadas Externas
 

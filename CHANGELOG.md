@@ -4,6 +4,19 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.7.0] - 2026-12-30
+
+### Adicionado
+
+- **Orçamento agregado de contexto, polaridade negativa e conformidade AAIF (`CTX-01..03`, `docs/adr/0009-wave-p3-context-aaif-evals.md`):** adiciona `check_context_budget` em `scripts/harness/check_structure.py` impondo `Quente + Morna <= 48.000 B` LF na base canônica, somatório de frontmatters ativos `<= 6.500 B` LF por perfil (`1..3`) e por diretório de skills em consumidores (`.agents/skills/`, `.claude/skills/`), proteção anti-regressão contra `**/*.py` em `harness/packs-contrib/databricks/rules/databricks.md`, validação AAIF/`agentskills.io` `stdlib-only` (`SKILL_MAX_BYTES = 5_000`, `AAIF_ALLOWED_FRONTMATTER_KEYS`, `COMPATIBILITY_MAX = 500`), suporte opcional a `skills-ref` (*Prefer Binary, Fallback `stdlib`*) e a suíte `tests/harness/test_skill_polarity.py`.
+- **Delta Specs brownfield e camada fria `docs/solutions/` (`P3.3`):** estende `scripts/harness/validate_spec.py` (standalone `stdlib-only`) para aceitar seções opcionais `## ADDED`, `## MODIFIED` e `## REMOVED` (rejeitando duplicadas ou vazias e expondo `delta_sections` no `--json`) e cria `docs/solutions/README.md` e `docs/solutions/_template.md` em PT-BR.
+- **Suíte determinística offline `tests/skill_evals/` (`CTX-04`):** adiciona catálogo `tests/skill_evals/cases.json` cobrindo `52/52` skills (`104` casos positivos e negativos alinhados a `CTX-02`) e `5` casos de obediência às regras críticas (`OBED-01`..`OBED-05`), além de `tests/skill_evals/eval_runner.py` (com exportador puro `export_promptfoo_config()` para `promptfoo`/`agent-skills-eval`), `tests/skill_evals/test_skill_triggers.py` e `tests/skill_evals/test_rule_obedience.py`.
+
+### Alterado
+
+- **Fatiamento Progressive Disclosure e enxugamento PT-BR (`CTX-02`, `CTX-03`, `CTX-05`):** fatia as `22` skills `> 5.000 B` movendo detalhes para `references/*.md` em PT-BR (`52/52` skills com `SKILL.md <= 5.000 B` LF), adiciona polaridade negativa em `52/52` skills e `compatibility:` em `21` skills, atualiza `_skill_bundle_text` em `tests/harness/test_rule_content.py` para leitura combinada e enxuga as `4` regras core em `plugin/rules/` (`24.638 B -> 17.436 B` LF) preservando `100%` do idioma PT-BR.
+- **Documentação e bump sincronizado para `0.7.0`:** atualiza `README.md`, `docs/CATALOG.md`, `scripts/harness/doctor.py`, `uv.lock`, manifestos de pacote/plugin e testes de versão (`ADR-0009`).
+
 ## [0.6.0] - 2026-12-30
 
 ### Adicionado

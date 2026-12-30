@@ -1,12 +1,17 @@
 ---
 name: repo-map
 license: MIT
-description: "Mapeamento econômico de base de código via subagente researcher (modelo leve/rápido), extraindo árvore relevante, pontos de entrada, assinaturas e contratos dentro de orçamento estrito de tokens."
+description: "Mapeamento econômico de código via researcher (modelo leve): árvore, entradas, assinaturas e contratos com orçamento de tokens. Não use para editar código ou vaults Obsidian."
 ---
 
 # Repo Map (Mapeamento Econômico de Repositório)
 
 Gera um mapa estrutural enxuto de um módulo ou repositório antes de planejar mudanças, evitando leitura integral de arquivos longos no contexto principal do coordenador.
+
+## Quando NÃO usar
+
+- Para navegar grafos de notas Markdown/Obsidian por camadas -> use [vault-graph-rag](../vault-graph-rag/SKILL.md).
+- Para editar código, gerar specs ou executar auditoria de mudança -> use [spec-driven](../spec-driven/SKILL.md) ou [review](../review/SKILL.md).
 
 ## Quando Usar
 

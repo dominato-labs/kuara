@@ -1,12 +1,17 @@
 ---
 name: vault-graph-rag
 license: MIT
-description: "Navegação em grafos de conhecimento Markdown/Obsidian por camadas (catálogo -> hubs -> notas atômicas -> trechos com linha exata) para economizar tokens e preservar contexto."
+description: "Navegação em grafos de conhecimento Markdown/Obsidian por camadas (catálogo -> hubs -> notas atômicas -> trechos com linha exata) para economizar tokens e preservar contexto. Não use para código-fonte ou busca vetorial RAG."
 ---
 
 # Vault Graph RAG (Navegação em Grafo de Conhecimento)
 
 Estratégia econômica de recuperação em bases documentais grandes baseadas em Markdown (cofres Obsidian, wikis técnicas e bases de conhecimento corporativas), evitando leitura integral de centenas de arquivos ou explosão de janela de contexto.
+
+## Quando NÃO usar
+
+- Para mapear código-fonte e contratos de um repositório de software -> use [repo-map](../repo-map/SKILL.md).
+- Para arquitetura de busca vetorial RAG com ACL em produção -> use [secure-rag-design](../secure-rag-design/SKILL.md).
 
 ## Arquitetura em 4 Camadas (*Progressive Disclosure*)
 

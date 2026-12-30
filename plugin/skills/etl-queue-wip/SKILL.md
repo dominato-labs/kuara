@@ -1,12 +1,17 @@
 ---
 name: etl-queue-wip
 license: MIT
-description: "Dimensionamento e controle de filas ETL/streaming usando Lei de Little (L = lambda * W), aproximação de Kingman, limites de WIP (80-85%), backpressure, particionamento por chave e envelhecimento contra starvation."
+description: "Dimensionamento e controle de filas ETL/streaming usando Lei de Little (L = lambda * W), aproximação de Kingman, limites de WIP (80-85%), backpressure, particionamento por chave e envelhecimento contra starvation. Não use para tuning Spark/Delta ou arquitetura Medallion."
 ---
 
 # Filas ETL, Streaming e Controle de WIP
 
 Guia matemático e operacional para projetar pipelines com filas, workers concorrentes e limites de paralelismo (*Work In Progress*) estáveis sob variação de carga.
+
+## Quando NÃO usar
+
+- Para otimização física de Delta Lake, shuffle ou Liquid Clustering -> use [spark-delta-optimization](../spark-delta-optimization/SKILL.md).
+- Para camadas Bronze/Silver/Gold e DQX no Lakeflow -> use [medallion-lakeflow](../medallion-lakeflow/SKILL.md).
 
 ## Fundamentos de Capacidade
 

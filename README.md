@@ -1,6 +1,6 @@
 # Kûara (`kuara`)
 
-Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.6.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
+Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.7.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
 
 O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e verificável para agentes: regras universais em PT-BR, `52 skills` sob demanda, `5 subagentes` nativos, hooks de ciclo de vida, `10` guardas de segurança em tempo real e gates determinísticos — extraído do núcleo limpo do `ai-harness v0.27.0` ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)).
 
@@ -13,8 +13,9 @@ O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e 
 
 - **Núcleo multi-provedor unificado ([ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)):** suporta **Google Antigravity** e **Claude Code** a partir de uma única fonte canônica (`scripts/harness/dialect.py`, `--agent antigravity|claude|all|auto`), compartilhando um único `<alvo>/.harness/` e `AGENTS.md` (importado por `CLAUDE.md` via `@AGENTS.md`).
 - **Pacote e CLI `kuara` (`src/kuara/`):** empacotamento PEP 517/660 `stdlib-only` (`kuara._build_backend`, `requires = []`) expondo `kuara init`, `kuara verify`, `kuara doctor`, `kuara catalog` e `kuara recommend`.
-- **Integridade mecânica e catálogo completo ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0003](docs/adr/0003-context-profiles-packs-and-mcp-governance.md), [ADR-0007](docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md), [ADR-0008](docs/adr/0008-prefer-binary-fallback-stdlib.md)):** `10` guardas `PreToolUse` *fail-closed*, baseline SHA-256 (`harness/baseline.json`), `52 skills`, `5 subagentes`, `13` packs em 2 camadas (`10` Core + `3` Contrib) e `2` Policies declarativas (`[policies.research]`, `[policies.release]`), catálogo MCP curado (`harness/mcp-catalog.toml`) com verificação TOFU `--verify-mcp-schemas` e servidor companheiro `packages/spec-board-mcp/`.
+- **Integridade mecânica e catálogo completo ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0003](docs/adr/0003-context-profiles-packs-and-mcp-governance.md), [ADR-0007](docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md), [ADR-0008](docs/adr/0008-prefer-binary-fallback-stdlib.md), [ADR-0009](docs/adr/0009-wave-p3-context-aaif-evals.md)):** `10` guardas `PreToolUse` *fail-closed*, baseline SHA-256 (`harness/baseline.json`), `52 skills`, `5 subagentes`, `13` packs em 2 camadas (`10` Core + `3` Contrib) e `2` Policies declarativas (`[policies.research]`, `[policies.release]`), catálogo MCP curado (`harness/mcp-catalog.toml`) com verificação TOFU `--verify-mcp-schemas` e servidor companheiro `packages/spec-board-mcp/`.
 - **Padrão *Prefer Binary, Fallback `stdlib`* (`TOOL-01..09`, [ADR-0008](docs/adr/0008-prefer-binary-fallback-stdlib.md)):** os `9` domínios de gates aproveitam binários locais seguros quando presentes (`PATH` ou `<root>/node_modules/.bin/` validado anti-symlink, `shell=False`, `timeout` explícito e zero `npx -y`/`uvx`/`@latest`), mantendo 100% de fallback `stdlib-only` e regras exclusivas do Kûara.
+- **Orçamento de contexto, AAIF, Delta Specs e Skill Evals ([ADR-0009](docs/adr/0009-wave-p3-context-aaif-evals.md)):** teto agregado de contexto (`CTX-01`: base `Quente + Morna <= 48.000 B` LF, frontmatters ativos `<= 6.500 B` LF), polaridade negativa em `52/52` skills (`CTX-02`), Progressive Disclosure AAIF/`agentskills.io` (`SKILL.md <= 5.000 B` LF com `references/*.md` e `skills-ref` opcional, `CTX-03`), regras core enxutas em PT-BR (`CTX-05`), Delta Specs brownfield (`## ADDED`/`## MODIFIED`/`## REMOVED`), camada fria `docs/solutions/` e suíte determinística offline `tests/skill_evals/` (`CTX-04`).
 
 ---
 
@@ -53,8 +54,8 @@ O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e 
 | `harness.toml` | Configuração deste repositório: gates do grupo `harness` e escopo dos scanners locais. |
 | `.agents/hooks.json` | Hooks ativos protegendo o próprio Kûara (`CWD = .agents/`, comandos sem aspas duplas). |
 | `packages/spec-board-mcp/` | Servidor MCP `stdio` local somente leitura para o contrato `spec-state.v1`. |
-| `docs/` | ADRs (`docs/adr/`), [catálogo de perfis/packs/skills](docs/CATALOG.md), [guia de setup](docs/agent-setup.md), [princípios](docs/harness-principles.md) e [modelo de ameaças](docs/llm-threat-model.md). |
-| `tests/` | Suíte determinística (`tests/harness/`) e fixtures (`tests/fixtures/`), sem rede real, relógio real ou `sleep`. |
+| `docs/` | ADRs (`docs/adr/`), soluções (`docs/solutions/`), [catálogo de perfis/packs/skills](docs/CATALOG.md), [guia de setup](docs/agent-setup.md), [princípios](docs/harness-principles.md) e [modelo de ameaças](docs/llm-threat-model.md). |
+| `tests/` | Suíte determinística (`tests/harness/`, `tests/skill_evals/`) e fixtures (`tests/fixtures/`), sem rede real, relógio real ou `sleep`. |
 | `tools/` | Instalador multi-provedor [install.py](tools/install.py) e utilitários de diagnóstico. |
 
 ---
@@ -153,6 +154,7 @@ Obrigatórias via `required_guards` em `harness/core.toml`:
 | [ADR-0006](docs/adr/0006-wave-p1b-arch-refactor-and-fleet.md) | Refatoração arquitetural, consolidação shell, UI modular e governança de frota (Onda P1-B) |
 | [ADR-0007](docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md) | Packs em 3 camadas, policies declarativas, desacoplamento `MCP-03` e pinning TOFU `MCP-02` (Onda P2-A) |
 | [ADR-0008](docs/adr/0008-prefer-binary-fallback-stdlib.md) | Padrão *Prefer Binary, Fallback `stdlib`* nos 9 domínios de gates (`TOOL-01..09`, Onda P2-B) |
+| [ADR-0009](docs/adr/0009-wave-p3-context-aaif-evals.md) | Orçamento agregado de contexto (`CTX-01..05`), conformidade AAIF, Delta Specs e `tests/skill_evals/` (Onda P3) |
 
 ---
 

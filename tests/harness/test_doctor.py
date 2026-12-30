@@ -414,15 +414,15 @@ def test_doctor_validates_core_bundle_and_pack_items_standalone(
     assert "custom-specialist" in pack_fail.detail
 
 
-def test_doctor_reports_version_0_6_0_and_exits_zero(
+def test_doctor_reports_version_0_7_0_and_exits_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     empty_home = tmp_path / "no-home"
     monkeypatch.setenv("HOME", str(empty_home))
     monkeypatch.setenv("USERPROFILE", str(empty_home))
 
-    assert doctor.KIT_VERSION == "0.6.0"
-    assert doctor.check_version() == doctor.Check("kit-version", True, "kuara 0.6.0 (standalone)")
+    assert doctor.KIT_VERSION == "0.7.0"
+    assert doctor.check_version() == doctor.Check("kit-version", True, "kuara 0.7.0 (standalone)")
 
     repo = tmp_path / "repo"
     path = write_repo(repo)
@@ -432,8 +432,8 @@ def test_doctor_reports_version_0_6_0_and_exits_zero(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "0.6.0" in out
-    assert "[PASS] kit-version: kuara 0.6.0 (standalone)" in out
+    assert "0.7.0" in out
+    assert "[PASS] kit-version: kuara 0.7.0 (standalone)" in out
     assert "[PASS] core-bundle:" in out
     assert out.splitlines()[-1] == "DOCTOR PASSED"
 

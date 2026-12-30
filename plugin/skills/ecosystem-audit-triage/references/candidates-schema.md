@@ -1,6 +1,6 @@
 # Contrato JSON de `audit-candidates.json` (`schema_version = "1.0"`)
 
-O manifesto `audit-candidates.json` conecta a fase de triagem (`ecosystem-audit-triage`) à fase de planejamento e entrega (`ecosystem-delivery-orchestrator`) através do subcomando `../../scripts/ecosystem_ops.py batch-plan`.
+O manifesto `audit-candidates.json` conecta a fase de triagem (`ecosystem-audit-triage`) à fase de planejamento e entrega (`ecosystem-delivery-orchestrator`) através do subcomando `../../../scripts/ecosystem_ops.py batch-plan`.
 
 ## 1. Guardas Estruturais e Limites
 
@@ -75,7 +75,7 @@ O manifesto `audit-candidates.json` conecta a fase de triagem (`ecosystem-audit-
 Antes de solicitar aprovação no Gate Humano 1, valide o manifesto em modo somente leitura:
 
 ```bash
-python ../../scripts/ecosystem_ops.py batch-plan --manifest <caminho-audit-candidates.json> --json
+python ../../../scripts/ecosystem_ops.py batch-plan --manifest <caminho-audit-candidates.json> --json
 ```
 
 Se `batch-plan` retornar código `1` (ciclo em `cross_repo_deps`, campo ausente ou caminho inválido em `touched_files`), corrija o manifesto antes de avançar para a entrega.

@@ -1,12 +1,17 @@
 ---
 name: schema-drift-gatekeeper
 license: MIT
-description: "Detecção proativa de Schema Drift entre produtor e consumidor: validação estrita em fronteiras (Pydantic v2, Pandera, StructType), gate spark-antipatterns, pyspark.testing (ignoreNullable=False), Column Mapping em streaming e linhagem até Metric Views, Unity Ontology e PBIP/TMDL."
+description: "Detecção proativa de Schema Drift entre produtor e consumidor: validação estrita em fronteiras (Pydantic v2, Pandera, StructType), gate spark-antipatterns, pyspark.testing (ignoreNullable=False), Column Mapping em streaming e linhagem até Metric Views, Unity Ontology e PBIP/TMDL. Não use para OpenAPI 3.1."
 ---
 
 # Schema Drift Gatekeeper
 
 Protocolo preventivo para impedir que alterações silenciosas de schema no produtor quebrem pipelines Silver/Gold, APIs, Metric Views, ontologias de IA ou modelos semânticos BI/TMDL em produção.
+
+## Quando NÃO usar
+
+- Para geração de tipos HTTP Python -> TypeScript via OpenAPI 3.1 -> use [openapi-contract-first](../openapi-contract-first/SKILL.md).
+- Para autoria completa de manifestos ODCS v3.2.0 e SemVer de contratos -> use [data-contracts-odcs](../data-contracts-odcs/SKILL.md).
 
 ## Pontos de Controle Obrigatórios e Gate `spark-antipatterns`
 

@@ -634,9 +634,14 @@ def test_mcp_governance_skill_covers_required_controls() -> None:
 
 
 def test_harness_setup_skill_documents_optin_mcp_review() -> None:
-    skill_path = REPO_ROOT / "plugin" / "skills" / "harness-setup" / "SKILL.md"
+    skill_dir = REPO_ROOT / "plugin" / "skills" / "harness-setup"
+    skill_path = skill_dir / "SKILL.md"
     assert skill_path.is_file()
-    text = skill_path.read_text(encoding="utf-8")
+    parts = [skill_path.read_text(encoding="utf-8")]
+    refs_dir = skill_dir / "references"
+    if refs_dir.is_dir():
+        parts.extend(p.read_text(encoding="utf-8") for p in sorted(refs_dir.glob("*.md")))
+    text = "\n".join(parts)
     lowered = text.lower()
 
     for term in (

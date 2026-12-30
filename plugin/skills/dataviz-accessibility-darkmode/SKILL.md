@@ -1,12 +1,17 @@
 ---
 name: dataviz-accessibility-darkmode
 license: MIT
-description: "Visualização de dados acessível e Dark Mode: paleta Okabe-Ito, sequenciais Viridis/Cividis, contraste WCAG 2.2 AA (4.5:1 e 3:1) com APCA Lc, elevação tonal sem preto puro e hierarquia Gestalt."
+description: "Dataviz acessível e Dark Mode: paleta Okabe-Ito, Viridis/Cividis, contraste WCAG 2.2 AA (4.5:1 e 3:1) com APCA Lc, elevação tonal e Gestalt. Não use para DAX/TMDL ou tokens DTCG."
 ---
 
 # Dataviz Acessível, Contraste APCA e Dark Mode
 
 Regras de engenharia visual para dashboards, relatórios BI, gráficos web e artefatos analíticos legíveis para todos os públicos, incluindo usuários com discromatopsia e baixa visão.
+
+## Quando NÃO usar
+
+- Para modelagem semântica Star Schema, DAX ou arquivos `.pbip`/`.tmdl` -> use [powerbi-pbip-tmdl](../powerbi-pbip-tmdl/SKILL.md).
+- Para definição e versionamento estrutural de Design Tokens W3C DTCG -> use [dtcg-design-tokens](../dtcg-design-tokens/SKILL.md).
 
 ## Paletas Seguras e Redundância Visual
 

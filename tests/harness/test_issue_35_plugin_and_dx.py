@@ -59,9 +59,14 @@ def test_subagents_keep_send_message_recipient_and_absolute_path_guidance(agent_
 
 def test_implementer_and_spec_driven_cover_same_turn_tdd_and_plan_mode() -> None:
     implementer = (REPO_ROOT / "plugin" / "agents" / "implementer.md").read_text(encoding="utf-8")
-    spec_driven = (REPO_ROOT / "plugin" / "skills" / "spec-driven" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    spec_driven_dir = REPO_ROOT / "plugin" / "skills" / "spec-driven"
+    spec_driven_parts = [(spec_driven_dir / "SKILL.md").read_text(encoding="utf-8")]
+    refs_dir = spec_driven_dir / "references"
+    if refs_dir.is_dir():
+        spec_driven_parts.extend(
+            path.read_text(encoding="utf-8") for path in sorted(refs_dir.glob("*.md"))
+        )
+    spec_driven = "\n".join(spec_driven_parts)
     spec_fast_track = (REPO_ROOT / "plugin" / "skills" / "spec-fast-track" / "SKILL.md").read_text(
         encoding="utf-8"
     )

@@ -1,12 +1,18 @@
 ---
 name: pr-via-rest-api
 license: MIT
-description: "Cria Pull Requests no GitHub via API REST HTTPS usando git credential fill em memória quando o GitHub MCP retorna 404 em repositórios privados ou quando o CLI gh não está disponível."
+compatibility: "Requer Python >= 3.11 (stdlib), Git CLI com git credential fill e pr_via_rest_api.py."
+description: "Cria Pull Requests no GitHub via API REST HTTPS usando git credential fill em memória quando o GitHub MCP retorna 404 em repositórios privados ou quando o CLI gh não está disponível. Não use para commits ou redação de PRs."
 ---
 
 # Pull Request via GitHub REST API (`pr-via-rest-api`)
 
 Padroniza a criação de Pull Requests via HTTPS REST API usando o helper `stdlib-only` em `../../scripts/pr_via_rest_api.py`, sem depender do CLI `gh` nem do servidor GitHub MCP.
+
+## Quando NÃO usar
+
+- Para formatar commits ou redigir a estrutura do PR -> use [conventional-commits-pr](../conventional-commits-pr/SKILL.md).
+- Quando o GitHub MCP ou o CLI `gh` estiver autenticado e funcional para o repositório alvo.
 
 ## Quando Usar
 

@@ -190,6 +190,10 @@ SECTION_NUMBER = r"(?:\d+(?:\.\d+)*\.?\s+)?"  # optional `5.` / `5.1` prefix in 
 OUT_OF_SCOPE_HEADING = re.compile(
     r"^#{2,6}\s+" + SECTION_NUMBER + r"(?:Fora de Escopo|Out of Scope)\b", re.IGNORECASE
 )
+DELTA_SECTION_ORDER: tuple[str, ...] = ("ADDED", "MODIFIED", "REMOVED")
+DELTA_SECTION_HEADING = re.compile(
+    r"^##\s+(?:\d+(?:\.\d+)*\.?\s+)?(ADDED|MODIFIED|REMOVED)\s*$", re.IGNORECASE
+)
 SECURITY_HEADING = re.compile(
     r"^#{2,6}\s+" + SECTION_NUMBER + r"(?:Segurança|Seguranca|Threat Model)\b", re.IGNORECASE
 )
@@ -464,6 +468,63 @@ def collect_requirement_ids(requirements: Sequence[Requirement]) -> set[str]:
     return ids
 
 
+def _scan_delta_sections(text: str, path: str = "requirements.md") -> tuple[list[str], list[str]]:
+    """Validate optional `## ADDED`/`MODIFIED`/`REMOVED` sections and return ordered names."""
+    problems: list[str] = []
+    first_seen: dict[str, int] = {}
+    current_kind: str | None = None
+    current_line = 0
+    current_has_content = False
+
+    def _close_current() -> None:
+        if current_kind is not None and not current_has_content:
+            problems.append(
+                f"{path}:{current_line}: empty delta section '{current_kind}'; "
+                "add at least one list item or `### ` sub-heading"
+            )
+
+    for number, line, fenced in iter_lines(text):
+        if fenced:
+            continue
+        if delta_match := DELTA_SECTION_HEADING.match(line):
+            _close_current()
+            kind = delta_match.group(1).upper()
+            if kind in first_seen:
+                problems.append(
+                    f"{path}:{number}: duplicate delta section '{kind}' "
+                    f"(first declared on line {first_seen[kind]})"
+                )
+            else:
+                first_seen[kind] = number
+            current_kind = kind
+            current_line = number
+            current_has_content = False
+            continue
+        if current_kind is None:
+            continue
+        if heading := HEADING.match(line):
+            level = len(heading.group("level"))
+            if level <= 2:
+                _close_current()
+                current_kind = None
+                current_has_content = False
+            elif line.lstrip("#").strip():
+                current_has_content = True
+            continue
+        if (item := LIST_ITEM.match(line)) and item.group("text").strip():
+            current_has_content = True
+
+    _close_current()
+    ordered = [kind for kind in DELTA_SECTION_ORDER if kind in first_seen]
+    return problems, ordered
+
+
+def parse_delta_sections(text: str) -> list[str]:
+    """Return ordered delta section names (`ADDED`, `MODIFIED`, `REMOVED`) present in `text`."""
+    _, ordered = _scan_delta_sections(text)
+    return ordered
+
+
 def validate_requirements_text(
     text: str, path: str = "requirements.md"
 ) -> tuple[list[str], set[str]]:
@@ -523,6 +584,8 @@ def validate_requirements_text(
                     f"{label}: vague term(s) {terms}; replace with a measurable limit "
                     "(e.g. `em até 2 s`, `at most 3 retries`)"
                 )
+    delta_problems, _ = _scan_delta_sections(text, path)
+    problems.extend(delta_problems)
     return problems, collect_requirement_ids(requirements)
 
 
@@ -2804,6 +2867,7 @@ def build_spec_state(
             "files": files_meta,
             "gates": gates_list,
             "requirements": [],
+            "delta_sections": [],
             "outOfScope": [],
             "decisions": [],
             "threats": {"items": [], "uncoveredNote": ""},
@@ -2841,6 +2905,7 @@ def build_spec_state(
     known_req_ids: set[str] | None = None
     parsed_reqs: list[Requirement] = []
     out_of_scope: list[str] = []
+    delta_sections: list[str] = []
     has_req = (target / "requirements.md").is_file()
     has_bugfix = (target / "bugfix.md").is_file()
 
@@ -2855,6 +2920,7 @@ def build_spec_state(
                 )
                 parsed_reqs = parse_requirements(req_text)
                 out_of_scope = parse_out_of_scope(req_text)
+                delta_sections = parse_delta_sections(req_text)
         elif not has_bugfix:
             req_problems.append(
                 f"{resolved_label}: requirements.md is missing (bugfix specs use bugfix.md); "
@@ -3057,6 +3123,7 @@ def build_spec_state(
         "files": files_meta,
         "gates": gates_out,
         "requirements": requirements_out,
+        "delta_sections": delta_sections,
         "outOfScope": out_of_scope,
         "decisions": decisions,
         "threats": threats,

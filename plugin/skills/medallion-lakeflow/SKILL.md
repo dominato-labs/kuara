@@ -8,6 +8,11 @@ description: "Arquitetura Medallion (Bronze, Silver, Gold) e pipelines Lakeflow 
 
 Padrão operacional para construir pipelines de ingestão e refino em camadas (**Bronze -> Silver -> Gold**) com rastreabilidade, reconciliação quantitativa, contratos semânticos e proteção de dados sensíveis.
 
+## Quando NÃO usar
+
+- Para otimização física de shuffle, Delta Liquid Clustering ou DVs fora de camadas -> use [spark-delta-optimization](../spark-delta-optimization/SKILL.md).
+- Para pipelines CI/CD DABs e governança FinOps de workflows -> use [dataops-ci-cd](../dataops-ci-cd/SKILL.md).
+
 ## Papel das Camadas
 
 1. **Bronze (Captura Fiel e Append-Only):**
