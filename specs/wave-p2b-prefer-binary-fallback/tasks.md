@@ -83,7 +83,7 @@ Regras do plano:
     - _Depende de: 4.2_
 
 - [ ] 5. Bloco 5 — Contrato Transversal, Documentação, `ADR-0008` e Bump `0.5.0 -> 0.6.0` (pré-humano)
-  - [ ] 5.1 Criar suíte transversal `tests/harness/test_binary_tools_contract.py` validando todos os 9 domínios e invariantes do harness
+  - [x] 5.1 Criar suíte transversal `tests/harness/test_binary_tools_contract.py` validando todos os 9 domínios e invariantes do harness
     - Inspecionar via AST/regex todos os scripts dos 9 domínios (`TOOL-01` a `TOOL-09`) verificando: ausência de `npx -y`, `uvx`, `pip install`, `@latest` e `shell=True`; presença de `timeout` numérico explícito em toda chamada `subprocess.run`; ausência de imports fora da stdlib.
     - Validar comportamentalmente o helper `resolve_node_binary` nos domínios Node (`TOOL-04`, `TOOL-05`, `TOOL-09`) em simulação Windows (`.cmd`, `.exe`) e POSIX, incluindo rejeição de symlink escapando de `resolved_root`.
     - Verificar invariantes transversais: `[project] dependencies = []` e `[build-system] requires = []` em `pyproject.toml`, `52` skills em PT-BR, `3` camadas (`packs`, `packs-contrib`, `policies`), `10` guardas *fail-closed*, `4` hooks em `.agents/hooks.json`, e `0` alterações nos arquivos sob governança humana (`scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml`, `.agents/hooks.json`).

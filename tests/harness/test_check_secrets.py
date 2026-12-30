@@ -338,9 +338,10 @@ def test_git_tracked_files_parses_nul_separated_output(
     (tmp_path / ".git").mkdir()
 
     def fake_run(
-        args: list[str], *, capture_output: bool, timeout: float, check: bool
+        args: list[str], *, capture_output: bool, shell: bool = False, timeout: float, check: bool
     ) -> subprocess.CompletedProcess[bytes]:
         assert capture_output is True
+        assert shell is False
         assert check is False
         assert timeout > 0
         return subprocess.CompletedProcess(args, 0, stdout=b"README.md\0src/app.py\0", stderr=b"")
@@ -359,8 +360,9 @@ def test_git_tracked_files_returns_none_on_git_errors(
     (tmp_path / ".git").mkdir()
 
     def fake_run(
-        args: list[str], *, capture_output: bool, timeout: float, check: bool
+        args: list[str], *, capture_output: bool, shell: bool = False, timeout: float, check: bool
     ) -> subprocess.CompletedProcess[bytes]:
+        assert shell is False
         if outcome == "oserror":
             raise OSError("git missing")
         if outcome == "timeout":

@@ -604,6 +604,7 @@ def collect_git_inventory(
         completed = subprocess.run(  # nosec B603 B607
             argv,
             capture_output=True,
+            shell=False,
             timeout=GIT_TIMEOUT,
             check=False,
         )
@@ -764,6 +765,7 @@ def git_tracked_files(root: Path) -> frozenset[str] | None:
         completed = subprocess.run(  # nosec B603 B607
             ["git", "-c", "core.fsmonitor=false", "-C", str(root), "ls-files", "-z", "--cached"],
             capture_output=True,
+            shell=False,
             timeout=GIT_TIMEOUT,
             check=False,
         )
@@ -908,6 +910,7 @@ def resolve_diff_base(root: Path, explicit_base: str | None = None) -> str | Non
                     candidate,
                 ],
                 capture_output=True,
+                shell=False,
                 timeout=GIT_TIMEOUT,
                 check=False,
             )
@@ -939,6 +942,7 @@ def git_diff_text(root: Path, base: str, targets: Sequence[str] = ()) -> str | N
         completed = subprocess.run(  # nosec B603 B607
             cmd,
             capture_output=True,
+            shell=False,
             timeout=GIT_TIMEOUT,
             check=False,
         )
