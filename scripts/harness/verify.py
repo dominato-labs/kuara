@@ -657,11 +657,18 @@ def main(
         )
     except ConfigError as exc:
         print(f"HARNESS CONFIG INVALID: {exc}")
-        print(
-            f"--- fix hint ---\nFix {active_layout.config_rel.as_posix()} or "
-            f"{active_layout.core_rel.as_posix()}; the schema is documented "
-            f"in {active_layout.runtime_rel.as_posix()}/config.py."
-        )
+        if _is_thin_repo(effective_root, effective_harness, active_layout):
+            print(
+                f"--- fix hint ---\nFix {active_layout.config_rel.as_posix()}; "
+                "the schema is documented in kuara's harness config reference "
+                f"(or {active_layout.runtime_rel.as_posix()}/config.py when vendored)."
+            )
+        else:
+            print(
+                f"--- fix hint ---\nFix {active_layout.config_rel.as_posix()} or "
+                f"{active_layout.core_rel.as_posix()}; the schema is documented "
+                f"in {active_layout.runtime_rel.as_posix()}/config.py."
+            )
         return 1
     selected = select_gates(cfg.gates, args.fast, args.group)
     if args.group and not selected:
@@ -674,8 +681,11 @@ def main(
         *,
         extra_env: Mapping[str, str] | None = None,
     ) -> RunResult:
-        if extra_env is not None and _supports_extra_env(subprocess_runner):
-            return subprocess_runner(command, timeout, cwd=effective_root, extra_env=extra_env)
+        merged_env: dict[str, str] = {"KUARA_HARNESS_ROOT": str(effective_harness.resolve())}
+        if extra_env:
+            merged_env.update(extra_env)
+        if _supports_extra_env(subprocess_runner):
+            return subprocess_runner(command, timeout, cwd=effective_root, extra_env=merged_env)
         return subprocess_runner(command, timeout, cwd=effective_root)
 
     active_runner = (

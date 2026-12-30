@@ -4,6 +4,13 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.7.2] - 2026-12-30
+
+### Corrigido
+
+- **Resolução de runtime `scripts/harness/` nos scripts de packs em consumidores *Thin-Repo*:** atualiza os `5` scripts dependentes de `check_secrets.py` (`check_contract_hashes.py`, `check_data_contracts.py`, `check_spark_antipatterns.py`, `check_pbip_sanity.py`, `check_dabs_sanity.py`) e os `2` scripts dependentes de `_shell_tokens.py` (`check_github_workflows.py`, `terraform_guard.py`) para resolver o runtime autorizado a partir de `--vendored`, checkout canônico, `KUARA_HARNESS_ROOT` (propagado por `scripts/harness/verify.py`), pacote `kuara` instalado (`kuara.cli` / `importlib.util.find_spec`) e diretórios de instalação isolada (`uv tool` / `pipx` / `PATH`), mantendo contenção anti-symlink e *fail-closed*; atualiza os *fix hints* de `verify.py`, `check_structure.py` e `config.py` para orientar `kuara hook` / `kuara init` em modo *Thin-Repo*.
+- **Falsos positivos de a11y em `harness/packs/web-ui/scripts/check_web_ui.py`:** ignora arquivos de teste (`*.test.*`, `*.spec.*`), diretórios de teste/fixtures (`test/`, `tests/`, `__tests__/`, `e2e/`, `fixtures/`) e documentação estática (`docs/`) na coleta de `ui_files` e `token_files`, preservando a coleta de `*axe*.spec.*` / `*a11y*.spec.*` e 100% da detecção em código de produção.
+
 ## [0.7.1] - 2026-12-30
 
 ### Corrigido
