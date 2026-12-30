@@ -83,12 +83,12 @@ Regras do plano:
     - _Requisitos: 8.1, 8.2, 8.3, 8.4_
     - _Depende de: 4.1_
 
-- [ ] 5. Documentação, `ADR-0007` e Bump Sincronizado `0.4.0 -> 0.5.0`
-  - [ ] 5.1 Escrever testes de documentação e sincronia em `tests/harness/test_check_structure.py` (devem falhar antes da implementação)
+- [x] 5. Documentação, `ADR-0007` e Bump Sincronizado `0.4.0 -> 0.5.0`
+  - [x] 5.1 Escrever testes de documentação e sincronia em `tests/harness/test_check_structure.py` (devem falhar antes da implementação)
     - Adicionar testes verificando que `docs/CATALOG.md` lista exatamente todos os `9` gates do pack `python` (incluindo `py-alembic`), que `README.md` referencia `rules/github.md` (sem `github-ci.md`), que `docs/adr/0007-*.md` existe e que as invariantes (`52` skills, `10` guardas, `4` hooks, `dependencies = []`) permanecem intactas.
     - _Requisitos: 1.4, 3.5, 9.1, 9.3_
     - _Depende de: 4.2_
-  - [ ] 5.2 Criar `ADR-0007`, atualizar documentação e executar o bump sincronizado `0.4.0 -> 0.5.0`
+  - [x] 5.2 Criar `ADR-0007`, atualizar documentação e executar o bump sincronizado `0.4.0 -> 0.5.0`
     - Criar `docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md` documentando as 3 camadas, `MCP-03`, `MCP-02` e a expansão anti-tamper em `_guards_integrity.py`.
     - Atualizar `README.md` (corrigindo `rules/github.md` e refletindo a taxonomia de 3 camadas), `docs/CATALOG.md` (todos os `9` gates de `python`, Core Packs, Policies e `packs-contrib`) e `CHANGELOG.md` (entrada `0.5.0`).
     - Aplicar o bump sincronizado `0.4.0 -> 0.5.0` em todos os arquivos verificados por `changelog-version-sync` (`pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md` e testes de versão).

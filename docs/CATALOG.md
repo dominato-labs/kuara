@@ -23,10 +23,10 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 | Pack | Regras | Skills | Agentes | Gates / Hooks |
 | :--- | :--- | :--- | :--- | :--- |
-| `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types`, `py-tests`, `py-audit`, `py-determinism`, `py-test-integrity`, `py-comments`. |
+| `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types`, `py-tests`, `py-audit`, `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
 | `node` | `node.md` | — | — | Gates: `node-lint`, `node-types`, `node-tests`, `node-audit`. |
 | `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | — | Sem gates; tokens DTCG OKLCH, contraste WCAG 2.2 AA e Core Web Vitals. |
-| `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | — | Sem gates; fronteira BFF, OAuth/OIDC com cookies `__Host-`, CSRF e monólito modular. |
+| `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | — | Gate: `bff-security` (AST BFF, cookies `__Host-`, HttpOnly/Secure, CSRF e proibição de JWT em storage). |
 | `terraform` | `terraform.md` | `terraform-iac` | — | Gate: `terraform-sanity`; hook `PreToolUse` (`terraform_guard.py`) agnóstico de nuvem. |
 
 ### Core — Categoria `domain` (`4`)
@@ -56,8 +56,8 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 | Policy | Regras | Skills | Gates / Hooks |
 | :--- | :--- | :--- | :--- |
-| `research` | `research-policy.md` | — | Hook `PreToolUse` (`research_guard.py`) restringindo consulta externa a `docs/` e `<alvo>/docs/links.txt`. |
-| `release` | `release-craft.md` | `conventional-commits-pr`, `changelog-patch-notes` | Gates: `changelog-sanity`, `version-bump` (Keep a Changelog EN/PT-BR + SemVer em `CHANGELOG.md`). |
+| `research` | `research-policy.md` | — | Hook `PreToolUse` (`research_guard.py`) ativado via `[policies.research]` restringindo consulta externa a `docs/` e `<alvo>/docs/links.txt`. |
+| `release` | `release-craft.md` | `conventional-commits-pr`, `changelog-patch-notes` | Gates: `changelog-sanity`, `version-bump` ativados via `[policies.release]` (Keep a Changelog EN/PT-BR + SemVer em `CHANGELOG.md`). |
 
 ---
 

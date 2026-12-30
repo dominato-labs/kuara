@@ -1,6 +1,6 @@
 # Kûara (`kuara`)
 
-Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.4.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
+Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.5.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
 
 O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e verificável para agentes: regras universais em PT-BR, `52 skills` sob demanda, `5 subagentes` nativos, hooks de ciclo de vida, `10` guardas de segurança em tempo real e gates determinísticos — extraído do núcleo limpo do `ai-harness v0.27.0` ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)).
 
@@ -13,7 +13,7 @@ O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e 
 
 - **Núcleo multi-provedor unificado ([ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)):** suporta **Google Antigravity** e **Claude Code** a partir de uma única fonte canônica (`scripts/harness/dialect.py`, `--agent antigravity|claude|all|auto`), compartilhando um único `<alvo>/.harness/` e `AGENTS.md` (importado por `CLAUDE.md` via `@AGENTS.md`).
 - **Pacote e CLI `kuara` (`src/kuara/`):** empacotamento PEP 517/660 `stdlib-only` (`kuara._build_backend`, `requires = []`) expondo `kuara init`, `kuara verify`, `kuara doctor`, `kuara catalog` e `kuara recommend`.
-- **Integridade mecânica e catálogo completo ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0003](docs/adr/0003-context-profiles-packs-and-mcp-governance.md)):** `10` guardas `PreToolUse` *fail-closed*, baseline SHA-256 (`harness/baseline.json`), `52 skills`, `5 subagentes`, `16` packs opt-in, catálogo MCP curado (`harness/mcp-catalog.toml`) e servidor companheiro `packages/spec-board-mcp/`.
+- **Integridade mecânica e catálogo completo ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0003](docs/adr/0003-context-profiles-packs-and-mcp-governance.md), [ADR-0007](docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md)):** `10` guardas `PreToolUse` *fail-closed*, baseline SHA-256 (`harness/baseline.json`), `52 skills`, `5 subagentes`, `13` packs em 2 camadas (`10` Core + `3` Contrib) e `2` Policies declarativas (`[policies.research]`, `[policies.release]`), catálogo MCP curado (`harness/mcp-catalog.toml`) com verificação TOFU `--verify-mcp-schemas` e servidor companheiro `packages/spec-board-mcp/`.
 
 ---
 
@@ -46,7 +46,9 @@ O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e 
 | `harness/mcp-catalog.toml` | Catálogo declarativo *First-Party First* de servidores MCP curados para recomendação opt-in e auditoria passiva. |
 | `harness/baseline.json` | Hashes SHA-256 (LF) dos arquivos protegidos do kit para detecção de adulteração ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md)). |
 | `harness/templates/` | Sementes `project-owned` usadas pelo `init.py` (`AGENTS.md`, `harness.toml`, `hooks.antigravity.json`, `product.md`, `tech.md`, `structure.md`, `anti-patterns.md`, `links.txt`). |
-| `harness/packs/` | `16` packs opt-in por stack. |
+| `harness/packs/` | `10` Core Packs opt-in agnósticos de vendor (`stack`, `domain`, `ci`). |
+| `harness/packs-contrib/` | `3` Contrib Packs especializados de vendor (`azure-cloud`, `databricks`, `bi-pbip`). |
+| `harness/policies/` | `2` Policies declarativas opt-in (`[policies.research]`, `[policies.release]`). |
 | `harness.toml` | Configuração deste repositório: gates do grupo `harness` e escopo dos scanners locais. |
 | `.agents/hooks.json` | Hooks ativos protegendo o próprio Kûara (`CWD = .agents/`, comandos sem aspas duplas). |
 | `packages/spec-board-mcp/` | Servidor MCP `stdio` local somente leitura para o contrato `spec-state.v1`. |
@@ -119,13 +121,13 @@ Obrigatórias via `required_guards` em `harness/core.toml`:
 | `python` | `python.md` | — | `py-format`, `py-lint`, `py-types`, `py-tests`, `py-audit`, `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
 | `node` | `node.md` | — | `node-lint`, `node-types`, `node-tests`, `node-audit`. |
 | `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | WCAG 2.2 AA e Core Web Vitals. |
-| `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | Fronteira BFF, OAuth/OIDC com `__Host-` e CSRF. |
+| `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | `bff-security` (fronteira BFF, OAuth/OIDC com `__Host-` e CSRF). |
 | `data-engineering` | `data-engineering.md` | `medallion-lakeflow`, `spark-delta-optimization` | `spark-antipatterns`. |
 | `data-contracts` | `data-contracts.md` | `data-contracts-odcs`, `schema-drift-gatekeeper` | `data-contracts-sanity`. |
 | `api-contracts` | `api-contracts.md` | `json-schema-cross-repo`, `openapi-contract-first`, `cross-repo-handoff` | `contract-hashes`. |
 | `terraform` | `terraform.md` | `terraform-iac` | `terraform-sanity` e hook `PreToolUse` (`terraform_guard.py`). |
 | `ai-agents` | `ai-agents.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design`, `chatbot-context-memory`, `chatbot-agent-loop`, `chatbot-protocols-hitl`, `chatbot-evals-llmops` | Integrações LLM, RAG com ACL, governança MCP e chatbots. |
-| `github` | `github-ci.md` | `pipeline-ci-cd` | `github-workflows-lint` (OIDC, SHA pinning, FinOps e `AGENT-CI-*`). |
+| `github` | `rules/github.md` | `pipeline-ci-cd` | `github-workflows-lint` (OIDC, SHA pinning, FinOps e `AGENT-CI-*`). |
 
 | Pack (Contrib) | Regras | Skills | Gates / hooks |
 | :--- | :--- | :--- | :--- |
