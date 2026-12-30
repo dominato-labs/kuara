@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable
+from dataclasses import FrozenInstanceError, is_dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import cast
 
 import check_structure
@@ -1210,3 +1213,176 @@ def test_claude_dialect_guidance_set_ignores_at_line_in_fences(tmp_path: Path, f
 
     assert errors == []
     assert paths == [guidance, tmp_path / "AGENTS.md"]
+
+
+# --- Declarative translation tables (ARCH-02) ---
+
+
+def test_claude_translation_tables_are_immutable_and_declarative(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rule_cls = dialect._TranslationRule  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal rule type
+    assert is_dataclass(rule_cls)
+    sample_rule = rule_cls("a", "b")
+    attr_name = "pattern"
+    with pytest.raises(FrozenInstanceError):
+        setattr(sample_rule, attr_name, "c")
+
+    tables = {
+        "_CLAUDE_PATH_RULES": dialect._CLAUDE_PATH_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        "_CLAUDE_TOOL_POST_RULES": dialect._CLAUDE_TOOL_POST_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        "_CLAUDE_IMPLEMENTER_MODEL_RULES": dialect._CLAUDE_IMPLEMENTER_MODEL_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        "_CLAUDE_COMMON_MODEL_RULES": dialect._CLAUDE_COMMON_MODEL_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        "_CLAUDE_SEND_MESSAGE_RULES": dialect._CLAUDE_SEND_MESSAGE_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        "_CLAUDE_AGENTS_MD_RULES": dialect._CLAUDE_AGENTS_MD_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+    }
+    for table_name, table in tables.items():
+        assert isinstance(table, tuple), f"{table_name} must be a tuple"
+        assert len(table) > 0, f"{table_name} must be non-empty"
+        assert all(isinstance(rule, rule_cls) for rule in table), (
+            f"{table_name} must contain only _TranslationRule items"
+        )
+
+    tool_map = dialect._CLAUDE_TOOL_MAP  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal map
+    assert isinstance(tool_map, MappingProxyType)
+    assert len(tool_map) > 0
+
+    seen_tables: list[tuple[object, ...]] = []
+    original_apply = dialect._apply_translation_rules  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal helper
+
+    def spy_apply(
+        text: str,
+        rules: tuple[dialect._TranslationRule, ...],  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal rule type
+    ) -> str:
+        seen_tables.append(rules)
+        return original_apply(text, rules)
+
+    monkeypatch.setattr(dialect, "_apply_translation_rules", spy_apply)
+    cl = dialect.get_dialect("claude")
+
+    assert (
+        dialect._adapt_claude_paths(".agents/hooks.json")  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal adapter
+        == ".claude/settings.json"
+    )
+    assert (
+        dialect._adapt_claude_tools("`read_file`")  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal adapter
+        == "`Read`"
+    )
+    cl.transform_agent(
+        "implementer",
+        '---\nname: implementer\ndescription: "Impl"\n---\n\n'
+        'Model="Gemini Helium (High)" via `send_message` using `read_file`.\n',
+    )
+    cl.transform_skill_markdown(
+        "`researcher` em `flash` e ao `implementer` em `Gemini Helium (High)`\n",
+        "AGENTS.md",
+    )
+
+    for table_name, expected_table in tables.items():
+        assert any(seen is expected_table for seen in seen_tables), (
+            f"_apply_translation_rules was not called with {table_name}"
+        )
+
+
+def test_claude_translation_covers_all_known_antigravity_symbols() -> None:
+    cl = dialect.get_dialect("claude")
+
+    # 1. All Antigravity tier and subagent models are mapped cleanly without residue.
+    ag_tier_models = dialect._AG_TIER_MODELS  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal map
+    ag_subagent_models = dialect._AG_SUBAGENT_MODELS  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal map
+    ag_models = set(ag_tier_models.values()) | set(ag_subagent_models.values())
+    assert set(ag_tier_models) == set(cl.tier_models)
+    assert set(ag_subagent_models) == set(cl.subagent_models)
+    all_model_rules = (
+        *dialect._CLAUDE_IMPLEMENTER_MODEL_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        *dialect._CLAUDE_COMMON_MODEL_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+        *dialect._CLAUDE_AGENTS_MD_RULES,  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+    )
+    for model_name in ag_models:
+        if model_name == "inherit":
+            continue
+        assert any(model_name in rule.pattern for rule in all_model_rules), (
+            f"Missing declarative rule for Antigravity model `{model_name}`"
+        )
+
+    for cl_model in (*cl.tier_models.values(), *cl.subagent_models.values()):
+        assert cl_model in {"haiku", "sonnet", "inherit"}
+
+    impl_prompt = (
+        '---\nname: implementer\ndescription: "Impl"\n---\n\n'
+        'Use Model="Gemini Helium (High)", Gemini Helium (Medium), Gemini Helium (Low), '
+        'Model="flash", `flash`, `inherit` (`pro`), `inherit` / `pro`.\n'
+    )
+    impl_out = cl.transform_agent("implementer", impl_prompt)
+    for leftover in ("Gemini Helium", "flash", "`pro`"):
+        assert leftover not in impl_out
+    assert "sonnet" in impl_out
+
+    res_prompt = (
+        '---\nname: researcher\ndescription: "Res"\n---\n\n'
+        'Use `flash` / `flash_lite`, `Model="flash"` ou `"flash_lite"`, '
+        '`flash_lite`, "flash_lite", `flash`, "flash", `inherit` (`pro`), `inherit` / `pro`.\n'
+    )
+    res_out = cl.transform_agent("researcher", res_prompt)
+    for leftover in ("flash", "flash_lite", "`pro`"):
+        assert leftover not in res_out
+    assert "haiku" in res_out
+
+    # 2. All Antigravity tools in _AG_SUBAGENT_TOOLS and _CLAUDE_TOOL_MAP are mapped cleanly.
+    ag_subagent_tools = dialect._AG_SUBAGENT_TOOLS  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal map
+    tool_map = dialect._CLAUDE_TOOL_MAP  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal map
+    adapt_tools = dialect._adapt_claude_tools  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal adapter
+    for agent_name, ag_tools in ag_subagent_tools.items():
+        assert len(cl.subagent_tools[agent_name]) > 0
+        for tool_name in ag_tools:
+            assert tool_name in tool_map, (
+                f"Subagent `{agent_name}` tool `{tool_name}` missing from _CLAUDE_TOOL_MAP"
+            )
+
+    for ag_tool, cl_tool in tool_map.items():
+        adapted = adapt_tools(f"Use `{ag_tool}` now.")
+        assert re.search(rf"\b{re.escape(ag_tool)}\b", adapted) is None
+        assert cl_tool in adapted
+
+    assert (
+        adapt_tools("- `manage_task` para registrar progresso.")
+        == "- Checklist estruturado na resposta para registrar o andamento."
+    )
+
+    # 3. All known .agents/ paths and rules in plugin/ have declared rules and translate cleanly.
+    path_rules = dialect._CLAUDE_PATH_RULES  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+    adapt_paths = dialect._adapt_claude_paths  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal adapter
+    project_rules = dialect._CLAUDE_PROJECT_RULES  # pyright: ignore[reportPrivateUsage]  # ARCH-02 internal table
+    path_patterns = {rule.pattern for rule in path_rules}
+    expected_static_paths = {
+        ".agents/hooks.json": ".claude/settings.json",
+        ".agents/rules/": ".claude/rules/",
+        ".agents/skills/": ".claude/skills/",
+        ".agents/agents/": ".claude/agents/",
+        ".agents/": ".claude/",
+    }
+    for src_path, dest_path in expected_static_paths.items():
+        assert src_path in path_patterns, f"Missing path rule for `{src_path}`"
+        assert adapt_paths(src_path) == dest_path
+
+    core_rule_files = sorted(
+        p.name for p in (REPO_ROOT / "plugin" / "rules").glob("*.md") if p.name != "AGENTS.md"
+    )
+    for rule_name in core_rule_files:
+        src_rule = f".agents/rules/{rule_name}"
+        assert src_rule in path_patterns, f"Missing core rule path for `{src_rule}`"
+        assert adapt_paths(src_rule) == f".claude/rules/core/{rule_name}"
+
+    for rule_name in project_rules:
+        src_rule = f".agents/rules/{rule_name}"
+        assert src_rule in path_patterns, f"Missing project rule path for `{src_rule}`"
+        assert adapt_paths(src_rule) == f".claude/rules/project/{rule_name}"
+
+    for md_file in sorted((REPO_ROOT / "plugin").rglob("*.md")):
+        raw = md_file.read_text(encoding="utf-8")
+        if ".agents/" not in raw:
+            continue
+        adapted = adapt_paths(raw)
+        assert ".agents/" not in adapted, (
+            f"Residual `.agents/` after _adapt_claude_paths on {md_file.relative_to(REPO_ROOT)}"
+        )

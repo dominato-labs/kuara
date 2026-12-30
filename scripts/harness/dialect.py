@@ -14,6 +14,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Literal, Protocol, cast
 
 import config
@@ -218,20 +219,32 @@ _CLAUDE_SUBAGENT_TOOLS: dict[str, tuple[str, ...]] = {
     "security-auditor": ("Read", "Grep", "Glob", "Bash"),
 }
 _CLAUDE_REGISTRY_FRONTMATTER = '---\npaths:\n  - ".claude/rules/project/anti-patterns.md"\n---\n\n'
-_CLAUDE_TOOL_MAP: tuple[tuple[str, str], ...] = (
-    ("multi_replace_file_content", "MultiEdit"),
-    ("replace_file_content", "Edit"),
-    ("write_to_file", "Write"),
-    ("write_file", "Write"),
-    ("edit_file", "Edit"),
-    ("read_file", "Read"),
-    ("run_command", "Bash"),
-    ("send_command_input", "Bash"),
-    ("grep_search", "Grep"),
-    ("find_by_name", "Glob"),
-    ("read_url_content", "WebFetch"),
-    ("search_web", "WebSearch"),
-    ("manage_task", "checklist"),
+
+
+@dataclass(frozen=True, slots=True)
+class _TranslationRule:
+    pattern: str
+    replacement: str
+    is_regex: bool = False
+    flags: int = 0
+
+
+_CLAUDE_TOOL_MAP: Mapping[str, str] = MappingProxyType(
+    {
+        "multi_replace_file_content": "MultiEdit",
+        "replace_file_content": "Edit",
+        "write_to_file": "Write",
+        "write_file": "Write",
+        "edit_file": "Edit",
+        "read_file": "Read",
+        "run_command": "Bash",
+        "send_command_input": "Bash",
+        "grep_search": "Grep",
+        "find_by_name": "Glob",
+        "read_url_content": "WebFetch",
+        "search_web": "WebSearch",
+        "manage_task": "checklist",
+    }
 )
 
 
@@ -815,30 +828,141 @@ _CLAUDE_PROJECT_RULES: tuple[str, ...] = (
     "tech.md",
 )
 
+_CLAUDE_PATH_RULES: tuple[_TranslationRule, ...] = (
+    *(
+        _TranslationRule(f".agents/rules/{name}", f".claude/rules/core/{name}")
+        for name in _CLAUDE_CORE_RULES
+    ),
+    *(
+        _TranslationRule(f".agents/rules/{name}", f".claude/rules/project/{name}")
+        for name in _CLAUDE_PROJECT_RULES
+    ),
+    _TranslationRule(".agents/hooks.json", ".claude/settings.json"),
+    _TranslationRule(".agents/rules/", ".claude/rules/"),
+    _TranslationRule(".agents/skills/", ".claude/skills/"),
+    _TranslationRule(".agents/agents/", ".claude/agents/"),
+    _TranslationRule(".agents/", ".claude/"),
+)
+
+_CLAUDE_TOOL_POST_RULES: tuple[_TranslationRule, ...] = (
+    _TranslationRule(
+        r"- `checklist`[^\n]*",
+        "- Checklist estruturado na resposta para registrar o andamento.",
+        is_regex=True,
+    ),
+    _TranslationRule("`Bash` e `Bash`", "`Bash`"),
+)
+
+_CLAUDE_IMPLEMENTER_MODEL_RULES: tuple[_TranslationRule, ...] = (
+    *(
+        rule
+        for variant in ("High", "Medium", "Low")
+        for rule in (
+            _TranslationRule(f'Model="Gemini Helium ({variant})"', "model: sonnet"),
+            _TranslationRule(f"Gemini Helium ({variant})", "sonnet"),
+        )
+    ),
+    _TranslationRule('Model="flash"', "model: sonnet"),
+    _TranslationRule("`flash`", "`sonnet`"),
+)
+
+_CLAUDE_COMMON_MODEL_RULES: tuple[_TranslationRule, ...] = (
+    _TranslationRule("`flash` / `flash_lite`", "`haiku`"),
+    _TranslationRule('`Model="flash"` ou `"flash_lite"`', "`model: haiku`"),
+    _TranslationRule("`flash_lite`", "`haiku`"),
+    _TranslationRule('"flash_lite"', '"haiku"'),
+    _TranslationRule("`flash`", "`haiku`"),
+    _TranslationRule('"flash"', '"haiku"'),
+    _TranslationRule("`inherit` (`pro`)", "`inherit`"),
+    _TranslationRule("`inherit` / `pro`", "`inherit`"),
+    _TranslationRule(
+        "a configuração global do Antigravity",
+        "a configuração global do Claude Code (`~/.claude/`)",
+    ),
+)
+
+_CLAUDE_SEND_MESSAGE_RULES: tuple[_TranslationRule, ...] = (
+    _TranslationRule(
+        r"(?i)## Entrega via `?send_message`?",
+        "## Entrega Final",
+        is_regex=True,
+    ),
+    _TranslationRule(
+        'Nunca passe `"parent"` nem invente UUID em `Recipient`: use `send_message` apenas se '
+        "tiver o `conversationId` UUID exato do coordenador (caso o runtime já entregue "
+        "automaticamente ao pai, devolva o relatório completo na saída final do turno).",
+        "Devolva o relatório completo diretamente na saída final do turno.",
+    ),
+    _TranslationRule(
+        "O relatório final vai ao coordenador via `send_message` (quando aplicável) "
+        "ou na saída final do turno.",
+        "O relatório final vai diretamente ao coordenador na saída final do turno.",
+    ),
+    _TranslationRule("no retorno via `send_message`", "no retorno ao coordenador"),
+    _TranslationRule("no `send_message`,", "na resposta final,"),
+    _TranslationRule(
+        r"(?i)via `?send_message`?",
+        "diretamente ao coordenador",
+        is_regex=True,
+    ),
+    _TranslationRule(
+        r"(?i)pela ferramenta `?send_message`?",
+        "diretamente ao chamador",
+        is_regex=True,
+    ),
+    _TranslationRule(
+        r"(?i)com a ferramenta `?send_message`?",
+        "diretamente",
+        is_regex=True,
+    ),
+    _TranslationRule(
+        r"(?i)ferramenta `?send_message`?",
+        "resposta estruturada direta",
+        is_regex=True,
+    ),
+    _TranslationRule("send_message", "saída direta"),
+)
+
+_CLAUDE_AGENTS_MD_RULES: tuple[_TranslationRule, ...] = (
+    _TranslationRule(
+        " (ou na pasta equivalente do provedor Claude Code quando habilitado via `--agent`)",
+        "",
+    ),
+    _TranslationRule(
+        "- `.agents/hooks.json`: configuração de lifecycle hooks do Antigravity "
+        "(`CWD = .agents/`, comandos sem aspas duplas).",
+        "- `.claude/settings.json`: configuração de lifecycle hooks do Claude Code "
+        '(comandos ancorados em `"${CLAUDE_PROJECT_DIR}/.harness/..."`).',
+    ),
+    _TranslationRule(
+        "`researcher` em `flash` e ao `implementer` em `Gemini Helium (High)`",
+        "`researcher` em `haiku` e ao `implementer` em `sonnet`",
+    ),
+    _TranslationRule(
+        "`researcher` em `flash` e ao `implementer` em `Gemini Helium (Medium)`",
+        "`researcher` em `haiku` e ao `implementer` em `sonnet`",
+    ),
+)
+
+
+def _apply_translation_rules(text: str, rules: tuple[_TranslationRule, ...]) -> str:
+    """Apply ordered declarative translation rules to `text`."""
+    for rule in rules:
+        if rule.is_regex:
+            text = re.sub(rule.pattern, rule.replacement, text, flags=rule.flags)
+        else:
+            text = text.replace(rule.pattern, rule.replacement)
+    return text
+
 
 def _adapt_claude_paths(text: str) -> str:
-    for name in _CLAUDE_CORE_RULES:
-        text = text.replace(f".agents/rules/{name}", f".claude/rules/core/{name}")
-    for name in _CLAUDE_PROJECT_RULES:
-        text = text.replace(f".agents/rules/{name}", f".claude/rules/project/{name}")
-    text = text.replace(".agents/hooks.json", ".claude/settings.json")
-    text = text.replace(".agents/rules/", ".claude/rules/")
-    text = text.replace(".agents/skills/", ".claude/skills/")
-    text = text.replace(".agents/agents/", ".claude/agents/")
-    text = text.replace(".agents/", ".claude/")
-    return text
+    return _apply_translation_rules(text, _CLAUDE_PATH_RULES)
 
 
 def _adapt_claude_tools(text: str) -> str:
-    text = re.sub(
-        r"- `manage_task`[^\n]*",
-        "- Checklist estruturado na resposta para registrar o andamento.",
-        text,
-    )
-    for old_tool, new_tool in _CLAUDE_TOOL_MAP:
+    for old_tool, new_tool in _CLAUDE_TOOL_MAP.items():
         text = re.sub(rf"\b{old_tool}\b", new_tool, text)
-    text = text.replace("`Bash` e `Bash`", "`Bash`")
-    return text
+    return _apply_translation_rules(text, _CLAUDE_TOOL_POST_RULES)
 
 
 class ClaudeDialect:
@@ -1191,43 +1315,10 @@ class ClaudeDialect:
         model = self.subagent_models[name]
         tools = ", ".join(self.subagent_tools[name])
         if name == "implementer":
-            for variant in ("High", "Medium", "Low"):
-                body = body.replace(f'Model="Gemini Helium ({variant})"', "model: sonnet")
-                body = body.replace(f"Gemini Helium ({variant})", "sonnet")
-            body = body.replace('Model="flash"', "model: sonnet")
-            body = body.replace("`flash`", "`sonnet`")
-        body = body.replace("`flash` / `flash_lite`", "`haiku`")
-        body = body.replace('`Model="flash"` ou `"flash_lite"`', "`model: haiku`")
-        body = body.replace("`flash_lite`", "`haiku`")
-        body = body.replace('"flash_lite"', '"haiku"')
-        body = body.replace("`flash`", "`haiku`")
-        body = body.replace('"flash"', '"haiku"')
-        body = body.replace("`inherit` (`pro`)", "`inherit`")
-        body = body.replace("`inherit` / `pro`", "`inherit`")
-        body = body.replace(
-            "a configuração global do Antigravity",
-            "a configuração global do Claude Code (`~/.claude/`)",
-        )
+            body = _apply_translation_rules(body, _CLAUDE_IMPLEMENTER_MODEL_RULES)
+        body = _apply_translation_rules(body, _CLAUDE_COMMON_MODEL_RULES)
         body = _adapt_claude_tools(_adapt_claude_paths(body))
-        body = re.sub(r"(?i)## Entrega via `?send_message`?", "## Entrega Final", body)
-        body = body.replace(
-            'Nunca passe `"parent"` nem invente UUID em `Recipient`: use `send_message` apenas se '
-            "tiver o `conversationId` UUID exato do coordenador (caso o runtime já entregue "
-            "automaticamente ao pai, devolva o relatório completo na saída final do turno).",
-            "Devolva o relatório completo diretamente na saída final do turno.",
-        )
-        body = body.replace(
-            "O relatório final vai ao coordenador via `send_message` (quando aplicável) "
-            "ou na saída final do turno.",
-            "O relatório final vai diretamente ao coordenador na saída final do turno.",
-        )
-        body = body.replace("no retorno via `send_message`", "no retorno ao coordenador")
-        body = body.replace("no `send_message`,", "na resposta final,")
-        body = re.sub(r"(?i)via `?send_message`?", "diretamente ao coordenador", body)
-        body = re.sub(r"(?i)pela ferramenta `?send_message`?", "diretamente ao chamador", body)
-        body = re.sub(r"(?i)com a ferramenta `?send_message`?", "diretamente", body)
-        body = re.sub(r"(?i)ferramenta `?send_message`?", "resposta estruturada direta", body)
-        body = body.replace("send_message", "saída direta")
+        body = _apply_translation_rules(body, _CLAUDE_SEND_MESSAGE_RULES)
         frontmatter = "\n".join(
             [
                 "---",
@@ -1244,25 +1335,7 @@ class ClaudeDialect:
         """Adapt `.agents/` references to `.claude/` when projecting skills or `AGENTS.md`."""
         normalized_dest = rel_dest.replace("\\", "/")
         if normalized_dest == "AGENTS.md":
-            text = text.replace(
-                " (ou na pasta equivalente do provedor Claude Code "
-                "quando habilitado via `--agent`)",
-                "",
-            )
-            text = text.replace(
-                "- `.agents/hooks.json`: configuração de lifecycle hooks do Antigravity "
-                "(`CWD = .agents/`, comandos sem aspas duplas).",
-                "- `.claude/settings.json`: configuração de lifecycle hooks do Claude Code "
-                '(comandos ancorados em `"${CLAUDE_PROJECT_DIR}/.harness/..."`).',
-            )
-            text = text.replace(
-                "`researcher` em `flash` e ao `implementer` em `Gemini Helium (High)`",
-                "`researcher` em `haiku` e ao `implementer` em `sonnet`",
-            )
-            text = text.replace(
-                "`researcher` em `flash` e ao `implementer` em `Gemini Helium (Medium)`",
-                "`researcher` em `haiku` e ao `implementer` em `sonnet`",
-            )
+            text = _apply_translation_rules(text, _CLAUDE_AGENTS_MD_RULES)
         return _adapt_claude_paths(text)
 
 

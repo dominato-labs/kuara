@@ -38,15 +38,15 @@ Regras do plano:
     - _Requisitos: 6.1_
     - _Depende de: 1.1_
 
-- [ ] 2. Fatia 2 — `ARCH-02`: Tabela semântica declarativa em `scripts/harness/dialect.py`
-  - [ ] 2.1 Escrever testes de imutabilidade e cobertura declarativa em `tests/harness/test_dialect.py` (devem falhar)
+- [x] 2. Fatia 2 — `ARCH-02`: Tabela semântica declarativa em `scripts/harness/dialect.py`
+  - [x] 2.1 Escrever testes de imutabilidade e cobertura declarativa em `tests/harness/test_dialect.py` (devem falhar)
     - Adicionar `test_claude_translation_tables_are_immutable_and_declarative` (validando `tuple` / `MappingProxyType` e uso de `_TranslationRule` + `_apply_translation_rules`) e `test_claude_translation_covers_all_known_antigravity_symbols` (inspecionando `_AG_TIER_MODELS`, `_AG_SUBAGENT_MODELS`, `_AG_SUBAGENT_TOOLS`, ferramentas e caminhos reais em `plugin/`).
     - _Arquivos: `tests/harness/test_dialect.py`_
     - _Verificação: `uv run pytest tests/harness/test_dialect.py -q` (novos testes devem falhar antes da refatoração)_
     - Demo: `uv run pytest tests/harness/test_dialect.py -q` reporta falha nos 2 novos testes por ausência das tabelas declarativas imutáveis.
     - _Requisitos: 1.1, 1.2, 1.3_
     - _Depende de: 1.2_
-  - [ ] 2.2 Refatorar `scripts/harness/dialect.py` para tabelas semânticas declarativas imutáveis
+  - [x] 2.2 Refatorar `scripts/harness/dialect.py` para tabelas semânticas declarativas imutáveis
     - Substituir as cadeias `.replace()` em `_adapt_claude_paths`, `_adapt_claude_tools`, `ClaudeDialect.transform_agent` e `ClaudeDialect.transform_skill_markdown` por `_TranslationRule`, `_apply_translation_rules` e tabelas imutáveis (`_CLAUDE_PATH_RULES`, `_CLAUDE_TOOL_MAP` como `MappingProxyType`, `_CLAUDE_TOOL_POST_RULES`, `_CLAUDE_IMPLEMENTER_MODEL_RULES`, `_CLAUDE_COMMON_MODEL_RULES`, `_CLAUDE_SEND_MESSAGE_RULES`, `_CLAUDE_AGENTS_MD_RULES`), preservando `stdlib-only` e 100% da saída esperada.
     - _Arquivos: `scripts/harness/dialect.py`_
     - _Verificação: `uv run pytest tests/harness/test_dialect.py tests/harness/test_init.py -q && uv run ruff check . && uv run pyright && uv run python scripts/harness/check_structure.py && uv run python harness/packs/release-craft/scripts/check_changelog.py --check-version-sync`_

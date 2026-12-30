@@ -1,7 +1,7 @@
 # Progresso: wave-p1b-arch-refactor-fleet
 
 - **Feature:** `wave-p1b-arch-refactor-fleet` em `specs/wave-p1b-arch-refactor-fleet/`
-- **Fase atual:** Implement (Fatia 2 — `ARCH-02` `dialect.py` em andamento)
+- **Fase atual:** Implement (Fatia 3 — `ARCH-05` `_shell_tokens.py` em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-B
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`1.1`–`1.2`, `ADR-0006` + `verify.py --fast` `ALL GATES PASSED`) concluída
-- **Em andamento:** Fatia 2 (`2.1`–`2.2` — `ARCH-02` tabela semântica declarativa em `scripts/harness/dialect.py`)
+- **Concluído:** Gates 1–3 aprovados; Fatia 1 (`599612d`, `ADR-0006`); Fatia 2 (`ARCH-02`, tabelas declarativas em `dialect.py`, `test_dialect.py` + `test_init.py` + `ruff` + `pyright` + `check_structure` + `check_changelog` verdes)
+- **Em andamento:** Fatia 3 (`3.1`–`3.2` — `ARCH-05` módulo plano `scripts/harness/_shell_tokens.py` + 3 consumidores)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Concluir Fatias 2..8 em ordem sequencial com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
+- **Próximo passo:** Concluir Fatias 3..8 em ordem sequencial com commits atômicos e pausar em `WAITING_HUMAN` antes da Fatia 9 (`9.1`/`9.2`)
 
 ## Gates
 
