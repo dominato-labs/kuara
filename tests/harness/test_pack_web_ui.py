@@ -1,0 +1,539 @@
+"""Tests for the web-ui pack hybrid gate (check_web_ui.py)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Protocol, cast
+
+import config
+import pytest
+import verify
+
+SCRIPT_PATH = config.REPO_ROOT / "harness" / "packs" / "web-ui" / "scripts" / "check_web_ui.py"
+
+
+class _RunnerProto(Protocol):
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[str]: ...
+
+
+class _WebUiModule(Protocol):
+    def resolve_node_binary(
+        self,
+        name: str,
+        root: Path,
+        *,
+        which: Callable[[str], str | None] | None = None,
+        is_windows: bool | None = None,
+    ) -> str | None: ...
+
+    def main(
+        self,
+        argv: Sequence[str] | None = None,
+        *,
+        which: Callable[[str], str | None] | None = None,
+        runner: _RunnerProto | None = None,
+    ) -> int: ...
+
+
+def _load_module() -> _WebUiModule:
+    assert SCRIPT_PATH.is_file(), f"missing script: {SCRIPT_PATH}"
+    spec = importlib.util.spec_from_file_location("check_web_ui", SCRIPT_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["check_web_ui"] = module
+    spec.loader.exec_module(module)
+    return cast(_WebUiModule, module)
+
+
+def _no_which(_name: str) -> str | None:
+    return None
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_web_ui_pack_registers_sanity_gate() -> None:
+    pack = config.load_pack(config.REPO_ROOT, "web-ui")
+    gates = {gate.name: gate for gate in pack.gates}
+
+    assert "web-ui-sanity" in gates
+    gate = gates["web-ui-sanity"]
+    assert gate.group == "stack"
+    assert gate.fast is True
+    assert gate.timeout == 180
+    assert (
+        gate.requires_glob == "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*tokens*.json"
+    )
+    assert gate.command == ("python", "harness/packs/web-ui/scripts/check_web_ui.py")
+    assert any(
+        word in gate.hint.lower() for word in ("corrija", "viola", "acessibilidade", "tokens")
+    )
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "should_run"),
+    [
+        ("README.md", False),
+        ("src/app.py", False),
+        ("design/theme.tokens.json", True),
+        ("tokens.json", True),
+        ("public/index.html", True),
+        ("src/styles/main.css", True),
+        ("src/components/Button.tsx", True),
+        ("src/components/Card.jsx", True),
+        ("src/views/Home.vue", True),
+    ],
+)
+def test_web_ui_sanity_skip_reason_follows_requires_glob(
+    tmp_path: Path, rel_path: str, should_run: bool
+) -> None:
+    pack = config.load_pack(config.REPO_ROOT, "web-ui")
+    gate = next(g for g in pack.gates if g.name == "web-ui-sanity")
+    _write(tmp_path / rel_path, "{}\n")
+
+    reason = verify.skip_reason(gate, tmp_path)
+
+    if should_run:
+        assert reason is None
+    else:
+        assert reason is not None
+
+
+def test_resolve_node_binary_windows_and_posix_order(tmp_path: Path) -> None:
+    mod = _load_module()
+    bin_dir = tmp_path / "node_modules" / ".bin"
+    bin_dir.mkdir(parents=True)
+    cmd_bin = bin_dir / "biome.cmd"
+    exe_bin = bin_dir / "biome.exe"
+    posix_bin = bin_dir / "biome"
+    exe_bin.write_text("", encoding="utf-8")
+    posix_bin.write_text("", encoding="utf-8")
+    cmd_bin.write_text("", encoding="utf-8")
+
+    resolved_win = mod.resolve_node_binary("biome", tmp_path, which=_no_which, is_windows=True)
+    resolved_posix = mod.resolve_node_binary("biome", tmp_path, which=_no_which, is_windows=False)
+
+    assert resolved_win == str(cmd_bin.resolve())
+    assert resolved_posix == str(posix_bin.resolve())
+
+    cmd_bin.unlink()
+    assert mod.resolve_node_binary("biome", tmp_path, which=_no_which, is_windows=True) == str(
+        exe_bin.resolve()
+    )
+
+
+def test_resolve_node_binary_rejects_escaping_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_module()
+    project = tmp_path / "project"
+    bin_dir = project / "node_modules" / ".bin"
+    bin_dir.mkdir(parents=True)
+    outside = tmp_path / "outside.cmd"
+    outside.write_text("@echo off\n", encoding="utf-8")
+    link = bin_dir / "biome.cmd"
+    try:
+        os.symlink(outside, link)
+    except (OSError, NotImplementedError):
+        link.write_text("", encoding="utf-8")
+        real_resolve = Path.resolve
+
+        def fake_resolve(self: Path, strict: bool = False) -> Path:
+            if self == link:
+                return real_resolve(outside, strict=strict)
+            return real_resolve(self, strict=strict)
+
+        monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+    assert mod.resolve_node_binary("biome", project, which=_no_which, is_windows=True) is None
+    assert (
+        mod.resolve_node_binary(
+            "biome",
+            project,
+            which=lambda name: f"/usr/bin/{name}",
+            is_windows=True,
+        )
+        == "/usr/bin/biome"
+    )
+
+
+def test_prefer_binary_runs_biome_and_stylelint_with_timeouts(tmp_path: Path) -> None:
+    mod = _load_module()
+    _write(tmp_path / "src" / "app.css", ".btn { transition: opacity 150ms ease; }\n")
+    _write(tmp_path / "index.html", '<html lang="pt-BR"><body><button>OK</button></body></html>\n')
+
+    calls: list[tuple[list[str], Path, int]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {"biome": "/usr/bin/biome", "stylelint": "/usr/bin/stylelint"}.get(name)
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), cwd, timeout))
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    rc = mod.main(["--root", str(tmp_path)], which=fake_which, runner=fake_runner)
+
+    assert rc == 0
+    assert len(calls) == 2
+    biome_argv, biome_cwd, biome_timeout = calls[0]
+    stylelint_argv, stylelint_cwd, stylelint_timeout = calls[1]
+    assert biome_argv[:2] == ["/usr/bin/biome", "check"]
+    assert set(biome_argv[2:]) == {"index.html", "src/app.css"}
+    assert biome_cwd.resolve() == tmp_path.resolve()
+    assert biome_timeout == 60
+    assert stylelint_argv == ["/usr/bin/stylelint", "src/app.css"]
+    assert stylelint_cwd.resolve() == tmp_path.resolve()
+    assert stylelint_timeout == 60
+
+
+def test_prefer_binary_runs_playwright_only_with_valid_axe_package_and_specs(
+    tmp_path: Path,
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "index.html", '<html lang="en"><body><button>Go</button></body></html>\n')
+    _write(tmp_path / "tests" / "home.a11y.spec.ts", "export {};\n")
+    axe_dir = tmp_path / "node_modules" / "@axe-core" / "playwright"
+    axe_dir.mkdir(parents=True)
+    (axe_dir / "package.json").write_text('{"name":"@axe-core/playwright"}', encoding="utf-8")
+
+    calls: list[tuple[list[str], Path, int]] = []
+
+    def fake_which(name: str) -> str | None:
+        return "/usr/bin/playwright" if name == "playwright" else None
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), cwd, timeout))
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    rc = mod.main(["--root", str(tmp_path)], which=fake_which, runner=fake_runner)
+
+    assert rc == 0
+    assert calls == [
+        (["/usr/bin/playwright", "test", "tests/home.a11y.spec.ts"], tmp_path.resolve(), 120)
+    ]
+
+
+def test_prefer_binary_rejects_escaping_axe_core_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_module()
+    project = tmp_path / "project"
+    _write(project / "index.html", '<html lang="en"><body><button>Go</button></body></html>\n')
+    _write(project / "tests" / "home.axe.spec.ts", "export {};\n")
+    scope_dir = project / "node_modules" / "@axe-core"
+    axe_pkg = scope_dir / "playwright"
+    scope_dir.mkdir(parents=True)
+    outside = tmp_path / "outside-axe"
+    outside.mkdir()
+    try:
+        os.symlink(outside, axe_pkg, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        axe_pkg.mkdir(parents=True)
+        real_resolve = Path.resolve
+
+        def fake_resolve(self: Path, strict: bool = False) -> Path:
+            if self == axe_pkg:
+                return real_resolve(outside, strict=strict)
+            return real_resolve(self, strict=strict)
+
+        monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+    calls: list[list[str]] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    rc = mod.main(
+        ["--root", str(project)],
+        which=lambda name: "/usr/bin/playwright" if name == "playwright" else None,
+        runner=fake_runner,
+    )
+
+    assert rc == 0
+    assert calls == []
+
+
+def test_default_runner_uses_shell_false_and_explicit_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "style.css", ".ok { opacity: 1; }\n")
+    seen: list[tuple[list[str], Path | str | None, bool, int | None]] = []
+
+    def fake_subprocess_run(
+        argv: Sequence[str],
+        *,
+        cwd: Path | str | None = None,
+        capture_output: bool = False,
+        text: bool = False,
+        encoding: str | None = None,
+        errors: str | None = None,
+        shell: bool = False,
+        timeout: int | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        seen.append((list(argv), cwd, shell, timeout))
+        assert capture_output is True
+        assert text is True
+        assert check is False
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    rc = mod.main(
+        ["--root", str(tmp_path)],
+        which=lambda name: "/usr/bin/biome" if name == "biome" else None,
+    )
+
+    assert rc == 0
+    assert seen == [(["/usr/bin/biome", "check", "style.css"], tmp_path.resolve(), False, 60)]
+
+
+def test_prefer_binary_skips_playwright_without_axe_specs_or_package(tmp_path: Path) -> None:
+    mod = _load_module()
+    _write(tmp_path / "index.html", '<html lang="en"><body><button>Go</button></body></html>\n')
+    _write(tmp_path / "tests" / "home.axe.spec.ts", "export {};\n")
+
+    calls: list[list[str]] = []
+
+    def fake_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    rc = mod.main(
+        ["--root", str(tmp_path)],
+        which=lambda name: "/usr/bin/playwright" if name == "playwright" else None,
+        runner=fake_runner,
+    )
+
+    assert rc == 0
+    assert calls == []
+
+
+def test_prefer_binary_fails_on_timeout_and_oserror(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "style.css", "body { color: #111; }\n")
+
+    def timeout_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(list(argv), timeout)
+
+    rc_timeout = mod.main(
+        ["--root", str(tmp_path)],
+        which=lambda name: "/usr/bin/stylelint" if name == "stylelint" else None,
+        runner=timeout_runner,
+    )
+    err_timeout = capsys.readouterr().err
+    assert rc_timeout == 1
+    assert "stylelint" in err_timeout
+    assert "timed out" in err_timeout.lower()
+
+    def os_error_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        raise OSError("permission denied")
+
+    rc_os = mod.main(
+        ["--root", str(tmp_path)],
+        which=lambda name: "/usr/bin/biome" if name == "biome" else None,
+        runner=os_error_runner,
+    )
+    err_os = capsys.readouterr().err
+    assert rc_os == 1
+    assert "biome" in err_os
+
+
+def test_stdlib_fallback_passes_clean_files_and_prints_info(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "styles.css",
+        ".card {\n  transition: transform 200ms ease, opacity 200ms ease;\n"
+        "  min-height: 100dvh;\n  height: min(100vh, 100svh);\n}\n",
+    )
+    _write(
+        tmp_path / "design.tokens.json",
+        json.dumps(
+            {
+                "color": {
+                    "$type": "color",
+                    "surface": {
+                        "$value": "oklch(0.98 0.01 240)",
+                        "$description": "Canvas background",
+                    },
+                },
+                "space": {
+                    "sm": {"$value": "0.5rem", "$type": "dimension"},
+                },
+            }
+        ),
+    )
+    _write(
+        tmp_path / "page.html",
+        '<!doctype html>\n<html lang="pt-BR">\n<body>\n'
+        '  <img src="logo.webp" alt="Kuara" />\n'
+        '  <img src="sep.svg" alt="" />\n'
+        '  <button aria-label="Fechar"><svg></svg></button>\n'
+        '  <a href="/docs">Documentacao</a>\n'
+        '  <label for="email">Email</label>\n'
+        '  <input id="email" type="email" />\n'
+        '  <label>Nome <input type="text" /></label>\n'
+        '  <input type="hidden" name="csrf" />\n'
+        '  <input type="submit" value="Enviar" />\n'
+        "</body>\n</html>\n",
+    )
+    _write(
+        tmp_path / "Button.tsx",
+        "export function Form() {\n"
+        "  return (\n"
+        "    <>\n"
+        '      <button onClick={() => console.log("ok")}>Salvar</button>\n'
+        '      <label htmlFor="search">Busca</label>\n'
+        '      <input id="search" type="search" />\n'
+        '      <input type="text" aria-label="Filtro" />\n'
+        "    </>\n"
+        "  );\n"
+        "}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+    assert "[web-ui-sanity] INFO:" in out
+
+
+def test_stdlib_fallback_css_violations(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "app.css",
+        ".hero {\n  transition: all 0.2s ease;\n  min-height: 100vh;\n}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "app.css:2: [css-no-transition-all]" in out
+    assert "app.css:3: [css-no-raw-100vh]" in out
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "{invalid json",
+        json.dumps({"color": {"primary": {"value": "#fff", "type": "color"}}}),
+        json.dumps({"color": {"primary": {"$value": "#fff"}}}),
+        json.dumps({"color": {"primary": {"$type": "color"}}}),
+        json.dumps({"color": {"primary": {"$value": "#fff", "$type": "unknown-type"}}}),
+        json.dumps(["not", "an", "object"]),
+    ],
+)
+def test_stdlib_fallback_dtcg_token_violations(
+    tmp_path: Path, payload: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "tokens.json:" in out
+    assert "[dtcg-token-schema]" in out
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "expected_rule"),
+    [
+        ("a.html", '<html lang="en"><body><img src="x.png"></body></html>\n', "a11y-img-alt"),
+        ("b.html", "<html><body><p>Oi</p></body></html>\n", "a11y-html-lang"),
+        (
+            "c.html",
+            '<html lang="en"><body><button><svg></svg></button></body></html>\n',
+            "a11y-empty-interactive",
+        ),
+        (
+            "d.tsx",
+            'export const X = () => <a href="/home"></a>;\n',
+            "a11y-empty-interactive",
+        ),
+        (
+            "e.vue",
+            '<template><button type="button">   </button></template>\n',
+            "a11y-empty-interactive",
+        ),
+        (
+            "f.html",
+            '<html lang="en"><body><input type="text" name="user" /></body></html>\n',
+            "a11y-input-label",
+        ),
+        (
+            "g.jsx",
+            'export const Y = () => <input type="email" placeholder="Email" />;\n',
+            "a11y-input-label",
+        ),
+    ],
+)
+def test_stdlib_fallback_a11y_violations(
+    tmp_path: Path,
+    filename: str,
+    content: str,
+    expected_rule: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / filename, content)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert f"{filename}:" in out
+    assert f"[{expected_rule}]" in out
+
+
+def test_stdlib_checks_still_run_when_external_binary_passes(tmp_path: Path) -> None:
+    mod = _load_module()
+    _write(tmp_path / "bad.css", ".x { transition: all 1s; }\n")
+
+    def passing_runner(
+        argv: Sequence[str], *, cwd: Path, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
+
+    rc = mod.main(
+        ["--root", str(tmp_path)],
+        which=lambda name: "/usr/bin/biome" if name == "biome" else None,
+        runner=passing_runner,
+    )
+
+    assert rc == 1

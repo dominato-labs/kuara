@@ -1,7 +1,6 @@
 # Pack web-ui: regras de UI/UX, acessibilidade (WCAG 2.2 AA) e performance para interfaces web.
 #
 # Habilite com `[packs] enabled = ["web-ui"]` em harness.toml (ou `cli.py init --packs web-ui`).
-# Este pack nao declara gates: os testes e linters do front-end vem do pack node ou do projeto.
 
 [pack]
 name = "web-ui"
@@ -13,3 +12,12 @@ skills = [
   "frontend-visual-craft",
 ]
 recommended_mcps = ["google-developer-knowledge", "playwright-qa-isolated"]
+
+[[gates]]
+name = "web-ui-sanity"
+command = ["python", "harness/packs/web-ui/scripts/check_web_ui.py"]
+hint = "Corrija as violacoes de CSS, design tokens DTCG ou acessibilidade WCAG em arquivo:linha."
+group = "stack"
+fast = true
+timeout = 180
+requires_glob = "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*tokens*.json"
