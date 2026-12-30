@@ -38,8 +38,8 @@ Regras do plano:
     - _Requisitos: 2.1, 2.2, 3.1, 3.2, 3.3, 3.6_
     - _Depende de: 1.2_
 
-- [ ] 3. Lote B das `22` skills `> 5.000 B` (11 skills restantes -> `references/*.md`, polaridade negativa e `compatibility:`)
-  - [ ] 3.1 Fatiar as `11` skills restantes `> 5.000 B` em PT-BR (`mcp-governance`, `ecosystem-delivery-orchestrator`, `chatbot-protocols-hitl`, `terraform-iac`, `git-worktree-flow`, `chatbot-agent-loop`, `chatbot-context-memory`, `azure-terraform-waf`, `chatbot-evals-llmops`, `powerbi-pbip-tmdl`, `dataops-ci-cd`)
+- [x] 3. Lote B das `22` skills `> 5.000 B` (11 skills restantes -> `references/*.md`, polaridade negativa e `compatibility:`)
+  - [x] 3.1 Fatiar as `11` skills restantes `> 5.000 B` em PT-BR (`mcp-governance`, `ecosystem-delivery-orchestrator`, `chatbot-protocols-hitl`, `terraform-iac`, `git-worktree-flow`, `chatbot-agent-loop`, `chatbot-context-memory`, `azure-terraform-waf`, `chatbot-evals-llmops`, `powerbi-pbip-tmdl`, `dataops-ci-cd`)
     - Reduzir cada `SKILL.md` para `<= 4.800 B` LF movendo detalhes para `references/*.md` em PT-BR, adicionar polaridade negativa no `description` e seção `## Quando NÃO usar` no corpo, e adicionar `compatibility:` onde aplicável.
     - Demo: `uv run pytest tests/harness/test_rule_content.py` e `uv run python scripts/harness/verify.py --fast` retornam código `0`.
     - _Requisitos: 2.1, 2.2, 3.1, 3.2, 3.3, 3.6_

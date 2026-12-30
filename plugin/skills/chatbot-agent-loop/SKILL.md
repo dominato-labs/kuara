@@ -1,47 +1,37 @@
 ---
 name: chatbot-agent-loop
 license: MIT
-description: "Orquestracao, loop deterministico, execucao duravel e model routing para chatbots: escolha Workflow vs Agente, handoffs tipados, deteccao de doom loops, idempotencia, Semantic Caching e Cascade Routing."
+description: "Orquestração, loop determinístico, execução durável e model routing para chatbots: escolha Workflow vs Agente, handoffs tipados, detecção de doom loops, idempotência, Semantic Caching e Cascade Routing. Não use para gestão de memória/KV-Cache (use chatbot-context-memory) ou protocolos/HITL (use chatbot-protocols-hitl)."
 ---
 
 # Loop Agêntico, Orquestração e Roteamento de Modelos
 
 Diretrizes práticas para desenhar a topologia de orquestração, blindar o ciclo `Modelo → Ferramenta → Observação` em código determinístico e otimizar custo/latência por turno.
 
-## 1. Workflow vs. Agente e Topologias de Produção
+Consulte os 7 padrões, detalhes de idempotência e cascata de cache em [Orquestração e Roteamento](references/orquestracao-e-roteamento.md).
 
-- **Regra de fronteira:** use **Workflow** determinístico sempre que as etapas forem conhecidas de antemão; reserve **Agentes** para problemas abertos ou conversacionais cujos passos dependem de resultados intermediários imprevisíveis.
-- **Os 7 padrões fundamentais:**
-  - *Augmented LLM*: chamada única com RAG/ferramentas/memória (FAQs avançados, consultas diretas).
-  - *Routing / Adaptive Router*: classificador rápido direciona intenção para especialista ou *workflow*.
-  - *Prompt Chaining*: sequência fixa com *gates* determinísticos entre etapas.
-  - *Parallelization (Sectioning/Voting)*: subtarefas independentes ou moderação multi-critério simultânea.
-  - *Handoffs Estruturados*: transferência explícita entre pares especialistas com contexto tipado.
-  - *Supervisor-Worker (Agents-as-Tools)*: orquestrador central invoca subagentes como funções mantendo posse do tom.
-  - *Evaluator-Optimizer (Reflexion)*: gerador + crítico independente (use apenas com verificadores determinísticos externos, ocultação parcial de rubrica contra *rubric gaming* e revisão somente do último rascunho).
-- **Critério objetivo para Multi-Agente:** não fragmente um agente único sem evidência. Migre apenas diante de: (1) saturação acima de **30–40 ações** sem *Tool Search*, (2) necessidade estrita de isolar credenciais ou contexto exploratório, ou (3) subtarefas paralelas independentes mantendo **escritas e decisões de estado *single-threaded***.
-- **Handoffs em produção:** implemente transferências como contratos tipados com esquema validado, *span* próprio de observabilidade e limite rígido `max_handoff` para impedir *coordination loops* e *silent drops*.
+## Quando NÃO usar
 
-## 2. Adaptive Thinking e Governança Determinística do Loop
+- Para otimização de janela de atenção, *KV-Cache*, *Tool Search* ou memória CoALA -> use [chatbot-context-memory](../chatbot-context-memory/SKILL.md).
+- Para seleção de protocolos (MCP, AG-UI, A2UI), padrão CaMeL e níveis HITL -> use [chatbot-protocols-hitl](../chatbot-protocols-hitl/SKILL.md).
+- Para métricas `pass^k`, evals em 4 camadas e telemetria OTel GenAI -> use [chatbot-evals-llmops](../chatbot-evals-llmops/SKILL.md).
 
-- **Raciocínio intercalado / Adaptive Thinking:** parametrize pelo dial de esforço (`reasoning_effort`) em vez de `budget_tokens` legados. Preserve integralmente blocos de raciocínio (incluindo assinaturas e payloads criptografados como `redactedContent`) no histórico do turno e **nunca force `tool_choice`** quando o raciocínio estendido estiver ativo ou na chamada final.
-- **Defesas contra *Doom Loops* (em código fora do modelo):**
-  1. **Fingerprinting canônico:** normalize a ordem das chaves JSON dos argumentos da ferramenta e conte repetições apenas após o modelo observar o retorno anterior. Aplique escada progressiva (ex.: observar na 2ª repetição, bloquear/orientar na 3ª, encerrar ou escalar modelo na 4ª–6ª).
-  2. **Tetos independentes:** imponha `max_turns`, tempo máximo e `maxCost` no *runtime*, somados a limite de crédito na própria chave de API por cliente/agente.
-  3. **Conclusão e erros acionáveis:** forneça ferramenta explícita de término (`final_answer` / `task_complete`) e devolva erros estruturados explicando o que falhou e que alternativa tentar (nunca *stack traces* crus).
+## 1. Workflow vs. Agente e Critério Multi-Agente
 
-## 3. Execução Durável e Idempotência em Ações de Escrita
+- **Regra de fronteira:** use **Workflow** determinístico quando as etapas forem conhecidas de antemão; reserve **Agentes** para fluxos abertos dependentes de resultados intermediários.
+- **Multi-Agente só com evidência:** só fragmente após saturação (`> 30–40` ações sem *Tool Search*), isolamento estrito de credenciais/contexto ou subtarefas paralelas independentes (mantendo **escritas de estado *single-threaded***).
+- **Handoffs:** exija contrato tipado com schema validado, *span* próprio e limite `max_handoff`.
 
-Chatbots que executam transações ou aguardam aprovação humana não devem depender de processos HTTP efêmeros:
+## 2. Adaptive Thinking e Governança contra *Doom Loops*
 
-- **Persistência por passo:** use motor durável (Temporal), *checkpointing* nativo (LangGraph / Microsoft Agent Framework) ou um *Run Store* relacional (`agent_runs`, `agent_steps`, `agent_tool_calls`) gravado antes de avançar.
-- **Intent Ledger + Reconciliação:** gere chaves de idempotência determinísticas na camada do adaptador — ex.: `(tool_name, hash(canonical_args), thread_id, attempt_bucket)`. Após *timeout* em escrita, **proíba reenvio cego**: consulte o *intent ledger* e faça reconciliação em leitura (*read-only reconcile*) para confirmar se o serviço externo aplicou o efeito (validando em contrato se a API alvo honra `Idempotency-Key` de fato).
-- **Resiliência de borda:** aplique *fail-fast* em `401`/erros não recuperáveis, *backoff* exponencial com *jitter* de ±10%, respeito estrito a `Retry-After` e *circuit breaker* com estado compartilhado (ex.: Redis) entre réplicas.
+- Parametrize via `reasoning_effort` (preservando `redactedContent` e assinaturas no histórico); **nunca force `tool_choice`** com raciocínio estendido ativo.
+- **Defesas determinísticas:** fingerprinting canônico de argumentos JSON após observar retorno (escada progressiva até bloqueio/escalonamento), tetos independentes (`max_turns`, tempo, `maxCost` + teto na API key), ferramenta explícita de término (`final_answer`) e erros estruturados acionáveis (sem *stack traces*).
+
+## 3. Execução Durável e Idempotência em Escritas
+
+- Persista cada passo antes de avançar (Temporal, LangGraph/Agent Framework *checkpointing* ou *Run Store* relacional).
+- **Intent Ledger + Reconciliação:** gere chave determinística `(tool_name, hash(canonical_args), thread_id, attempt_bucket)` e **proíba reenvio cego após timeout** — execute reconciliação *read-only* antes de tentar novamente. Aplique *fail-fast* em `401`, *backoff* com *jitter* `±10%`, respeito a `Retry-After` e *circuit breaker* compartilhado.
 
 ## 4. Semantic Caching e Cascade Routing
 
-Para reduzir custo e latência nos 70%–80% de subtarefas simples por turno:
-
-1. **Camada 1 — Gateway de Cache Semântico:** intercepte consultas repetitivas via índice vetorial (HNSW em Redis/Valkey com limiar típico de similaridade de cosseno `0,75–0,80`), devolvendo respostas em milissegundos com zero tokens.
-2. **Camada 2 — Filtro Lógico Determinístico:** aplique regras sub-milissegundo por nível de conta, domínio regulado ou ACL.
-3. **Camada 3 — Roteador Semântico / Cascade Routing:** envie casos simples de alta confiança para modelos rápidos/abertos, casos complexos para modelos de fronteira e encaminhe a faixa de confiança intermediária (`~0,3–0,8`) para verificação em cascata ou modelo forte. **Nunca alimente o roteador com texto controlado por usuário externo não confiável** para evitar desvio de rota.
+Combine **Gateway de Cache Semântico** (HNSW cosseno `0,75–0,80`) -> **Filtro Lógico Determinístico** (ACL/plano) -> **Cascade Routing** (faixa `~0,3–0,8` escala para modelo forte), sem nunca alimentar o roteador com texto externo não confiável.

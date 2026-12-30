@@ -1759,9 +1759,12 @@ def test_init_rewrites_installed_markdown_paths_preserving_cli_init_and_legacy_d
     assert "Se o `harness.toml` do Alvo ainda declarar" in adocao
 
     setup_skill = setup_files[".agents/skills/harness-setup/SKILL.md"].decode("utf-8")
+    setup_fluxo = setup_files[
+        ".agents/skills/harness-setup/references/fluxo-e-diagnostico.md"
+    ].decode("utf-8")
     assert "<ai-harness>/scripts/harness/cli.py init" in setup_skill
     assert "(ou `harness.toml` legado, migrado automaticamente para `.harness/config.toml`)" in (
-        setup_skill
+        f"{setup_skill}\n{setup_fluxo}"
     )
 
     sample = (
