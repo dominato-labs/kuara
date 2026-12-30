@@ -164,8 +164,8 @@ Regras do plano:
 
 ## Fatia 8: Pausa Humana Consolidada — Raiz de Recuperação e Selagem Anti-Tamper (Etapa C)
 
-- [ ] 8. Executar as ações exclusivas do mantenedor humano em `scripts/harness/cli.py` e `harness/baseline.json`
-  - [ ] 8.1 Atualizar `scripts/harness/cli.py` com `src/kuara/cli.py` em `PROTECTED_MODULES` e `resolve_repo_root` Python 3.6-safe
+- [x] 8. Executar as ações exclusivas do mantenedor humano em `scripts/harness/cli.py` e `harness/baseline.json`
+  - [x] 8.1 Atualizar `scripts/harness/cli.py` com `src/kuara/cli.py` em `PROTECTED_MODULES` e `resolve_repo_root` Python 3.6-safe
     - _Executor: humano_
     - Atualizar `scripts/harness/cli.py` (raiz de recuperação protegida pelo `ADR-0001`, mantendo compatibilidade sintática Python 3.6+) para incluir `"src/kuara/cli.py"` em `PROTECTED_MODULES` / `NORMALIZED_PROTECTED` quando `RUNTIME_REL == "scripts/harness"` e adicionar `resolve_repo_root` convergente com `scripts/harness/config.py`.
     - _Requisitos: 2.2, 3.4, 6.3_
@@ -173,7 +173,7 @@ Regras do plano:
     - _Arquivos:_ `scripts/harness/cli.py`
     - _Verificação:_ `uv run python scripts/harness/check_structure.py && uv run ruff check scripts/harness/cli.py && uv run pyright scripts/harness/cli.py`
     - Demo: `uv run ruff check scripts/harness/cli.py && uv run pyright scripts/harness/cli.py`
-  - [ ] 8.2 Selar `harness/baseline.json` executando `check_tamper.py --update`
+  - [x] 8.2 Selar `harness/baseline.json` executando `check_tamper.py --update`
     - _Executor: humano_
     - Revisar os diffs dos módulos monitorados (`scripts/harness/{check_structure,config,hook,verify,doctor,init,dialect,guards,check_tamper,cli}.py` e `src/kuara/cli.py`), executar `uv run python scripts/harness/check_tamper.py --update` e confirmar `uv run python scripts/harness/check_tamper.py` com código de saída `0`.
     - _Requisitos: 3.4, 6.3_

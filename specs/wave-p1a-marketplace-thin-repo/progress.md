@@ -1,7 +1,7 @@
 # Progresso: wave-p1a-marketplace-thin-repo
 
 - **Feature:** `wave-p1a-marketplace-thin-repo` em `specs/wave-p1a-marketplace-thin-repo/`
-- **Fase atual:** Implement (Fatia 7 concluída; WAITING_HUMAN antes da Fatia 8)
+- **Fase atual:** Implement (Fatia 8 concluída pelo humano; Fatia 9 em andamento)
 - **Última atualização:** 2026-12-30
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P1-A
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gates 1..3 aprovados; Fatia 1 (`ADR-0005`, `e8c42bb`); Fatia 2 (`P1.1` 4 manifestos raiz `0.2.0`, `check_changelog.py`, `check_structure.py`); Fatia 3 (`3.1` e `3.2` — `ARCH-04` remoção de duplicatas em `plugin/scripts/` e materialização determinística em `_build_backend.py`); Fatia 4 (`4.1` e `4.2` — `P1.2` Etapa A: `resolve_repo_root`, `kuara hook`, `verify`/`doctor` Thin-Repo); Fatia 5 (`5.1` e `5.2` — `P1.2` + `ARCH-01`: Thin-Repo padrão, `--vendored`, `.harness/project/`, `dialect.py`, `check_structure.py`, `check_tamper.py`); Fatia 6 (`6.1` e `6.2` — `P1.2` Etapa B: blindagem de `src/kuara/cli.py` em `guards.py`, `hook.py` e `check_tamper.py`); Fatia 7 (`7.1` e `7.2` — bump SemVer sincronizado `0.2.0 -> 0.3.0`)
-- **Em andamento:** WAITING_HUMAN — Fatia 8 (`8.1` e `8.2`, `- _Executor: humano_`)
-- **Bloqueios e anti-loop:** `WAITING_HUMAN` para ações exclusivas do mantenedor humano em `scripts/harness/cli.py` (`8.1`) e selagem `check_tamper.py --update` (`8.2`)
-- **Próximo passo:** Aguardar conclusão humana da Fatia 8 (`8.1` e `8.2`) para retomar Fatia 9 (`9.1` e `9.2`)
+- **Concluído:** Gates 1..3 aprovados; Fatias 1..7 commitadas (`e8c42bb`..`8b74613`); Fatia 8 humana concluída (`scripts/harness/cli.py` + `harness/baseline.json`, `TAMPER CHECK PASSED (23 file(s) verified)`)
+- **Em andamento:** Tarefa `9.1` (correção `test_packaging_cli.py:858` + testes de convergência pós-selagem humana + `verify.py --fast`)
+- **Bloqueios e anti-loop:** nenhum
+- **Próximo passo:** Concluir `9.1`, executar `verify.py` completo (`15/15`) e acionar `code-reviewer` + `security-auditor` em contexto independente (`9.2`)
 
 ## Gates
 
