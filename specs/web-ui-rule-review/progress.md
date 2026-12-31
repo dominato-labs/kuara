@@ -1,7 +1,7 @@
 # Progresso: `web-ui-rule-review` (`dominato-labs/kuara#22`)
 
 - **Feature:** `web-ui-rule-review` em `specs/web-ui-rule-review/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-31
 
 ## Core State (Estado Ativo)
@@ -10,10 +10,10 @@
 - **Correlation ID:** n/a
 - **Sync Mode:** none
 - **Wave:** P4 (paralela e disjunta de `#35`)
-- **Concluído:** Gates 1, 2 e 3; tarefas 1, 2 e 3
-- **Em andamento:** nenhuma
+- **Concluído:** Gates 1, 2 e 3; tarefas 1, 2, 3 e 4 (`verify.py` completo `ALL GATES PASSED`, 16 gates, código `0`)
+- **Em andamento:** revisão independente (`code-reviewer` e `security-auditor`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** tarefa 4
+- **Próximo passo:** registrar os vereditos e abrir o PR
 
 ## Gates
 
@@ -24,6 +24,7 @@
 
 ## Recall (Decisões Recentes)
 
+- 2026-12-31 - Gate `spec-board-mcp` exige `npm ci` em `packages/spec-board-mcp/` em worktree nova (setup local, `node_modules/` ignorado pelo Git).
 - 2026-12-31 - Sem bump de versão (D1) - apenas edição de arquivos existentes e commits `chore`/`test`, evitando selagem de baseline e colisão com `doctor.py`.
 
 ## Archival (Referências Frias)
