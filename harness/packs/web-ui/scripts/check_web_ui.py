@@ -23,10 +23,12 @@ import json
 import os
 import re
 import shutil
+import stat
 
 # Bandit B404: executes validated local/PATH UI binaries with explicit argv and shell=False.
 import subprocess  # nosec B404
 import sys
+import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,8 +47,22 @@ class ToolRunner(Protocol):
     ) -> subprocess.CompletedProcess[str]: ...
 
 
-UI_EXTENSIONS = frozenset({".html", ".css", ".tsx", ".jsx", ".vue"})
-MARKUP_EXTENSIONS = frozenset({".html", ".tsx", ".jsx", ".vue"})
+UI_EXTENSIONS = frozenset({".html", ".css", ".tsx", ".jsx", ".vue", ".svelte", ".astro"})
+MARKUP_EXTENSIONS = frozenset({".html", ".tsx", ".jsx", ".vue", ".svelte", ".astro"})
+_CONFIG_MAX_BYTES = 1_048_576
+_MAX_SOURCE_BYTES = 2 * 1024 * 1024
+_PRIMITIVE_INDEX_NAMES = frozenset({"index.ts", "index.tsx", "index.js"})
+_PRIMITIVE_EXPORT_DECL_RE = re.compile(
+    r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const|let|var|class)\s+"
+    r"(?:Button|Dialog|TabList|Tabs)\b"
+)
+_PRIMITIVE_EXPORT_BLOCK_RE = re.compile(r"\bexport\s*(?:type\s*)?\{[^}]*\}")
+_PRIMITIVE_EXPORT_TYPE_BLOCK_RE = re.compile(r"export\s+type\s*\{")
+_PRIMITIVE_NAME_RE = re.compile(r"\b(?:Button|Dialog|TabList|Tabs)\b")
+_WAIVER_ID_PATTERN = r"[a-z0-9][a-z0-9-]*"
+_WAIVER_BLOCK_RE = re.compile(rf"/\*\s*web-ui-sanity:\s*allow\s+({_WAIVER_ID_PATTERN})\s*\*/")
+_WAIVER_HTML_RE = re.compile(rf"<!--\s*web-ui-sanity:\s*allow\s+({_WAIVER_ID_PATTERN})\s*-->")
+_WAIVER_LINE_RE = re.compile(rf"//\s*web-ui-sanity:\s*allow\s+({_WAIVER_ID_PATTERN})(?=\s|$)")
 IGNORE_DIRS = frozenset(
     {
         ".git",
@@ -109,6 +125,30 @@ STYLELINT_TIMEOUT = 60
 PLAYWRIGHT_TIMEOUT = 120
 
 
+class ConfigError(ValueError):
+    """Raised when `[web_ui]` configuration is unsafe or invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class WebUiBaseline:
+    """Tier B shrink-only ratchet thresholds declared in `[web_ui.baseline]`."""
+
+    max_raw_primitives: int = 0
+    max_css_file_lines: int = 800
+    max_css_important: int = 0
+    max_unresponsive_grids: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class WebUiConfig:
+    """Validated `[web_ui]` configuration from `.harness/config.toml` or `harness.toml`."""
+
+    strict_csp: bool = False
+    primitives_dir: str | None = None
+    primitive_exempt_globs: tuple[str, ...] = ()
+    baseline: WebUiBaseline = WebUiBaseline()
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     """Single static or external tool finding."""
@@ -120,6 +160,262 @@ class Finding:
 
     def format(self) -> str:
         return f"{self.path}:{self.line}: [{self.rule}] {self.message}"
+
+
+def _read_fd_bytes_bounded(fd: int, max_bytes: int) -> bytes:
+    """Read up to `max_bytes + 1` bytes from an open descriptor; reject non-regular files."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes must be non-negative")
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError("path is not a regular file")
+    limit = max_bytes + 1
+    chunks: list[bytes] = []
+    total = 0
+    while total < limit:
+        chunk = os.read(fd, min(65536, limit - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    data = b"".join(chunks)
+    if len(data) > max_bytes:
+        raise ValueError(f"file exceeds maximum size of {max_bytes} bytes")
+    return data
+
+
+def _read_bounded_text(path: Path, max_bytes: int | None = None) -> str:
+    """Read a UTF-8 regular file without following symlinks, bounded by `max_bytes`."""
+    limit = _MAX_SOURCE_BYTES if max_bytes is None else max_bytes
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        data = _read_fd_bytes_bounded(fd, limit)
+    finally:
+        os.close(fd)
+    return data.decode("utf-8-sig")
+
+
+def _read_contained_config_bytes(config_path: Path, resolved_root: Path) -> bytes:
+    """Read a config file strictly inside `resolved_root` without following symlinks."""
+    try:
+        rel = config_path.relative_to(resolved_root)
+    except ValueError as exc:
+        raise ConfigError("config path escapes root") from exc
+
+    cur = resolved_root
+    for part in rel.parts[:-1]:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ConfigError(f"config directory component must not be a symlink: {part}")
+
+    if config_path.is_symlink():
+        raise ConfigError(f"config file must not be a symlink: {rel.as_posix()}")
+
+    contained = _resolve_contained(config_path, resolved_root)
+    if contained is None:
+        raise ConfigError(f"config file escapes root or is not regular: {rel.as_posix()}")
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(contained, flags)
+    except OSError as exc:
+        raise ConfigError(f"cannot open config file {rel.as_posix()}") from exc
+
+    try:
+        try:
+            return _read_fd_bytes_bounded(fd, _CONFIG_MAX_BYTES)
+        except ValueError as exc:
+            raise ConfigError(
+                f"config file {rel.as_posix()} exceeds {_CONFIG_MAX_BYTES} bytes"
+            ) from exc
+        except OSError as exc:
+            raise ConfigError(f"config file {rel.as_posix()} is not a regular file") from exc
+    finally:
+        os.close(fd)
+
+
+def _parse_nonneg_int(table: dict[str, object], key: str, default: int) -> int:
+    if key not in table:
+        return default
+    raw = table[key]
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise ConfigError(f"[web_ui.baseline].{key} must be a non-negative integer")
+    return raw
+
+
+def _validate_primitives_dir(raw_val: object, resolved_root: Path) -> str:
+    if not isinstance(raw_val, str) or not raw_val.strip():
+        raise ConfigError("[web_ui].primitives_dir must be a non-empty string")
+    if raw_val.startswith(("/", "\\")) or (len(raw_val) >= 2 and raw_val[1] == ":"):
+        raise ConfigError("[web_ui].primitives_dir must be a relative path inside root")
+    p_raw = Path(raw_val)
+    if p_raw.is_absolute() or ".." in p_raw.parts:
+        raise ConfigError("[web_ui].primitives_dir must be a relative path inside root")
+    cur = resolved_root
+    for part in p_raw.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ConfigError("[web_ui].primitives_dir must not traverse symlinks")
+    try:
+        resolved_dir = (resolved_root / p_raw).resolve(strict=False)
+    except OSError as exc:
+        raise ConfigError("[web_ui].primitives_dir could not be resolved") from exc
+    if not resolved_dir.is_relative_to(resolved_root):
+        raise ConfigError("[web_ui].primitives_dir escapes root")
+    normalized = p_raw.as_posix().rstrip("/")
+    return normalized or "."
+
+
+def _validate_exempt_globs(raw_val: object) -> tuple[str, ...]:
+    if not isinstance(raw_val, list):
+        raise ConfigError("[web_ui].primitive_exempt_globs must be a list of strings")
+    items = cast(list[object], raw_val)
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            raise ConfigError("[web_ui].primitive_exempt_globs entries must be non-empty strings")
+        if item.startswith(("/", "\\")) or (len(item) >= 2 and item[1] == ":"):
+            raise ConfigError("[web_ui].primitive_exempt_globs must not contain absolute paths")
+        segments = re.split(r"[\\/]", item)
+        if ".." in segments:
+            raise ConfigError("[web_ui].primitive_exempt_globs must not contain '..'")
+        out.append(item.replace("\\", "/"))
+    return tuple(out)
+
+
+def load_web_ui_config(root: Path) -> WebUiConfig:
+    """Load and validate `[web_ui]` config from `.harness/config.toml` or `harness.toml`."""
+    resolved_root = root.resolve()
+    harness_dir = resolved_root / ".harness"
+    if harness_dir.is_symlink():
+        raise ConfigError("config directory component must not be a symlink: .harness")
+
+    harness_config = harness_dir / "config.toml"
+    root_config = resolved_root / "harness.toml"
+    config_path: Path | None = None
+    if harness_config.exists() or harness_config.is_symlink():
+        config_path = harness_config
+    elif root_config.exists() or root_config.is_symlink():
+        config_path = root_config
+
+    if config_path is None:
+        return WebUiConfig()
+
+    rel_label = config_path.relative_to(resolved_root).as_posix()
+    raw_bytes = _read_contained_config_bytes(config_path, resolved_root)
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"config file {rel_label} is not valid UTF-8") from exc
+
+    try:
+        parsed = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"invalid TOML in {rel_label}") from exc
+
+    raw_web_ui = parsed.get("web_ui")
+    if raw_web_ui is None:
+        return WebUiConfig()
+    if not isinstance(raw_web_ui, dict):
+        raise ConfigError("[web_ui] must be a table")
+    web_ui = cast(dict[str, object], raw_web_ui)
+
+    strict_csp = False
+    if "strict_csp" in web_ui:
+        raw_csp = web_ui["strict_csp"]
+        if not isinstance(raw_csp, bool):
+            raise ConfigError("[web_ui].strict_csp must be a boolean")
+        strict_csp = raw_csp
+
+    primitives_dir: str | None = None
+    if "primitives_dir" in web_ui:
+        primitives_dir = _validate_primitives_dir(web_ui["primitives_dir"], resolved_root)
+
+    primitive_exempt_globs: tuple[str, ...] = ()
+    if "primitive_exempt_globs" in web_ui:
+        primitive_exempt_globs = _validate_exempt_globs(web_ui["primitive_exempt_globs"])
+
+    raw_baseline = web_ui.get("baseline")
+    if raw_baseline is None:
+        baseline = WebUiBaseline()
+    elif isinstance(raw_baseline, dict):
+        bl = cast(dict[str, object], raw_baseline)
+        baseline = WebUiBaseline(
+            max_raw_primitives=_parse_nonneg_int(bl, "max_raw_primitives", 0),
+            max_css_file_lines=_parse_nonneg_int(bl, "max_css_file_lines", 800),
+            max_css_important=_parse_nonneg_int(bl, "max_css_important", 0),
+            max_unresponsive_grids=_parse_nonneg_int(bl, "max_unresponsive_grids", 0),
+        )
+    else:
+        raise ConfigError("[web_ui.baseline] must be a table")
+
+    return WebUiConfig(
+        strict_csp=strict_csp,
+        primitives_dir=primitives_dir,
+        primitive_exempt_globs=primitive_exempt_globs,
+        baseline=baseline,
+    )
+
+
+def _exports_ui_primitive(text: str) -> bool:
+    if _PRIMITIVE_EXPORT_DECL_RE.search(text) is not None:
+        return True
+    for block in _PRIMITIVE_EXPORT_BLOCK_RE.finditer(text):
+        snippet = block.group(0)
+        if _PRIMITIVE_EXPORT_TYPE_BLOCK_RE.match(snippet) is not None:
+            continue
+        if _PRIMITIVE_NAME_RE.search(snippet) is not None:
+            return True
+    return False
+
+
+def detect_primitives_dir(root: Path) -> str | None:
+    """Auto-detect `**/ui/index.{ts,tsx,js}` exporting Button, Dialog, TabList, or Tabs."""
+    resolved_root = root.resolve()
+    matches: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(resolved_root):
+        base = Path(dirpath)
+        rel_dir_parts = base.relative_to(resolved_root).parts
+        excluded = IGNORE_DIRS | STATIC_EXCLUDED_DIRS
+        if not rel_dir_parts:
+            excluded = excluded | ROOT_EXCLUDED_DIRS
+        dirnames[:] = sorted(d for d in dirnames if d not in excluded and d.lower() not in excluded)
+        if not rel_dir_parts or rel_dir_parts[-1].lower() != "ui":
+            continue
+        for name in sorted(filenames):
+            if name not in _PRIMITIVE_INDEX_NAMES:
+                continue
+            contained = _resolve_contained(base / name, resolved_root)
+            if contained is None:
+                continue
+            try:
+                content = _read_bounded_text(contained, _MAX_SOURCE_BYTES)
+            except (OSError, ValueError):
+                continue
+            if _exports_ui_primitive(content):
+                matches.append(contained.parent.relative_to(resolved_root).as_posix())
+    return sorted(matches)[0] if matches else None
+
+
+def extract_line_waivers(text: str) -> dict[int, set[str]]:
+    """Extract explicit `web-ui-sanity: allow <rule-id>` directives indexed by 1-based line."""
+    waivers: dict[int, set[str]] = {}
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if "web-ui-sanity: allow" not in line:
+            continue
+        found: set[str] = set()
+        for pattern in (_WAIVER_BLOCK_RE, _WAIVER_HTML_RE, _WAIVER_LINE_RE):
+            for match in pattern.finditer(line):
+                found.add(match.group(1))
+        if found:
+            waivers[lineno] = found
+    return waivers
+
+
+def is_waived(waivers: dict[int, set[str]], line: int, rule: str) -> bool:
+    """Return True when `rule` is explicitly waived on `line` or the immediately preceding line."""
+    return rule in waivers.get(line, ()) or rule in waivers.get(line - 1, ())
 
 
 def resolve_node_binary(
@@ -319,6 +615,7 @@ def _strip_css_comments_preserve_lines(text: str) -> str:
 
 def scan_css_text(text: str, rel_path: str) -> list[Finding]:
     """Check CSS text for `transition: all` and raw `100vh` without `dvh`/`svh`."""
+    waivers = extract_line_waivers(text)
     cleaned = _strip_css_comments_preserve_lines(text)
     findings: list[Finding] = []
 
@@ -368,7 +665,7 @@ def scan_css_text(text: str, rel_path: str) -> list[Finding]:
             decl_start_offset = i + 1
         i += 1
 
-    return findings
+    return [f for f in findings if not is_waived(waivers, f.line, f.rule)]
 
 
 def _find_json_key_line(text: str, key: str) -> int:
@@ -633,7 +930,8 @@ class _InteractiveEntry:
 
 
 def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
-    """Check HTML/JSX/TSX/Vue text for core WCAG accessibility defects."""
+    """Check HTML/JSX/TSX/Vue/Svelte/Astro text for core WCAG accessibility defects."""
+    waivers = extract_line_waivers(text)
     findings: list[Finding] = []
     label_depth = 0
     label_for_ids: set[str] = set()
@@ -773,6 +1071,7 @@ def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
             )
         )
 
+    findings = [f for f in findings if not is_waived(waivers, f.line, f.rule)]
     findings.sort(key=lambda item: (item.line, item.rule))
     return findings
 
@@ -811,6 +1110,11 @@ def run_checks(
 ) -> int:
     """Run preferred UI binaries when available and always execute stdlib static checks."""
     resolved_root = root.resolve()
+    try:
+        load_web_ui_config(resolved_root)
+    except ConfigError as exc:
+        print(f"[web-ui-sanity] ERROR: {exc}", file=sys.stderr)
+        return 2
     try:
         ui_files, token_files, axe_specs = collect_target_files(resolved_root, explicit_paths)
     except ValueError as exc:
@@ -870,8 +1174,8 @@ def run_checks(
     for path in ui_files:
         rel_path = path.relative_to(resolved_root).as_posix()
         try:
-            text = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError) as exc:
+            text = _read_bounded_text(path, _MAX_SOURCE_BYTES)
+        except (OSError, ValueError) as exc:
             print(f"[web-ui-sanity] ERROR: cannot read {rel_path} ({exc})", file=sys.stderr)
             return 2
         suffix = path.suffix.lower()
@@ -883,8 +1187,8 @@ def run_checks(
     for path in token_files:
         rel_path = path.relative_to(resolved_root).as_posix()
         try:
-            text = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError) as exc:
+            text = _read_bounded_text(path, _MAX_SOURCE_BYTES)
+        except (OSError, ValueError) as exc:
             print(f"[web-ui-sanity] ERROR: cannot read {rel_path} ({exc})", file=sys.stderr)
             return 2
         findings.extend(scan_dtcg_text(text, rel_path))

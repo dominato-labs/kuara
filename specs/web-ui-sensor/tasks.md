@@ -2,7 +2,7 @@
 
 ## Plano de Execução
 
-- [ ] 1. Leitor autocontido `[web_ui]` / `[web_ui.baseline]`, waivers locais e extensões `.svelte`/`.astro`
+- [x] 1. Leitor autocontido `[web_ui]` / `[web_ui.baseline]`, waivers locais e extensões `.svelte`/`.astro`
   - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5_
   - Escrever testes determinísticos em `tests/harness/test_pack_web_ui.py` cobrindo: precedência `.harness/config.toml` sobre `harness.toml`, defaults quando ausente, rejeição de symlink intermediário/externo, TOML inválido, tipos inválidos (`bool` em int, negativo), rejeição de `..`/caminho absoluto em `primitive_exempt_globs`, auto-detecção de `primitives_dir` (`**/ui/index.{ts,tsx,js}`), waivers locais (`/* ... */`, `// ...`, `<!-- ... -->` na mesma linha e linha anterior, rejeitando wildcard `*` e ID divergente) e descoberta de `.svelte`/`.astro`.
   - Implementar em `harness/packs/web-ui/scripts/check_web_ui.py` os dataclasses `WebUiBaseline` e `WebUiConfig`, `ConfigError`, `load_web_ui_config` (com checagem de symlinks intermediários, `os.O_NOFOLLOW`, `os.fstat`/`S_ISREG`, limite `1 MiB`), `_read_bounded_text` (`2 MiB`), `detect_primitives_dir`, `extract_line_waivers` / `is_waived` e inclusão de `.svelte`/`.astro` em `MARKUP_EXTENSIONS`.
