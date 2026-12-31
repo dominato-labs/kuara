@@ -11,6 +11,8 @@ REPO_ROOT = config.REPO_ROOT
 SKILL_DIR = REPO_ROOT / "plugin" / "skills" / "code-gardening"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 REF_MD = SKILL_DIR / "references" / "ci-finops-and-ratchet.md"
+PHASE2_REF_MD = SKILL_DIR / "references" / "phase2-structural-blueprint.md"
+HOST_ABS_PATH_RE = re.compile(r"(?:^|[\s`'\"(])/(?:home|Users|root|data|opt|var|tmp)/|[A-Za-z]:\\")
 
 
 def _combined_docs() -> str:
@@ -139,3 +141,115 @@ def test_skill_documents_health_metrics_contract_and_orchestrator_neutrality() -
         content = path.read_text(encoding="utf-8")
         assert check_structure.LEAK_TERMS.findall(content) == [], f"{path.name} contains LEAK_TERMS"
         assert "openbot" not in content.lower(), f"{path.name} must remain orchestrator-neutral"
+
+
+def test_skill_aaif_budget_preserved() -> None:
+    raw_lf = SKILL_MD.read_bytes().replace(b"\r\n", b"\n")
+    skill_text = raw_lf.decode("utf-8")
+    assert len(raw_lf) <= 5_000, f"SKILL.md exceeds 5000 LF bytes ({len(raw_lf)})"
+    assert len(skill_text.splitlines()) <= 200
+    assert list(SKILL_DIR.rglob("*.py")) == []
+
+    meta = check_structure.parse_front_matter(skill_text)
+    assert meta is not None
+    assert meta.get("name") == "code-gardening"
+    assert meta.get("license") == "MIT"
+    description = meta.get("description", "")
+    assert 30 <= len(description) <= 1024
+    assert "references/phase2-structural-blueprint.md" in skill_text
+    assert check_structure.check_skill_folder(SKILL_DIR, REPO_ROOT) == []
+
+
+def test_phase2_structural_blueprint_sections_and_7_criteria() -> None:
+    assert PHASE2_REF_MD.is_file(), (
+        "missing plugin/skills/code-gardening/references/phase2-structural-blueprint.md"
+    )
+    text = PHASE2_REF_MD.read_text(encoding="utf-8")
+    lowered = text.lower()
+
+    # Blueprint N0..N8
+    for node in ("N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"):
+        assert re.search(rf"\b{node}\b", text), f"blueprint missing node `{node}`"
+
+    # Fórmulas e limites do Orçamento Dual
+    assert re.search(r"L_move\s*<=\s*350", text)
+    assert re.search(r"L_churn\s*<=\s*75", text)
+    assert "L_eff" in text
+    assert re.search(r"0\.10\s*\*\s*L_move", text)
+    assert re.search(r"L_eff\s*=\s*L_churn\s*\+\s*0\.10\s*\*\s*L_move\s*<=\s*100", text)
+    assert re.search(r"<=\s*6`?\s*arquivos", text)
+
+    # 3 movimentos estruturais
+    for movement in (
+        "M1_EXTRACT_CLOSURE_ROUTER",
+        "M2_BREAK_CYCLE_DIP",
+        "M4_CONSOLIDATE_CLONES",
+    ):
+        assert movement in text, f"blueprint missing movement `{movement}`"
+
+    # Códigos dedicados de aborto
+    assert "EXIT_TEST_TAMPERING" in text
+    assert re.search(r"EXIT_TEST_TAMPERING.*\b10\b|\b10\b.*EXIT_TEST_TAMPERING", text)
+    assert "EXIT_CONTRACT_DRIFT" in text
+    assert re.search(r"EXIT_CONTRACT_DRIFT.*\b11\b|\b11\b.*EXIT_CONTRACT_DRIFT", text)
+    assert "allow_self_heal" in text
+
+    # Schemas JSON LLM01-safe
+    assert "llm01" in lowered
+    assert "additionalproperties" in lowered
+    for schema_name in ("entropy_report", "debt_ledger", "SurgicalTaskContract"):
+        assert schema_name in text, f"blueprint missing schema `{schema_name}`"
+
+    # 6 invariantes cross-repo
+    for token in (
+        "[gardening.cross_repo]",
+        "frozen_paths",
+        "BLOCKED_CROSS_REPO",
+        "public_export_modules",
+        "CROSS_REPO_CONTRACT_PARITY",
+    ):
+        assert token in text, f"blueprint missing cross-repo invariant token `{token}`"
+    assert "openapi" in lowered
+    assert re.search(r"paridade\s+ast\s+p[uú]blica|superf[ií]cie\s+p[uú]blica", lowered)
+
+    # Integração determinística da Fase 2B
+    for token in (
+        "py-code-hygiene",
+        "--ingest-sensor-report",
+        "--emit-sensor-report",
+        "cooling_off_hours",
+        "health_metrics.py",
+    ):
+        assert token in text, f"blueprint missing Phase 2B integration token `{token}`"
+    assert "draft pr" in lowered
+    assert re.search(r"`?0`?\s*\*?auto-merge\*?|sem\s+auto-merge", lowered)
+
+    # 7 critérios binários céticos do code-reviewer em N7
+    assert "code-reviewer" in text
+    for criterion in (
+        "BEHAVIORAL_EQUIVALENCE",
+        "MONOTONIC_ENTROPY_DROP",
+        "DUAL_BUDGET_COMPLIANCE",
+        "NO_NEW_SUPPRESSIONS",
+        "MOCK_ANCHOR_PRESERVATION",
+        "CLOSURE_AND_SCOPE_SAFETY",
+        "CROSS_REPO_CONTRACT_PARITY",
+    ):
+        assert criterion in text, f"blueprint missing N7 criterion `{criterion}`"
+
+
+def test_skill_zero_leak_terms_private_orchestrators_and_host_paths() -> None:
+    files = sorted(p for p in SKILL_DIR.rglob("*") if p.is_file())
+    assert files, "expected files inside plugin/skills/code-gardening/"
+    assert list(SKILL_DIR.rglob("*.py")) == []
+
+    for path in files:
+        content = path.read_text(encoding="utf-8")
+        assert check_structure.LEAK_TERMS.findall(content) == [], f"{path.name} contains LEAK_TERMS"
+        assert "openbot" not in content.lower(), f"{path.name} references private orchestrator"
+        for line_no, line in enumerate(content.splitlines(), start=1):
+            leaks = check_structure.find_line_leaks(line)
+            assert leaks == [], f"{path.name}:{line_no} leaked {leaks}"
+            assert not HOST_ABS_PATH_RE.search(line), (
+                f"{path.name}:{line_no} contains host absolute path"
+            )

@@ -11,7 +11,7 @@ import os
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal, cast
@@ -170,9 +170,25 @@ GARDENING_KEYS = frozenset(
         "max_files_per_commit",
         "max_lines_per_commit",
         "baseline",
+        "cross_repo",
+        "runtime_snapshot",
     }
 )
 GARDENING_BASELINE_KEYS = frozenset({"max_waivers", "max_suppressions", "max_boundary_exceptions"})
+DEFAULT_FROZEN_PATHS: tuple[str, ...] = (
+    "contracts/**",
+    "schemas/**",
+    "openapi*.json",
+    "openapi*.yaml",
+    "proto/**",
+    "*.schema.json",
+    "*.sha256",
+)
+GARDENING_CROSS_REPO_KEYS = frozenset(
+    {"frozen_paths", "public_export_modules", "wire_snapshot_cmd"}
+)
+GARDENING_RUNTIME_SNAPSHOT_KEYS = frozenset({"enabled", "command", "timeout_seconds"})
+PYTHON_MODULE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 GARDENING_BRANCH_PREFIX_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$")
 DEFAULT_GARDENING_BRANCH_PREFIXES = ("gardening/",)
 DEFAULT_PROD_EXCLUDE: tuple[str, ...] = (
@@ -485,6 +501,24 @@ class GardeningBaseline:
 
 
 @dataclass(frozen=True, slots=True)
+class GardeningCrossRepoSettings:
+    """Cross-repo contract shielding settings read from [gardening.cross_repo]."""
+
+    frozen_paths: tuple[str, ...] = DEFAULT_FROZEN_PATHS
+    public_export_modules: tuple[str, ...] = ()
+    wire_snapshot_cmd: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GardeningRuntimeSnapshotSettings:
+    """Opt-in offline runtime snapshot settings read from [gardening.runtime_snapshot]."""
+
+    enabled: bool = False
+    command: tuple[str, ...] = ()
+    timeout_seconds: int = 30
+
+
+@dataclass(frozen=True, slots=True)
 class GardeningSettings:
     """Opt-in Code Gardening settings read from [gardening]."""
 
@@ -497,6 +531,10 @@ class GardeningSettings:
     max_files_per_commit: int = 4
     max_lines_per_commit: int = 100
     baseline: GardeningBaseline = GardeningBaseline()
+    cross_repo: GardeningCrossRepoSettings = field(default_factory=GardeningCrossRepoSettings)
+    runtime_snapshot: GardeningRuntimeSnapshotSettings = field(
+        default_factory=GardeningRuntimeSnapshotSettings
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1220,8 +1258,96 @@ def _parse_gardening_baseline(value: object) -> GardeningBaseline:
     )
 
 
+def _parse_gardening_argv(value: object, where: str) -> tuple[str, ...]:
+    items = _str_list(value, where, allow_empty=True)
+    for index, raw in enumerate(items):
+        item_where = f"{where}[{index}]"
+        if not raw.strip():
+            raise ConfigError(f"{item_where}: command item must not be empty")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+            raise ConfigError(
+                f"{item_where}: command item `{raw!r}` must not contain control characters"
+            )
+    return items
+
+
+def _parse_gardening_python_modules(value: object, where: str) -> tuple[str, ...]:
+    items = _str_list(value, where, allow_empty=True)
+    cleaned: list[str] = []
+    for index, raw in enumerate(items):
+        item_where = f"{where}[{index}]"
+        if PYTHON_MODULE_RE.fullmatch(raw) is None:
+            raise ConfigError(
+                f"{item_where}: invalid Python module path `{raw}` "
+                "(expected dotted identifier matching "
+                "^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*$)"
+            )
+        if raw not in cleaned:
+            cleaned.append(raw)
+    return tuple(cleaned)
+
+
+def _parse_gardening_cross_repo(value: object) -> GardeningCrossRepoSettings:
+    table = _table(value, "gardening.cross_repo")
+    _check_keys(table, GARDENING_CROSS_REPO_KEYS, "gardening.cross_repo")
+    frozen_paths = (
+        _parse_gardening_globs(table["frozen_paths"], "gardening.cross_repo.frozen_paths")
+        if "frozen_paths" in table
+        else DEFAULT_FROZEN_PATHS
+    )
+    public_export_modules = (
+        _parse_gardening_python_modules(
+            table["public_export_modules"], "gardening.cross_repo.public_export_modules"
+        )
+        if "public_export_modules" in table
+        else ()
+    )
+    wire_snapshot_cmd = (
+        _parse_gardening_argv(table["wire_snapshot_cmd"], "gardening.cross_repo.wire_snapshot_cmd")
+        if "wire_snapshot_cmd" in table
+        else ()
+    )
+    return GardeningCrossRepoSettings(
+        frozen_paths=frozen_paths,
+        public_export_modules=public_export_modules,
+        wire_snapshot_cmd=wire_snapshot_cmd,
+    )
+
+
+def _parse_gardening_runtime_snapshot(value: object) -> GardeningRuntimeSnapshotSettings:
+    table = _table(value, "gardening.runtime_snapshot")
+    _check_keys(table, GARDENING_RUNTIME_SNAPSHOT_KEYS, "gardening.runtime_snapshot")
+    enabled = table.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ConfigError("gardening.runtime_snapshot.enabled must be a boolean")
+    command = (
+        _parse_gardening_argv(table["command"], "gardening.runtime_snapshot.command")
+        if "command" in table
+        else ()
+    )
+    if enabled and not command:
+        raise ConfigError(
+            "gardening.runtime_snapshot.command must be non-empty when enabled is true"
+        )
+    timeout_seconds = (
+        _strict_int(
+            table["timeout_seconds"],
+            "gardening.runtime_snapshot.timeout_seconds",
+            min_value=1,
+            max_value=300,
+        )
+        if "timeout_seconds" in table
+        else 30
+    )
+    return GardeningRuntimeSnapshotSettings(
+        enabled=enabled,
+        command=command,
+        timeout_seconds=timeout_seconds,
+    )
+
+
 def _parse_gardening(value: object) -> GardeningSettings:
-    """Validate the optional [gardening] and [gardening.baseline] tables."""
+    """Validate the optional [gardening] and nested subsection tables."""
     if value is None:
         return GardeningSettings()
     table = _table(value, "gardening")
@@ -1274,6 +1400,16 @@ def _parse_gardening(value: object) -> GardeningSettings:
     baseline = (
         _parse_gardening_baseline(table["baseline"]) if "baseline" in table else GardeningBaseline()
     )
+    cross_repo = (
+        _parse_gardening_cross_repo(table["cross_repo"])
+        if "cross_repo" in table
+        else GardeningCrossRepoSettings()
+    )
+    runtime_snapshot = (
+        _parse_gardening_runtime_snapshot(table["runtime_snapshot"])
+        if "runtime_snapshot" in table
+        else GardeningRuntimeSnapshotSettings()
+    )
     return GardeningSettings(
         prod_include=prod_include,
         prod_exclude=prod_exclude,
@@ -1284,6 +1420,8 @@ def _parse_gardening(value: object) -> GardeningSettings:
         max_files_per_commit=max_files_per_commit,
         max_lines_per_commit=max_lines_per_commit,
         baseline=baseline,
+        cross_repo=cross_repo,
+        runtime_snapshot=runtime_snapshot,
     )
 
 
