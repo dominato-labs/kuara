@@ -1772,15 +1772,51 @@ def test_frontend_visual_craft_skill_structure_and_pillars() -> None:
     assert list(skill_dir.rglob("*.py")) == []
 
     skill_text = skill_path.read_text(encoding="utf-8")
+    skill_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(skill_lf) <= 5000
     meta = check_structure.parse_front_matter(skill_text)
     assert meta is not None, "missing YAML frontmatter in frontend-visual-craft/SKILL.md"
     assert check_structure.yaml_problems(skill_text) == []
+    fm_block = f"---\n{front_matter(skill_text)}\n---\n".encode()
+    assert len(fm_block) <= 360, f"frontmatter too large: {len(fm_block)} bytes LF"
     assert meta.get("name") == "frontend-visual-craft"
+    assert meta.get("license") == "MIT"
+    compatibility = meta.get("compatibility", "")
+    assert isinstance(compatibility, str) and compatibility.strip() != ""
     description = meta.get("description", "")
     assert isinstance(description, str)
     assert 30 <= len(description) <= 1024
+    assert "não use" in description.lower()
+    assert "reuse before create" in skill_text.lower()
+    assert "./references/primitivos-estado-e-css.md" in skill_text
     text = _skill_bundle_text("frontend-visual-craft")
     assert "../" not in text
+
+    primitives_ref = skill_dir / "references" / "primitivos-estado-e-css.md"
+    assert primitives_ref.is_file(), "missing references/primitivos-estado-e-css.md"
+    primitives_text = primitives_ref.read_text(encoding="utf-8")
+    assert (
+        missing_terms(
+            primitives_text,
+            (
+                "reuse before create",
+                "size",
+                "variant",
+                "src/ui/",
+                "height",
+                "line-height: 1",
+                "contadores inline",
+                "signals",
+                "computed",
+                "reset()",
+                "multi-tenant",
+                "useState",
+                "AbortController",
+                "CSS paralelo",
+            ),
+        )
+        == []
+    ), "primitivos-estado-e-css.md missing required technical terms"
 
     required_terms = (
         "100vh",
