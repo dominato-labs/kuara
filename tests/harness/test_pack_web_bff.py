@@ -179,3 +179,87 @@ def test_bff_security_returns_zero_without_bff_surface(tmp_path: Path) -> None:
     _write(tmp_path, "src/util.ts", "export const sum = (a: number, b: number) => a + b;\n")
 
     assert mod.main(["--root", str(tmp_path)]) == 0
+
+
+def test_bff_security_skips_test_directories_and_test_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path,
+        "tests/test_auth.py",
+        'def test_session(client):\n    client.cookies.set("session", "abc")\n',
+    )
+    _write(
+        tmp_path,
+        "backend/tests/test_session.py",
+        'def test_cookie(resp):\n    resp.set_cookie("access_token", "tok")\n',
+    )
+    _write(
+        tmp_path,
+        "test/auth_test.py",
+        "WTF_CSRF_ENABLED = False\n",
+    )
+    _write(
+        tmp_path,
+        "frontend/__tests__/auth.test.ts",
+        'localStorage.setItem("access_token", "tok");\n',
+    )
+    _write(
+        tmp_path,
+        "src/auth.spec.ts",
+        'res.cookie("session", "tok", { httpOnly: false });\n',
+    )
+    _write(
+        tmp_path,
+        "src/test_cookies.py",
+        'def test_helper(client):\n    client.cookies.set("auth_token", "tok")\n',
+    )
+    _write(
+        tmp_path,
+        "tests/conftest.py",
+        'def make_client(client):\n    client.cookies.set("session", "tok")\n',
+    )
+
+    rc = mod.main(["--root", str(tmp_path)])
+    out = capsys.readouterr().out + capsys.readouterr().err
+
+    assert rc == 0, out
+    assert "PASSED: 0 file(s) checked" in out
+
+
+def test_bff_security_still_blocks_production_code_alongside_tests(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path,
+        "tests/test_auth.py",
+        'def test_session(client):\n    client.cookies.set("session", "abc")\n',
+    )
+    _write(
+        tmp_path,
+        "src/app.py",
+        'def handler(client):\n    client.cookies.set("session", "abc")\n',
+    )
+    _write(
+        tmp_path,
+        "core/auth.py",
+        'def login(resp):\n    resp.set_cookie("auth_token", "tok")\n',
+    )
+    _write(
+        tmp_path,
+        "src/attestation.py",
+        'def issue(resp):\n    resp.set_cookie("__Host-session", "tok", httponly=False)\n',
+    )
+
+    rc = mod.main(["--root", str(tmp_path)])
+    out = capsys.readouterr().out + capsys.readouterr().err
+
+    assert rc == 1
+    assert "tests/test_auth.py" not in out
+    assert "src/app.py:2 [BFF-COOKIE-PREFIX]" in out
+    assert "src/app.py:2 [BFF-COOKIE-FLAGS]" in out
+    assert "core/auth.py:2 [BFF-COOKIE-PREFIX]" in out
+    assert "core/auth.py:2 [BFF-COOKIE-FLAGS]" in out
+    assert "src/attestation.py:2 [BFF-COOKIE-FLAGS]" in out

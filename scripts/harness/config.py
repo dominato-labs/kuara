@@ -82,6 +82,7 @@ TOP_LEVEL_KEYS = frozenset(
         "ecosystem",
         "audit",
         "gardening",
+        "web_ui",
     }
 )
 PROJECT_KEYS = frozenset({"name", "profile", "providers"})
@@ -1559,6 +1560,8 @@ def _parse_subagent_routing(
 
 def parse(data: dict[str, object], *, config_label: str = "harness.toml") -> HarnessConfig:
     _check_keys(data, TOP_LEVEL_KEYS, config_label)
+    if "web_ui" in data:
+        _table(data["web_ui"], "web_ui")
     is_core = Path(config_label).name == "core.toml"
     project = _table(data.get("project", {}), "project")
     _check_keys(project, PROJECT_KEYS, "project")

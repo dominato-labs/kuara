@@ -1,7 +1,7 @@
 {
   "name": "kuara",
   "displayName": "Kûara",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Kûara: regras universais em PT-BR, fluxo em 3 Tiers, 54 skills sob demanda e 5 subagentes nativos com auditoria baseada em evidências para Google Antigravity.",
   "license": "MIT",
   "repository": "https://github.com/dominato-labs/kuara",

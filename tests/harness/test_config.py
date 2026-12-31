@@ -2703,3 +2703,32 @@ def test_load_vendored_dotdir_without_core_fails_closed(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="core\\.toml does not exist"):
         config.load(cfg_path, harness_root=config.REPO_ROOT)
+
+
+def test_load_accepts_web_ui_and_baseline_sections(tmp_path: Path) -> None:
+    consumer = tmp_path / "web_ui_consumer"
+    (consumer / ".harness").mkdir(parents=True)
+    cfg_path = consumer / ".harness" / "config.toml"
+    cfg_path.write_text(
+        '[project]\nname = "pilot-web"\nprofile = 3\n\n'
+        '[packs]\nenabled = ["web-ui"]\n\n'
+        "[web_ui]\n"
+        "strict_csp = true\n"
+        'primitives_dir = "src/components/ui"\n'
+        'primitive_exempt_globs = ["src/legacy/**"]\n\n'
+        "[web_ui.baseline]\n"
+        "max_raw_primitives = 2\n"
+        "max_css_file_lines = 900\n"
+        "max_css_important = 1\n"
+        "max_unresponsive_grids = 0\n",
+        encoding="utf-8",
+    )
+
+    cfg = config.load(cfg_path)
+
+    assert cfg.project_name == "pilot-web"
+    assert cfg.packs == ("web-ui",)
+
+    bad_path = write(tmp_path, 'web_ui = "not-a-table"\n\n[project]\nname = "bad-web"\n')
+    with pytest.raises(ConfigError, match="web_ui must be a table"):
+        config.load(bad_path)
