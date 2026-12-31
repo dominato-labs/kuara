@@ -2530,6 +2530,155 @@ def test_context_budget_consumer_skills_rejects_frontmatter_overflow(tmp_path: P
     assert "6500" in cl_errors[0]
 
 
+def _seed_exact_frontmatter_dir(root: Path, base_rel: str, total_bytes: int) -> None:
+    remaining = total_bytes
+    idx = 0
+    while remaining > 0:
+        slug = f"skill-{idx:02d}"
+        header = f"---\nname: {slug}\ndescription: "
+        footer = "\n---\n"
+        overhead = len(header.encode("utf-8")) + len(footer.encode("utf-8"))
+        chunk_bytes = remaining if remaining <= 1_000 else 500
+        desc_len = chunk_bytes - overhead
+        assert desc_len >= 1
+        desc = "x" * desc_len
+        write(
+            root,
+            f"{base_rel}/{slug}/SKILL.md",
+            f"{header}{desc}{footer}\n# Skill\n\n## Quando NÃO usar\n\n- Fora deste escopo.\n",
+        )
+        remaining -= chunk_bytes
+        idx += 1
+
+
+@pytest.mark.parametrize(
+    ("config_rel", "profile", "expected_limit"),
+    [
+        (".harness/config.toml", 1, 6_500),
+        (".harness/config.toml", 2, 9_500),
+        (".harness/config.toml", 3, 14_500),
+        ("harness.toml", 1, 6_500),
+        ("harness.toml", 2, 9_500),
+        ("harness.toml", 3, 14_500),
+    ],
+)
+def test_context_budget_consumer_scales_by_profile(
+    tmp_path: Path, config_rel: str, profile: int, expected_limit: int
+) -> None:
+    cfg = f"[project]\nprofile = {profile}\n"
+
+    # Both directories exactly at expected_limit simultaneously pass (measured independently).
+    at_limit = tmp_path / "at_limit"
+    write(at_limit, config_rel, cfg)
+    _seed_exact_frontmatter_dir(at_limit, ".agents/skills", expected_limit)
+    _seed_exact_frontmatter_dir(at_limit, ".claude/skills", expected_limit)
+    assert cs.check_context_budget(at_limit) == []
+
+    # +1 byte overflow only in .agents/skills/.
+    agents_over = tmp_path / "agents_over"
+    write(agents_over, config_rel, cfg)
+    _seed_exact_frontmatter_dir(agents_over, ".agents/skills", expected_limit + 1)
+    _seed_exact_frontmatter_dir(agents_over, ".claude/skills", expected_limit)
+    ag_errors = cs.check_context_budget(agents_over)
+    assert len(ag_errors) == 1
+    assert ".agents/skills/" in ag_errors[0]
+    assert str(expected_limit + 1) in ag_errors[0]
+    assert str(expected_limit) in ag_errors[0]
+    assert f"profile {profile}" in ag_errors[0]
+
+    # +1 byte overflow only in .claude/skills/.
+    claude_over = tmp_path / "claude_over"
+    write(claude_over, config_rel, cfg)
+    _seed_exact_frontmatter_dir(claude_over, ".agents/skills", expected_limit)
+    _seed_exact_frontmatter_dir(claude_over, ".claude/skills", expected_limit + 1)
+    cl_errors = cs.check_context_budget(claude_over)
+    assert len(cl_errors) == 1
+    assert ".claude/skills/" in cl_errors[0]
+    assert str(expected_limit + 1) in cl_errors[0]
+    assert str(expected_limit) in cl_errors[0]
+    assert f"profile {profile}" in cl_errors[0]
+
+
+def test_context_budget_consumer_profile_fail_closed_and_precedence(tmp_path: Path) -> None:
+    def _assert_fail_closed_to_profile_1(case_root: Path) -> None:
+        _seed_exact_frontmatter_dir(case_root, ".agents/skills", 6_500)
+        assert cs.check_context_budget(case_root) == []
+
+        over_root = case_root.parent / f"{case_root.name}_over"
+        for child in case_root.iterdir():
+            target = over_root / child.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if child.is_symlink():
+                target.symlink_to(child.readlink())
+            elif child.name == ".agents":
+                continue
+            elif child.is_dir():
+                target.mkdir()
+                for sub in child.iterdir():
+                    (target / sub.name).write_bytes(sub.read_bytes())
+            else:
+                target.write_bytes(child.read_bytes())
+        _seed_exact_frontmatter_dir(over_root, ".agents/skills", 6_501)
+        errors = cs.check_context_budget(over_root)
+        assert len(errors) == 1, f"{case_root.name}: {errors}"
+        assert ".agents/skills/" in errors[0]
+        assert "6501" in errors[0]
+        assert "6500" in errors[0]
+        assert "profile 1" in errors[0]
+
+    # Missing manifest.
+    missing = tmp_path / "missing"
+    missing.mkdir()
+    _assert_fail_closed_to_profile_1(missing)
+
+    # [project] without profile key, invalid types/values, and malformed TOML.
+    invalid_configs = {
+        "no_profile_key": "[project]\nname = 'demo'\n",
+        "bool_true": "[project]\nprofile = true\n",
+        "str_value": '[project]\nprofile = "2"\n',
+        "zero": "[project]\nprofile = 0\n",
+        "four": "[project]\nprofile = 4\n",
+        "malformed_toml": "[project\nprofile = 3\n",
+    }
+    for name, content in invalid_configs.items():
+        case = tmp_path / name
+        write(case, ".harness/config.toml", content)
+        _assert_fail_closed_to_profile_1(case)
+
+    # Symlink on config file pointing outside repo root.
+    external_cfg = tmp_path / "external_config.toml"
+    external_cfg.write_text("[project]\nprofile = 3\n", encoding="utf-8")
+    symlink_file = tmp_path / "symlink_file"
+    symlink_file.mkdir()
+    (symlink_file / "harness.toml").symlink_to(external_cfg)
+    _assert_fail_closed_to_profile_1(symlink_file)
+
+    # Symlink on intermediate .harness/ directory pointing outside repo root.
+    external_dir = tmp_path / "external_harness"
+    write(external_dir, "config.toml", "[project]\nprofile = 3\n")
+    symlink_dir = tmp_path / "symlink_dir"
+    symlink_dir.mkdir()
+    (symlink_dir / ".harness").symlink_to(external_dir)
+    _assert_fail_closed_to_profile_1(symlink_dir)
+
+    # Precedence: .harness/config.toml (profile 3) overrides harness.toml (profile 1).
+    dotdir_wins_high = tmp_path / "dotdir_wins_high"
+    write(dotdir_wins_high, ".harness/config.toml", "[project]\nprofile = 3\n")
+    write(dotdir_wins_high, "harness.toml", "[project]\nprofile = 1\n")
+    _seed_exact_frontmatter_dir(dotdir_wins_high, ".agents/skills", 14_500)
+    assert cs.check_context_budget(dotdir_wins_high) == []
+
+    # Precedence: .harness/config.toml (profile 1) overrides harness.toml (profile 3).
+    dotdir_wins_low = tmp_path / "dotdir_wins_low"
+    write(dotdir_wins_low, ".harness/config.toml", "[project]\nprofile = 1\n")
+    write(dotdir_wins_low, "harness.toml", "[project]\nprofile = 3\n")
+    _seed_exact_frontmatter_dir(dotdir_wins_low, ".agents/skills", 6_501)
+    prec_errors = cs.check_context_budget(dotdir_wins_low)
+    assert len(prec_errors) == 1
+    assert "6500" in prec_errors[0]
+    assert "profile 1" in prec_errors[0]
+
+
 def test_databricks_rule_rejects_python_glob_regression(tmp_path: Path) -> None:
     assert cs.check_context_budget(cs.REPO_ROOT) == []
 
