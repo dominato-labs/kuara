@@ -1,8 +1,8 @@
 ---
 name: frontend-visual-craft
 license: MIT
-compatibility: "Requer navegador real (Playwright/Control-Glass via verify-app) para crítica visual pós-renderização."
-description: "Diretrizes de composição visual, tipografia fluida, corte de ornamentos, paleta intencional, higiene de motion/copy, mídia própria e crítica visual segura em navegador real para interfaces web. Use ao criar ou refinar UIs web. Não use para APIs backend, pipelines de dados ou definições puras de design tokens."
+compatibility: "Requer navegador real (Playwright/Control-Glass via verify-app)."
+description: "Composição visual, tipografia fluida, corte de ornamentos, paleta e crítica visual para interfaces web. Não use para APIs backend, pipelines de dados ou design tokens."
 ---
 
 # Acabamento Visual de Frontend (6 Pilares)
@@ -10,6 +10,11 @@ description: "Diretrizes de composição visual, tipografia fluida, corte de orn
 Critérios objetivos para criar ou refinar interfaces web coesas, legíveis e verificáveis. Complementa `ui_ux_design.md` e compõe diretamente com `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `verify-app` e `playwright-edge-synthetic`.
 
 - **Detalhamento completo dos 6 pilares e checklist pré-entrega:** [Pilares e Crítica Visual](./references/pilares-e-critica-visual.md)
+- **Primitivos canônicos, estado reativo e orçamento de CSS:** [Primitivos, Estado e CSS](./references/primitivos-estado-e-css.md)
+
+## Regra Base — Reuse Before Create
+
+Antes de criar qualquer componente, variante visual ou folha de estilo nova, reutilize ou estenda os primitivos canônicos já existentes (ex.: `src/ui/`) usando variantes explícitas (`size`/`variant`). Evite CSS paralelo duplicando tokens ou comportamentos de componentes base. Detalhes de nivelamento óptico, estado reativo (`signals`/`computed` com `reset()` multi-tenant vs. `useState`) e `AbortController` estão em `./references/primitivos-estado-e-css.md`.
 
 ## Quando NÃO usar
 

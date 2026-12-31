@@ -14,7 +14,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 > [!NOTE]
 > Todos os perfis incluem automaticamente o **Core Bundle** de `6` skills universais (`regime = core`), `4` regras core e `5` subagentes core (`researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor`).
-> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `53/53` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `22` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
+> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `54/54` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `22` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
 
 ---
 
@@ -26,7 +26,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | :--- | :--- | :--- | :--- | :--- |
 | `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types` (via run_typecheck.py: ty/basedpyright/pyright), `py-tests`, `py-audit` (osv-scanner/pip-audit + waivers), `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`, `py-code-hygiene`. |
 | `node` | `node.md` | — | — | Gates: `node-lint` (`biome`/`oxlint`/script `lint`), `node-types`, `node-tests`, `node-audit`, `node-dead-code` (`knip`). |
-| `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | — | Gate: `web-ui-sanity` (`biome`, `stylelint`, `playwright` + `@axe-core/playwright` e fallback `stdlib` CSS/DTCG/WCAG 2.2 AA). |
+| `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft`, `ux-ia-workspaces` | — | Gate: `web-ui-sanity` (`biome`, `stylelint`, `playwright` + `@axe-core/playwright` e fallback `stdlib` CSS/DTCG/WCAG 2.2 AA). |
 | `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | — | Gate: `bff-security` (AST BFF, cookies `__Host-`, HttpOnly/Secure, CSRF e proibição de JWT em storage). |
 | `terraform` | `terraform.md` | `terraform-iac` | — | Gate: `terraform-sanity` (`*.tf`, `*.tofu`, `tflint`/`trivy config` e regras `TF001..TF004`); hook `PreToolUse` (`terraform_guard.py`) agnóstico de nuvem. |
 
@@ -62,7 +62,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 ---
 
-## Skills do Catálogo (`53` em `plugin/skills/`)
+## Skills do Catálogo (`54` em `plugin/skills/`)
 
 ### Regime `core` (`6` universais)
 
@@ -83,13 +83,14 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | `pr-impact-analysis` | `profile` | `2` | `review`, `spec-driven` | Análise de raio de impacto, contratos quebrados e riscos operacionais. |
 | `create-specialist` | `profile` | `3` | `repo-map`, `mcp-governance` | Criação padronizada de subagentes especialistas locais somente leitura (`.agents/agents/<dominio>-architect.md`). |
 
-### Regime `constellation` (`25`, vinculadas a packs)
+### Regime `constellation` (`26`, vinculadas a packs)
 
 | Skill | Regime | `min_profile` | `group` | `requires_skills` | Compõe com | Propósito |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `dtcg-design-tokens` | `constellation` | `2` | `web-ui` | — | `dataviz-accessibility-darkmode`, `frontend-visual-craft`, `verify-app` | Design Tokens W3C DTCG em 3 camadas com espaço OKLCH e SemVer. |
 | `dataviz-accessibility-darkmode` | `constellation` | `2` | `web-ui` | — | `dtcg-design-tokens`, `frontend-visual-craft`, `powerbi-pbip-tmdl`, `verify-app` | Visualização acessível (Okabe-Ito, Viridis) e Dark Mode WCAG 2.2 AA. |
-| `frontend-visual-craft` | `constellation` | `2` | `web-ui` | — | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `verify-app`, `playwright-edge-synthetic` | Composição visual em 6 pilares, tipografia fluida, corte de ornamentos, motion/copy e crítica visual em browser real. |
+| `frontend-visual-craft` | `constellation` | `2` | `web-ui` | — | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `ux-ia-workspaces`, `verify-app`, `playwright-edge-synthetic` | Composição visual em 6 pilares, tipografia fluida, corte de ornamentos, motion/copy e crítica visual em browser real. |
+| `ux-ia-workspaces` | `constellation` | `2` | `web-ui` | — | `frontend-visual-craft`, `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `playwright-edge-synthetic`, `verify-app` | Contrato espacial em 2 Passes, colapso responsivo em 4 faixas, revisão humana `ASI09` e formulários B2B com `StickySaveBar`. |
 | `modular-monolith-bff` | `constellation` | `2` | `web-bff` | — | `auth-bff-oauth`, `resilience-patterns`, `verify-app` | Fronteiras de monólito modular, contratos tipados, cursor e TanStack Query. |
 | `auth-bff-oauth` | `constellation` | `2` | `web-bff` | — | `modular-monolith-bff`, `verify-app` | Autenticação BFF OAuth 2.1 + PKCE, cookies `__Host-`, CSRF e rotação de refresh token. |
 | `terraform-iac` | `constellation` | `2` | `terraform` | — | `entra-fabric-oidc`, `pipeline-ci-cd` | Terraform seguro com state remoto, OIDC/WIF, `ephemeral`/`*_wo` e segregação Plan/Apply. |

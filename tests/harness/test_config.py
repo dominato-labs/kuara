@@ -608,7 +608,12 @@ def test_load_pack_requires_list_of_strings_for_skills_and_agents(
         (
             "web-ui",
             (),
-            ("dtcg-design-tokens", "dataviz-accessibility-darkmode", "frontend-visual-craft"),
+            (
+                "dtcg-design-tokens",
+                "dataviz-accessibility-darkmode",
+                "frontend-visual-craft",
+                "ux-ia-workspaces",
+            ),
         ),
         (
             "web-bff",
@@ -880,7 +885,7 @@ def test_load_catalog_validates_canonical_manifest() -> None:
     assert set(catalog.packs) == config.SUPPORTED_PACKS
 
     skill_dirs = {p.name for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()}
-    assert len(skill_dirs) == 53
+    assert len(skill_dirs) == 54
     assert set(catalog.skills) == skill_dirs
 
     core_skills = {k for k, v in catalog.skills.items() if v.regime == "core"}
@@ -940,15 +945,15 @@ def test_load_catalog_validates_canonical_manifest() -> None:
     assert "frontend-visual-craft" in catalog.skills["dataviz-accessibility-darkmode"].composes_with
 
 
-def test_catalog_has_53_skills_and_25_constellation() -> None:
-    """Requisitos 2.4, 3.4 e 7.1: catalogo declara 53 skills (25 constellation, 18 standalone)."""
+def test_catalog_has_54_skills_and_26_constellation() -> None:
+    """Requisitos 2.4, 3.4 e 7.1: catalogo declara 54 skills (26 constellation, 18 standalone)."""
     catalog = config.load_catalog(config.REPO_ROOT)
 
-    assert len(catalog.skills) == 53
+    assert len(catalog.skills) == 54
     regimes = [entry.regime for entry in catalog.skills.values()]
     assert regimes.count("core") == 6
     assert regimes.count("profile") == 3
-    assert regimes.count("constellation") == 25
+    assert regimes.count("constellation") == 26
     assert regimes.count("standalone") == 18
     assert regimes.count("meta") == 1
 

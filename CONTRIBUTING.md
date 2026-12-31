@@ -1,6 +1,6 @@
 # Contribuindo para o Kûara (`kuara`)
 
-Obrigado pelo interesse em contribuir com o **Kûara** (`kuara`)! Este guia descreve o fluxo de desenvolvimento local, os padrões de qualidade, como estender o catálogo (`53 skills`, `5 subagentes` core — `researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor` — e `16` packs em `harness/packs/`) e como registrar decisões arquiteturais em `docs/adr/`.
+Obrigado pelo interesse em contribuir com o **Kûara** (`kuara`)! Este guia descreve o fluxo de desenvolvimento local, os padrões de qualidade, como estender o catálogo (`54 skills`, `5 subagentes` core — `researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor` — e `16` packs em `harness/packs/`) e como registrar decisões arquiteturais em `docs/adr/`.
 
 ## Pré-requisitos e Ambiente Local
 

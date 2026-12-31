@@ -503,6 +503,7 @@ def test_factored_pack_boundaries_and_cohesion() -> None:
         "dtcg-design-tokens",
         "dataviz-accessibility-darkmode",
         "frontend-visual-craft",
+        "ux-ia-workspaces",
     )
     assert "__Host-" not in (PACKS_DIR / "web-ui" / "rules" / "ui_ux_design.md").read_text(
         encoding="utf-8"
@@ -571,15 +572,15 @@ def test_all_packs_have_empty_agents_and_schema_keeps_optional_key() -> None:
         assert load(name).agents == (), f"pack `{name}` must have empty agents"
 
 
-def test_invariants_53_skills_10_guards_4_hooks_preserved() -> None:
+def test_invariants_54_skills_10_guards_4_hooks_preserved() -> None:
     import json
 
     import guards
 
     cat = config.load_catalog(config.REPO_ROOT)
-    assert len(cat.skills) == 53
+    assert len(cat.skills) == 54
     skill_dirs = [p for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()]
-    assert len(skill_dirs) == 53
+    assert len(skill_dirs) == 54
     core_cfg = config.parse(
         tomllib.loads((config.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8")),
         config_label="harness/core.toml",

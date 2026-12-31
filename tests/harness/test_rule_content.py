@@ -154,6 +154,7 @@ SKILLS = (
     "product-video-tutorial",
     "explainer-video",
     "frontend-visual-craft",
+    "ux-ia-workspaces",
     "azure-terraform-waf",
     "anthropic-claude-api",
     "ecosystem-audit-triage",
@@ -1612,6 +1613,91 @@ def test_web_ui_rule_and_playwright_skill_cover_hardening_checklists() -> None:
     )
 
 
+def test_web_ui_dtcg_dataviz_and_playwright_evolutions() -> None:
+    """Requisito 3: evolucoes em dtcg-design-tokens, dataviz e playwright-edge-synthetic."""
+    dtcg_path = PLUGIN / "skills" / "dtcg-design-tokens" / "SKILL.md"
+    dataviz_path = PLUGIN / "skills" / "dataviz-accessibility-darkmode" / "SKILL.md"
+    pw_path = PLUGIN / "skills" / "playwright-edge-synthetic" / "SKILL.md"
+
+    forbidden = ("antigravity", ".gemini", "send_message", "flash_lite")
+    for path in (dtcg_path, dataviz_path, pw_path):
+        lf_bytes = path.read_bytes().replace(b"\r\n", b"\n")
+        assert len(lf_bytes) <= 5_000, f"{path.name} exceeds 5000 B LF: {len(lf_bytes)}"
+        lowered = lf_bytes.decode("utf-8").lower()
+        found = [term for term in forbidden if term in lowered]
+        assert found == [], f"{path.name} contains forbidden terms: {found}"
+
+    dtcg_text = dtcg_path.read_text(encoding="utf-8")
+    dtcg_required = (
+        "2025.10",
+        "colorSpace",
+        "components",
+        "nó misto",
+        "sRGB",
+        "4.5:1",
+        "channel clipping",
+        "Tailwind v4",
+        "@theme inline",
+        "@custom-variant dark",
+        "@source",
+        "var(--brand-override, oklch(",
+        "style-src-attr 'none'",
+        "url()",
+        "@import",
+        "HITL",
+        "status.danger",
+        "status.warning",
+        "hitl.",
+    )
+    assert missing_terms(dtcg_text, dtcg_required) == [], (
+        "dtcg-design-tokens/SKILL.md missing evolution terms"
+    )
+
+    dataviz_text = dataviz_path.read_text(encoding="utf-8")
+    dataviz_required = (
+        "color-scheme: dark",
+        "<html>",
+        "theme-color",
+        "<select>",
+        "<option>",
+        "100vw",
+        "modo claro",
+        "sidebar",
+    )
+    assert missing_terms(dataviz_text, dataviz_required) == [], (
+        "dataviz-accessibility-darkmode/SKILL.md missing evolution terms"
+    )
+
+    pw_text = pw_path.read_text(encoding="utf-8")
+    fm_block = f"---\n{front_matter(pw_text)}\n---\n".encode()
+    assert len(fm_block) <= 360, (
+        f"playwright-edge-synthetic frontmatter too large: {len(fm_block)} bytes LF"
+    )
+    pw_meta = check_structure.parse_front_matter(pw_text)
+    assert pw_meta is not None
+    assert check_structure.yaml_problems(pw_text) == []
+    assert pw_meta.get("name") == "playwright-edge-synthetic"
+    assert pw_meta.get("license") == "MIT"
+    assert isinstance(pw_meta.get("compatibility"), str) and pw_meta["compatibility"].strip() != ""
+
+    pw_required = (
+        "1280x800",
+        "768x1024",
+        "390x844",
+        "scrollWidth <= innerWidth",
+        "360px",
+        "24x24px",
+        "2.5.8",
+        "2.4.11",
+        "bypassCSP: false",
+        "prefers-reduced-motion: reduce",
+        "opacity: 0",
+    )
+    assert missing_terms(pw_text, pw_required) == [], (
+        "playwright-edge-synthetic/SKILL.md missing evolution terms"
+    )
+
+
 def test_terraform_rule_and_skill_cover_hardening_checklist() -> None:
     """Requisito 5.3 e D6=A: lifecycle, paridade modules/envs, quota project e opt-in tf-format."""
     targets = (
@@ -1772,15 +1858,51 @@ def test_frontend_visual_craft_skill_structure_and_pillars() -> None:
     assert list(skill_dir.rglob("*.py")) == []
 
     skill_text = skill_path.read_text(encoding="utf-8")
+    skill_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(skill_lf) <= 5000
     meta = check_structure.parse_front_matter(skill_text)
     assert meta is not None, "missing YAML frontmatter in frontend-visual-craft/SKILL.md"
     assert check_structure.yaml_problems(skill_text) == []
+    fm_block = f"---\n{front_matter(skill_text)}\n---\n".encode()
+    assert len(fm_block) <= 360, f"frontmatter too large: {len(fm_block)} bytes LF"
     assert meta.get("name") == "frontend-visual-craft"
+    assert meta.get("license") == "MIT"
+    compatibility = meta.get("compatibility", "")
+    assert isinstance(compatibility, str) and compatibility.strip() != ""
     description = meta.get("description", "")
     assert isinstance(description, str)
     assert 30 <= len(description) <= 1024
+    assert "não use" in description.lower()
+    assert "reuse before create" in skill_text.lower()
+    assert "./references/primitivos-estado-e-css.md" in skill_text
     text = _skill_bundle_text("frontend-visual-craft")
     assert "../" not in text
+
+    primitives_ref = skill_dir / "references" / "primitivos-estado-e-css.md"
+    assert primitives_ref.is_file(), "missing references/primitivos-estado-e-css.md"
+    primitives_text = primitives_ref.read_text(encoding="utf-8")
+    assert (
+        missing_terms(
+            primitives_text,
+            (
+                "reuse before create",
+                "size",
+                "variant",
+                "src/ui/",
+                "height",
+                "line-height: 1",
+                "contadores inline",
+                "signals",
+                "computed",
+                "reset()",
+                "multi-tenant",
+                "useState",
+                "AbortController",
+                "CSS paralelo",
+            ),
+        )
+        == []
+    ), "primitivos-estado-e-css.md missing required technical terms"
 
     required_terms = (
         "100vh",
@@ -1852,6 +1974,94 @@ def test_frontend_visual_craft_skill_structure_and_pillars() -> None:
         lowered = content.lower()
         found = [term for term in forbidden if term in lowered]
         assert found == [], f"{label} contains forbidden export terms: {found}"
+
+
+def test_ux_ia_workspaces_skill_structure_and_references() -> None:
+    """Requisitos 1.1-1.3: ux-ia-workspaces AAIF, <= 300B FM, espacial, responsivo e ASI09."""
+    skill_dir = PLUGIN / "skills" / "ux-ia-workspaces"
+    skill_path = skill_dir / "SKILL.md"
+    assert skill_path.is_file(), "missing plugin/skills/ux-ia-workspaces/SKILL.md"
+    assert list(skill_dir.rglob("*.py")) == []
+
+    skill_text = skill_path.read_text(encoding="utf-8")
+    skill_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(skill_lf) <= 5000, f"SKILL.md too large: {len(skill_lf)} bytes LF"
+    meta = check_structure.parse_front_matter(skill_text)
+    assert meta is not None, "missing YAML frontmatter in ux-ia-workspaces/SKILL.md"
+    assert check_structure.yaml_problems(skill_text) == []
+    fm_block = f"---\n{front_matter(skill_text)}\n---\n".encode()
+    assert len(fm_block) <= 300, f"frontmatter too large: {len(fm_block)} bytes LF"
+    assert meta.get("name") == "ux-ia-workspaces"
+    assert meta.get("license") == "MIT"
+    description = meta.get("description", "")
+    assert isinstance(description, str)
+    assert 30 <= len(description) <= 1024
+    assert "não use" in description.lower()
+    assert "## Quando NÃO usar" in skill_text
+
+    assert "./references/contrato-espacial-e-workspaces-densos.md" in skill_text
+    assert "./references/colapso-responsivo-e-formularios.md" in skill_text
+    bundle_text = _skill_bundle_text("ux-ia-workspaces")
+    assert "../" not in bundle_text
+    forbidden = ("antigravity", ".gemini", "send_message", "flash_lite")
+    lowered_bundle = bundle_text.lower()
+    found = [term for term in forbidden if term in lowered_bundle]
+    assert found == [], f"ux-ia-workspaces contains forbidden export terms: {found}"
+
+    spatial_ref = skill_dir / "references" / "contrato-espacial-e-workspaces-densos.md"
+    assert spatial_ref.is_file(), "missing references/contrato-espacial-e-workspaces-densos.md"
+    spatial_text = spatial_ref.read_text(encoding="utf-8")
+    assert (
+        missing_terms(
+            spatial_text,
+            (
+                "2 Passes",
+                "4 linhas",
+                "<= 3",
+                "Canvas",
+                "Tabela",
+                "Código",
+                "Tabs",
+                "primary",
+                "<= 4",
+                "controle segmentado",
+            ),
+        )
+        == []
+    ), "contrato-espacial-e-workspaces-densos.md missing required terms"
+
+    responsive_ref = skill_dir / "references" / "colapso-responsivo-e-formularios.md"
+    assert responsive_ref.is_file(), "missing references/colapso-responsivo-e-formularios.md"
+    responsive_text = responsive_ref.read_text(encoding="utf-8")
+    assert (
+        missing_terms(
+            responsive_text,
+            (
+                "1440px+",
+                "1024–1199px",
+                "768–1023px",
+                "< 768px",
+                "1200px",
+                "overlay",
+                "100vw",
+                "2 faixas",
+                "logout",
+                "display: none !important",
+                "ASI09",
+                "text-overflow: ellipsis",
+                "Inserir",
+                "StickySaveBar",
+                "list-first",
+                "paste",
+                "3.3.8",
+                "Undo",
+                "ETag",
+                "SHA-256",
+                "<details>",
+            ),
+        )
+        == []
+    ), "colapso-responsivo-e-formularios.md missing required terms"
 
 
 def test_pipeline_ci_cd_covers_finops_2026() -> None:

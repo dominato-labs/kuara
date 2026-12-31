@@ -4,6 +4,17 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.11.0] - 2026-12-31
+
+### Adicionado
+
+- **Nova skill `ux-ia-workspaces` (`54ª` skill do catálogo, `4ª` do pack `web-ui`):** adiciona `plugin/skills/ux-ia-workspaces/SKILL.md` (`<= 5.000 B` LF, frontmatter AAIF `<= 300 B` LF, polaridade negativa dupla, `0` scripts `.py`), `references/contrato-espacial-e-workspaces-densos.md` (Contrato Espacial em 2 Passes, teto `<= 3` painéis em `1280px`, exclusividade `Canvas | Tabela | Código` via `Tabs`, máx. `1` CTA `primary` por superfície e `<= 4` ações por barra) e `references/colapso-responsivo-e-formularios.md` (4 faixas responsivas, inspetores overlay `< 1200px`, modo claro genuíno mobile `100vw`, revisão humana `ASI09` sem reticências antes de `Inserir`, `StickySaveBar`, proibição de bloquear `paste` WCAG 3.3.8 e internals em `<details>`).
+
+### Alterado
+
+- **Evolução das skills de UI, tokens DTCG `2025.10`, dark mode e Smoke Visual 3-viewports:** evolui `frontend-visual-craft` (frontmatter enxugado, *Reuse Before Create* e nova referência `references/primitivos-estado-e-css.md`), `dtcg-design-tokens` (formato W3C DTCG `2025.10` OKLCH com compatibilidade de gamut sRGB, proibição de nó misto, Tailwind v4 e contrato white-label seguro sob CSP estrita blindando tokens HITL), `dataviz-accessibility-darkmode` (`color-scheme: dark`, `<meta name="theme-color">`, `<select>` nativo e paridade de modo claro mobile `100vw`) e `playwright-edge-synthetic` (frontmatter enxugado e Smoke Visual em 3 viewports `1280x800`, `768x1024`, `390x844` com WCAG 2.2 SC `2.5.8` / `2.4.11`, `bypassCSP: false` e `prefers-reduced-motion: reduce`).
+- **Bump sincronizado para `0.11.0` e catálogo de `54` skills:** atualiza `harness/catalog.toml`, `harness/packs/web-ui/pack.toml`, `tools/public_catalog_editorial.pt-BR.toml`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`), `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py` (selado em `harness/baseline.json`), `README.md`, `docs/CATALOG.md`, `CONTRIBUTING.md`, `tests/skill_evals/cases.json` e testes determinísticos.
+
 ## [0.10.0] - 2026-12-31
 
 ### Adicionado

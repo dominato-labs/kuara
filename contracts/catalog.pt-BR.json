@@ -4,7 +4,7 @@
   "project": {
     "name": "kuara",
     "display_name": "Kûara",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "license": "MIT",
     "repository_url": "https://github.com/dominato-labs/kuara",
     "providers": [
@@ -25,7 +25,7 @@
     "tiers": 3,
     "packs": 10,
     "tracks": 6,
-    "skills": 53
+    "skills": 54
   },
   "core": {
     "gates": [
@@ -1248,6 +1248,23 @@
           "iac",
           "state",
           "security"
+        ]
+      },
+      {
+        "id": "ux-ia-workspaces",
+        "name": "UX/IA para Workspaces Densos",
+        "summary": "Define contrato espacial em 2 Passes, colapso responsivo em 4 faixas, revisão humana ASI09 e padrões de formulários B2B com StickySaveBar.",
+        "problem_solved": "Evita painéis congestionados, telas em branco no mobile, truncamento perigoso em saídas de IA e formulários longos difíceis de manter.",
+        "when_to_use": "Use ao projetar ou revisar workspaces multi-painel, consoles operacionais, formulários extensos e aprovações assistidas por IA.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "ux",
+          "ia",
+          "workspaces",
+          "responsive",
+          "forms",
+          "hitl"
         ]
       },
       {

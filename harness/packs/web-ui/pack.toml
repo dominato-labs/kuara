@@ -10,6 +10,7 @@ skills = [
   "dtcg-design-tokens",
   "dataviz-accessibility-darkmode",
   "frontend-visual-craft",
+  "ux-ia-workspaces",
 ]
 recommended_mcps = ["google-developer-knowledge", "playwright-qa-isolated"]
 
