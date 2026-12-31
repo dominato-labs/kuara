@@ -178,6 +178,25 @@ def test_extract_section_indented_four_spaces_is_not_a_fence() -> None:
     assert mod.extract_section(changelog, "0.4.0") == "    ```\n- Body."
 
 
+def test_extract_section_indented_four_spaces_is_not_an_h2_heading() -> None:
+    mod = _load_module()
+    changelog = (
+        "# Changelog\n\n"
+        "## [0.4.0]\n\n"
+        "- list:\n\n"
+        "      ## not heading\n"
+        "- after\n\n"
+        "    ## [0.4.0]\n"
+        "- still in body\n\n"
+        "   ## [0.3.0]\n"
+        "- Older.\n"
+    )
+
+    expected = "- list:\n\n      ## not heading\n- after\n\n    ## [0.4.0]\n- still in body"
+    assert mod.extract_section(changelog, "0.4.0") == expected
+    assert mod.extract_section("# Changelog\n\n    ## [0.5.0]\n- Body.\n", "0.5.0") is None
+
+
 def test_extract_section_unterminated_fence_raises() -> None:
     mod = _load_module()
     changelog = "# Changelog\n\n## [0.4.0]\n\n- Body.\n\n```\n## [0.3.0]\n- Older.\n"

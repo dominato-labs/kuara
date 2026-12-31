@@ -1165,6 +1165,15 @@ def test_release_tag_omitted_for_unicode_digit_versions(tmp_path: Path, version:
     assert runner.calls == []
 
 
+@pytest.mark.parametrize("version", [" 0.13.0", "0.13.0 ", " 0.13.0 "])
+def test_release_tag_omitted_for_whitespace_padded_versions(tmp_path: Path, version: str) -> None:
+    _setup_git_pyproject(tmp_path, version)
+    runner = FakeRunner()
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == []
+
+
 def test_release_tag_hint_names_optional_release_workflow(tmp_path: Path) -> None:
     _setup_git_pyproject(tmp_path, "0.13.0")
     tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")

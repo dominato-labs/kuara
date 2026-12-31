@@ -31,6 +31,7 @@ USAGE = (
 _MAX_FILE_BYTES = 1_048_576
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$")
+_H2_HEADING_RE = re.compile(r"^ {0,3}## ")
 _H2_VERSION_RE = re.compile(r"^##\s+\[([^\]]+)\](?:\s+-\s+.*)?$")
 _LINK_DEF_RE = re.compile(r"^\[[^\]]+\]:\s*\S+")
 # CommonMark fenced code blocks: up to 3 spaces of indentation, then >= 3 backticks or tildes.
@@ -127,11 +128,10 @@ def extract_section(changelog: str, version: str) -> str | None:
                 body_lines.append(raw_line)
             continue
 
-        stripped = raw_line.strip()
-        if stripped.startswith("## "):
+        if _H2_HEADING_RE.match(raw_line) is not None:
             if found:
                 break
-            match = _H2_VERSION_RE.match(stripped)
+            match = _H2_VERSION_RE.match(raw_line.strip())
             if match is not None and match.group(1) == version:
                 found = True
             continue

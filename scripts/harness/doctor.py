@@ -107,12 +107,9 @@ def check_release_tag(root: Path, runner: Runner, which: Which) -> Check | None:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return None
     project = data.get("project")
-    raw_version = (
-        cast(dict[str, object], project).get("version") if isinstance(project, dict) else None
-    )
-    if not isinstance(raw_version, str):
+    version = cast(dict[str, object], project).get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str):
         return None
-    version = raw_version.strip()
     current_key = _parse_semver_key(version)
     if current_key is None:
         return None
