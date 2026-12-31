@@ -70,6 +70,10 @@ class _WebUiModule(Protocol):
 
     def is_waived(self, waivers: dict[int, set[str]], line: int, rule: str) -> bool: ...
 
+    def scan_css_text(self, text: str, rel_path: str) -> list[object]: ...
+
+    def scan_markup_text(self, text: str, rel_path: str) -> list[object]: ...
+
     def main(
         self,
         argv: Sequence[str] | None = None,
@@ -986,3 +990,413 @@ def test_collect_target_files_includes_svelte_and_astro_with_exclusions(tmp_path
     assert set(ui_files) == {svelte_file.resolve(), astro_file.resolve()}
     assert token_files == []
     assert axe_specs == []
+
+
+# ---------------------------------------------------------------------------
+# Task 2: Tier A universal fail-closed rules in markup and CSS.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("a.html", '<html lang="en"><body><div class="p-2 transition-all"></div></body></html>\n'),
+        (
+            "b.tsx",
+            'export const B = () => <div className="hover:bg-red transition-all duration-200" />'
+            ";\n",
+        ),
+        (
+            "c.jsx",
+            "export const C = ({ on }) => "
+            '<div className={on ? "transition-all" : "transition-opacity"} />;\n',
+        ),
+        (
+            "d.vue",
+            "<template><div :class=\"{ 'transition-all': active }\"></div></template>\n",
+        ),
+        (
+            "e.svelte",
+            '<div class="flex transition-all"></div>\n',
+        ),
+        (
+            "f.astro",
+            '<section class="card transition-all"></section>\n',
+        ),
+    ],
+)
+def test_tier_a_tw_no_transition_all_detects_violations(
+    tmp_path: Path,
+    filename: str,
+    content: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / filename, content)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert f"{filename}:1: [tw-no-transition-all]" in out
+
+
+def test_tier_a_tw_no_transition_all_avoids_false_positives_and_accepts_waiver(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "clean.tsx",
+        "export const Ok = () => (\n"
+        '  <div className="transition-colors transition-opacity duration-200">\n'
+        "    // web-ui-sanity: allow tw-no-transition-all\n"
+        '    <span className="transition-all">Waived</span>\n'
+        '    <span className="transition-all">Waived inline</span>'
+        " {/* web-ui-sanity: allow tw-no-transition-all */}\n"
+        "  </div>\n"
+        ");\n",
+    )
+    _write(
+        tmp_path / "clean.vue",
+        "<template>"
+        "<div v-bind:class=\"isOpen ? 'transition-colors' : 'transition-opacity'\"></div>"
+        "</template>\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+def test_tier_a_a11y_tablist_children(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "bad_missing_role.html",
+        '<html lang="en"><body>\n'
+        '  <div role="tablist">\n'
+        "    <div>\n"
+        "      <button>Tab 1</button>\n"
+        "    </div>\n"
+        "  </div>\n"
+        "</body></html>\n",
+    )
+    rc_missing = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_missing = capsys.readouterr().out
+    assert rc_missing == 1
+    assert "bad_missing_role.html:4: [a11y-tablist-children]" in out_missing
+
+    (tmp_path / "bad_missing_role.html").unlink()
+    _write(
+        tmp_path / "bad_pressed.tsx",
+        "export const Tabs = () => (\n"
+        '  <div role="tablist">\n'
+        '    <button role="tab" aria-pressed="true">Tab 1</button>\n'
+        "  </div>\n"
+        ");\n",
+    )
+    rc_pressed = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_pressed = capsys.readouterr().out
+    assert rc_pressed == 1
+    assert "bad_pressed.tsx:3: [a11y-tablist-children]" in out_pressed
+
+    (tmp_path / "bad_pressed.tsx").unlink()
+    _write(
+        tmp_path / "clean.html",
+        '<html lang="en"><body>\n'
+        '  <div role="tablist">\n'
+        '    <button role="tab" aria-selected="true">Tab 1</button>\n'
+        '    <button role="tab" aria-selected="false">Tab 2</button>\n'
+        "    <!-- web-ui-sanity: allow a11y-tablist-children -->\n"
+        "    <button>Waived Tab</button>\n"
+        "  </div>\n"
+        '  <button aria-pressed="false">Outside Toggle</button>\n'
+        "  <button>Outside Regular</button>\n"
+        "</body></html>\n",
+    )
+    rc_clean = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_clean = capsys.readouterr().out
+    assert rc_clean == 0, out_clean
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("no_role.tsx", "export const A = () => <div onClick={() => {}}>Click</div>;\n"),
+        (
+            "no_key.tsx",
+            'export const B = () => <div role="button" onClick={() => {}}>Click</div>;\n',
+        ),
+        (
+            "no_role_with_key.tsx",
+            "export const C = () => <span onClick={() => {}} onKeyDown={() => {}}>Click</span>;\n",
+        ),
+        (
+            "non_interactive_role.vue",
+            '<template><div role="region" @click="go" @keydown="go">Click</div></template>\n',
+        ),
+        (
+            "v_on_click.vue",
+            '<template><span v-on:click="go">Click</span></template>\n',
+        ),
+    ],
+)
+def test_tier_a_a11y_no_static_onclick_detects_violations(
+    tmp_path: Path,
+    filename: str,
+    content: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / filename, content)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert f"{filename}:1: [a11y-no-static-onclick]" in out
+
+
+def test_tier_a_a11y_no_static_onclick_passes_when_complete_or_waived(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "clean.tsx",
+        "export const Ok = () => (\n"
+        "  <>\n"
+        '    <div role="button" onClick={() => {}} onKeyDown={() => {}}>OK</div>\n'
+        '    <span role="link" onClick={() => {}} onKeyUp={() => {}}>Link</span>\n'
+        "    // web-ui-sanity: allow a11y-no-static-onclick\n"
+        "    <div onClick={() => {}}>Waived</div>\n"
+        "  </>\n"
+        ");\n",
+    )
+    _write(
+        tmp_path / "clean.vue",
+        '<template><div role="tab" @click="select" @keyup.enter="select">Tab</div></template>\n',
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+@pytest.mark.parametrize(
+    "content_attr",
+    [
+        "width=device-width, initial-scale=1.0, user-scalable=no",
+        "width=device-width, user-scalable=0",
+        "width=device-width, initial-scale=1, maximum-scale=1",
+        "width=device-width, initial-scale=1.0, maximum-scale=1.0",
+        "width=device-width, maximum-scale=0.8",
+        "WIDTH=DEVICE-WIDTH, USER-SCALABLE=NO",
+        "width=device-width, MAXIMUM-SCALE=1.00",
+    ],
+)
+def test_tier_a_a11y_no_zoom_lock_detects_violations(
+    tmp_path: Path,
+    content_attr: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "index.html",
+        '<html lang="en"><head>'
+        f'<meta name="viewport" content="{content_attr}" />'
+        "</head><body>OK</body></html>\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "index.html:1: [a11y-no-zoom-lock]" in out
+
+
+def test_tier_a_a11y_no_zoom_lock_allows_safe_scales_and_waiver(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "safe.html",
+        '<html lang="en"><head>\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n'
+        '  <meta name="viewport" content="width=device-width, maximum-scale=1.5" />\n'
+        '  <meta name="viewport" content="width=device-width, maximum-scale=10" />\n'
+        '  <meta name="description" content="maximum-scale=1 user-scalable=no" />\n'
+        "  <!-- web-ui-sanity: allow a11y-no-zoom-lock -->\n"
+        '  <meta name="viewport" content="width=device-width, user-scalable=no" />\n'
+        "</head><body>OK</body></html>\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+def test_tier_a_a11y_no_outline_none_naked_markup(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "bad.tsx",
+        'export const Bad = () => <button className="px-2 outline-none">Go</button>;\n',
+    )
+    rc_bad = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_bad = capsys.readouterr().out
+    assert rc_bad == 1
+    assert "bad.tsx:1: [a11y-no-outline-none-naked]" in out_bad
+
+    (tmp_path / "bad.tsx").unlink()
+    _write(
+        tmp_path / "clean.tsx",
+        "export const Ok = () => (\n"
+        "  <>\n"
+        '    <button className="px-2 outline-none focus-visible:ring-2">Go</button>\n'
+        "    // web-ui-sanity: allow a11y-no-outline-none-naked\n"
+        '    <button className="outline-none">Waived</button>\n'
+        "  </>\n"
+        ");\n",
+    )
+    _write(
+        tmp_path / "clean.html",
+        '<html lang="en"><body>'
+        '<button class="outline-none focus-visible:ring-1">Go</button>'
+        "</body></html>\n",
+    )
+    rc_clean = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_clean = capsys.readouterr().out
+    assert rc_clean == 0, out_clean
+
+
+@pytest.mark.parametrize(
+    ("css_text", "expected_line"),
+    [
+        (".btn {\n  outline: none;\n}\n", 2),
+        (".btn {\n  outline: 0;\n}\n", 2),
+        (".btn {\n  outline: 0px;\n}\n", 2),
+        ('.ok:focus-visible {\n  content: "}";\n}\n.bad {\n  outline: none;\n}\n', 5),
+        (".card {\n  .inner {\n    outline: 0;\n  }\n}\n", 3),
+    ],
+)
+def test_tier_a_a11y_no_outline_none_naked_css_violations(
+    tmp_path: Path,
+    css_text: str,
+    expected_line: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "app.css", css_text)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert f"app.css:{expected_line}: [a11y-no-outline-none-naked]" in out
+
+
+def test_tier_a_a11y_no_outline_none_naked_css_nesting_strings_and_waiver(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "clean.css",
+        ".btn:focus-visible {\n"
+        "  outline: none;\n"
+        "  box-shadow: 0 0 0 2px #09f;\n"
+        "}\n"
+        ".nested {\n"
+        "  &:focus-visible {\n"
+        "    outline: 0;\n"
+        "    .child {\n"
+        '      content: "}";\n'
+        "      outline: 0px;\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+        ".str-before:focus-visible::before {\n"
+        '  content: "{ }";\n'
+        "  outline: none;\n"
+        "}\n"
+        ".waived {\n"
+        "  /* web-ui-sanity: allow a11y-no-outline-none-naked */\n"
+        "  outline: none;\n"
+        "}\n"
+        ".decimal {\n"
+        "  outline: 0.5px solid currentColor;\n"
+        "}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+@pytest.mark.parametrize(
+    "input_tag",
+    [
+        '<input id="api_key" type="text" />',
+        '<input id="k" name="secret" />',
+        '<input id="p" type="text" name="password" />',
+        '<input id="pw" name="user_passwd" />',
+        '<input id="tok" type="text" name="access-token" />',
+        '<input id="pk" name="PRIVATE_KEY" />',
+    ],
+)
+def test_tier_a_ux_no_raw_secret_input_detects_violations(
+    tmp_path: Path,
+    input_tag: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "form.html",
+        f'<html lang="en"><body><label>{input_tag}</label></body></html>\n',
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "form.html:1: [ux-no-raw-secret-input]" in out
+
+
+def test_tier_a_ux_no_raw_secret_input_avoids_false_positives_and_accepts_waiver(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "clean.tsx",
+        "export const SecretForm = ({ showPassword }: { showPassword: boolean }) => (\n"
+        "  <form>\n"
+        '    <label htmlFor="pw">Password</label>\n'
+        '    <input id="pw" name="password" type="password" />\n'
+        '    <label htmlFor="toggle">Toggle</label>\n'
+        '    <input id="toggle" name="password" type={showPassword ? "text" : "password"} />\n'
+        '    <label htmlFor="sf">Search</label>\n'
+        '    <input id="sf" name="search_secret_filter" type="text" />\n'
+        '    <label htmlFor="hint">Hint</label>\n'
+        '    <input id="hint" name="query" type="text" placeholder="Enter your api_key" />\n'
+        "    // web-ui-sanity: allow ux-no-raw-secret-input\n"
+        '    <input id="raw_key" name="api_key" type="text" aria-label="Raw key" />\n'
+        "  </form>\n"
+        ");\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
