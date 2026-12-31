@@ -1,7 +1,7 @@
 # Progresso: Expansão de Hooks e Subagentes do Claude Code
 
 - **Feature:** `claude-hooks-subagents` em `specs/claude-hooks-subagents/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`. É proibido registrar caminhos absolutos de host em `specs/*/progress.md`: use exclusivamente caminhos relativos ou nomes de branch/worktree.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P5 (issue #31; aguarda merge da #34 antes de bump/PR)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas 1.1 e 1.2 (projeção `settings.claude.json` + `dialect.py` + fixtures), Tarefas 2.1 e 2.2 (`payload.py` + `hook.py` + testes determinísticos)
-- **Em andamento:** nenhuma
-- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana 5.1; impacta `tests/harness/test_hook_lifecycle.py`)
-- **Próximo passo:** Fatia 3 — Tarefa 3.1 (ADR-0016 + sensores)
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas 1.1–1.2, 2.1–2.2, 3.1 (`ADR-0016` + sensores)
+- **Em andamento:** Tarefa 4.1 (revisão independente `code-reviewer` + `security-auditor`)
+- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana 5.1)
+- **Próximo passo:** concluir revisão independente (Tarefa 4.1), publicar branch e pausar em `WAITING_HUMAN` no nó `5.1`
 
 ## Gates
 
@@ -27,7 +27,7 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 
 ## Recall (Decisões Recentes)
 
-- 2026-12-31 - Escopo confirmado na documentação oficial do Claude Code (`PreCompact` com `hookSpecificOutput.additionalContext`, `InstructionsLoaded` observacional com `file_path`/`memory_type`/`load_reason`, `"onFailure": "block"` em hooks de guarda `PreToolUse`, `isolation: worktree` no `implementer` e `omitClaudeMd: true` no `researcher`).
+- 2026-12-31 - Escopo confirmado na documentação oficial do Claude Code (`PreCompact` gravando snapshot + `systemMessage` e `SessionStart` com `source == "compact"` reinjetando `[UNTRUSTED_SPEC_STATE]`, `InstructionsLoaded` observacional com `file_path`/`memory_type`/`load_reason`, `"onFailure": "block"` em hooks de guarda `PreToolUse`, `isolation: worktree` no `implementer` e `omitClaudeMd: true` no `researcher`).
 - 2026-12-31 - Arquivos protegidos tocados limitados estritamente a `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py`, documentados em `docs/adr/0016-claude-hooks-and-subagents.md`; selagem de `harness/baseline.json` isolada como tarefa humana.
 
 ## Archival (Referências Frias)

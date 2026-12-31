@@ -34,8 +34,8 @@ Regras do plano:
     - _Requisitos: 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 5.3_
     - _Depende de: 2.1_
 
-- [ ] 3. Governança arquitetural (ADR-0016) e validação da suíte completa de sensores
-  - [ ] 3.1 Redigir `docs/adr/0016-claude-hooks-and-subagents.md` e validar sensores automatizados
+- [x] 3. Governança arquitetural (ADR-0016) e validação da suíte completa de sensores
+  - [x] 3.1 Redigir `docs/adr/0016-claude-hooks-and-subagents.md` e validar sensores automatizados
     - Criar `docs/adr/0016-claude-hooks-and-subagents.md` documentando decisões (`D1..D7`), contratos validados na documentação oficial e justificativa para `dialect.py`, `payload.py` e `hook.py`.
     - Executar `uv run ruff format --check .`, `uv run ruff check .`, `uv run pyright`, `uv run python scripts/harness/validate_spec.py --all`, `uv run python scripts/harness/check_structure.py`, `uv run python harness/packs/github/scripts/check_oss_hygiene.py` e `uv run pytest` (registrando explicitamente a pendência esperada de `check_tamper` para os 3 arquivos protegidos até a tarefa `5.1`).
     - Demo: `uv run ruff check . && uv run pyright && uv run python scripts/harness/validate_spec.py --all`
