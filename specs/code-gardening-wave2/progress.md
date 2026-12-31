@@ -1,14 +1,15 @@
 # Progresso: code-gardening-wave2
 
-- **Fase atual:** Gate 4 (Implement) — tarefa humana `2.2` concluída (`harness/baseline.json` selada); executando `verify.py` completo e reconfirmação do `code-reviewer`
+- **Fase atual:** Concluída — `verify.py` completo e revisão independente aprovados
 - **Branch:** `feat/code-gardening-wave2`
 - **Issue:** `#12`
+- **Revisão independente (`code-reviewer` + `security-auditor`):** `VEREDITO: PASS`
 
 ## Gates
 - [x] Gate 1 (Specify): `requirements.md` + `SPEC VALID` (aprovado pela sessão principal)
 - [x] Gate 2 (Design): `design.md` (`## Segurança`) + revisão externa de conhecimento (`APROVADO COM AJUSTES`, 3 ajustes incorporados) + `SPEC VALID`
 - [x] Gate 3 (Tasks): `tasks.md` + `SPEC VALID` (aprovado pela sessão principal)
-- [x] Gate 4 (Implement): tarefas `1.1..2.2` concluídas (selagem humana de `harness/baseline.json` aplicada)
+- [x] Gate 4 (Implement): tarefas `1.1..2.2` concluídas, `VEREDITO: PASS` (`code-reviewer` e `security-auditor`) e `verify.py` completo verde
 
 ## Decisões e Bloqueios
 - Ajustes do Gate 2 incorporados: cores fixas em `git diff --color-moved`, `-c core.quotePath=false` + `-z` + rejeição de `--base-ref` iniciado por `-`, leitura anti-TOCTOU (`O_NOFOLLOW` + `S_ISREG` + `<= 1 MiB` + `object_pairs_hook` sem chaves duplicadas), limpeza de `sitecustomize` em `finally` e clarificação `.yaml` (SHA-256) vs. `.json` (diff canônico).
