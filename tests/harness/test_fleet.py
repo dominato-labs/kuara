@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -58,8 +59,14 @@ def _make_outdated_kit_file(repo: Path, *, vendored: bool) -> None:
     if vendored:
         doctor_py = repo / ".harness" / "runtime" / "doctor.py"
         text = doctor_py.read_text(encoding="utf-8")
-        updated = text.replace(f'KIT_VERSION = "{doctor.KIT_VERSION}"', 'KIT_VERSION = "0.1.0"')
-        assert updated != text
+        updated, count = re.subn(
+            r"^KIT_VERSION(?:\s*:\s*[^=]+)?\s*=.*$",
+            'KIT_VERSION = "0.1.0"',
+            text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        assert count == 1 and updated != text
         doctor_py.write_text(updated, encoding="utf-8")
         check_tamper.write_baseline(repo)
     else:

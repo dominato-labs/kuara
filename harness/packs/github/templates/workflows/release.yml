@@ -1,0 +1,85 @@
+# Template opt-in de release automatica para repositorios consumidores do harness.
+# Para adotar, copie este arquivo para `.github/workflows/release.yml` e ajuste `env:` se necessario.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pyproject.toml
+      - CHANGELOG.md
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Publish the GitHub Release as a draft"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_NOTES_SCRIPT: .harness/policies/release/scripts/extract_release_notes.py
+      # "true" = sempre rascunho; "false" = publicado (o input `draft` so forca rascunho).
+      RELEASE_DEFAULT_DRAFT: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Extract version and release notes
+        id: notes
+        run: python3 "$RELEASE_NOTES_SCRIPT" --output "$RUNNER_TEMP/release-notes.md" --github-output "$GITHUB_OUTPUT"
+
+      - name: Create annotated tag and GitHub Release (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          # VERSION is SemVer-validated by extract_release_notes.py, so jq interpolation is safe.
+          existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"${tag}\") | .id")"
+          if [ -n "${existing}" ]; then
+            echo "Release ${tag} already exists; nothing to do."
+            exit 0
+          fi
+          if ref_err="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq '.object.type + " " + .object.sha' 2>&1)"; then
+            tag_ref="${ref_err}"
+          elif [[ "${ref_err}" == *"HTTP 404"* ]]; then
+            tag_ref=""
+          else
+            echo "Cannot check tag ${tag}: ${ref_err}" >&2
+            exit 1
+          fi
+          if [ -z "${tag_ref}" ]; then
+            tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" -f tag="${tag}" -f message="Release ${tag}" -f object="${GITHUB_SHA}" -f type=commit --jq .sha)"
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${tag}" -f sha="${tag_sha}" --silent
+          else
+            read -r obj_type obj_sha <<< "${tag_ref}"
+            if [ "${obj_type}" = "tag" ]; then
+              obj_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${obj_sha}" --jq .object.sha)"
+            fi
+            if [ "${obj_sha}" != "${GITHUB_SHA}" ]; then
+              echo "Tag ${tag} points to ${obj_sha}, not ${GITHUB_SHA}; refusing to publish the release." >&2
+              exit 1
+            fi
+            echo "Tag ${tag} already exists at ${GITHUB_SHA}; publishing the missing release only."
+          fi
+          flags=()
+          # The draft input can only force a draft; RELEASE_DEFAULT_DRAFT="true" always drafts.
+          if [ "${DRAFT}" = "true" ] || [ "${RELEASE_DEFAULT_DRAFT}" = "true" ]; then flags+=(--draft); fi
+          case "${VERSION}" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "${RUNNER_TEMP}/release-notes.md" "${flags[@]}"
