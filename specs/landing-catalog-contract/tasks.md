@@ -1,7 +1,7 @@
 # Plano de Tarefas: Contrato v1 do Catálogo Público da Landing (`landing-catalog-contract`)
 
-- [ ] 1. Contrato JSON Schema Draft 2020-12 e Validador `stdlib-only`
-  - [ ] 1.1 Criar `contracts/catalog.v1.schema.json` (Draft 2020-12 com `additionalProperties: false` nos objetos raiz/diretos e `unevaluatedProperties: false` nos `*Item` compostos via `allOf` + `#/$defs/baseItem`), implementar o validador `stdlib-only` em `tools/public_catalog.py` (com rejeição de `bool` em `integer`/`number`, distinção `bool`/`int` em `uniqueItems`, paridade ECMA-262 para `$` sem aceitar `\n` final, bloqueio *fail-closed* de `$ref` externo e `format: "uri"` restrito a `https://` via `urlsplit`) e escrever testes unitários e negativos parametrizados (TDD Red -> Green) em `tests/harness/test_public_catalog.py`.
+- [x] 1. Contrato JSON Schema Draft 2020-12 e Validador `stdlib-only`
+  - [x] 1.1 Criar `contracts/catalog.v1.schema.json` (Draft 2020-12 com `additionalProperties: false` nos objetos raiz/diretos e `unevaluatedProperties: false` nos `*Item` compostos via `allOf` + `#/$defs/baseItem`), implementar o validador `stdlib-only` em `tools/public_catalog.py` (com rejeição de `bool` em `integer`/`number`, distinção `bool`/`int` em `uniqueItems`, paridade ECMA-262 para `$` sem aceitar `\n` final, bloqueio *fail-closed* de `$ref` externo e `format: "uri"` restrito a `https://` via `urlsplit`) e escrever testes unitários e negativos parametrizados (TDD Red -> Green) em `tests/harness/test_public_catalog.py`.
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 4.1, 4.3_
     - _Verificação:_ `uv run pytest tests/harness/test_public_catalog.py -q && uv run python scripts/harness/verify.py --fast`
 
