@@ -36,7 +36,7 @@
   - Implementar `resolve_kit_version` em `scripts/harness/doctor.py`, atualizar `scripts/harness/fleet.py`, remover exigência de literal em `doctor.py` de `harness/policies/release/scripts/check_changelog.py` preservando demais manifestos, e registrar `docs/adr/0013-decouple-version-from-protected-harness.md`.
   - **Verificação:** `uv run pytest -q tests/harness/test_doctor.py tests/harness/test_fleet.py tests/harness/test_pack_release_craft.py tests/harness/test_readme_sync.py tests/harness/test_version_sync.py && uv run pyright`
 
-- [ ] 6. Selar `harness/baseline.json` após autorização do dono
+- [x] 6. Selar `harness/baseline.json` após autorização do dono
   - _Requisitos: 5.3, 6.4_
   - _Depende de: 5_
   - _Executor: humano_
