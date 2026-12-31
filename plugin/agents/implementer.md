@@ -3,6 +3,7 @@ name: implementer
 description: "Implementador que executa exatamente uma tarefa aprovada por vez, com testes escritos antes, mudança cirúrgica e verify --fast verde antes de seguir. Use ao executar uma tarefa do tasks.md de uma spec aprovada ou uma tarefa pequena e bem delimitada."
 subagent: true
 mainAgent: false
+commandExecutionPolicy: sandbox
 tools: [read_file, edit_file, write_file, run_command, manage_task]
 ---
 

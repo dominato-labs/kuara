@@ -4,6 +4,20 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.18.0] - 2026-12-31
+
+### Adicionado
+
+- **Rebalanceamento de primitivas do Google Antigravity (`scripts/harness/dialect.py`, `plugin/agents/*.md`, `docs/agent-setup.md`, `docs/adr/0018-antigravity-primitives-rebalance.md`):**
+  - Formaliza em `scripts/harness/dialect.py` as constantes oficiais do frontmatter de subagentes do Antigravity (`ANTIGRAVITY_COMMAND_EXECUTION_POLICIES`, `ANTIGRAVITY_AGENT_FRONTMATTER_KEYS` com as 14 chaves documentadas e `ANTIGRAVITY_AGENT_FRONTMATTER_MODELS`) e a propriedade `AntigravityDialect.subagent_command_execution_policy` (`off` para `researcher` e `planner`; `sandbox` para `implementer`, `code-reviewer` e `security-auditor`; vedados `eager` e `auto`).
+  - Declara `commandExecutionPolicy` nos 5 subagentes nativos em `plugin/agents/*.md`, preservado na projeção Antigravity e omitido em `.claude/agents/*.md` via `ClaudeDialect.transform_agent`.
+  - Documenta em `docs/agent-setup.md` a disponibilidade oficial de modelos por plano (`Gemini Helium` em todos os planos; modelos nomeados `Gemini 3.x Flash` e `Gemini 3.1 Pro` restritos ao plano Enterprise), os 3 domínios distintos de `model` (frontmatter, `invoke_subagent` e `run_workflow`) e a matriz de `commandExecutionPolicy`, acompanhados de `docs/adr/0018-antigravity-primitives-rebalance.md` e testes determinísticos offline em `tests/harness/test_dialect.py`.
+
+### Alterado
+
+- **Liberação controlada de `/run-workflow` estritamente `read-only` (`plugin/rules/behavior.md`, `plugin/skills/ecosystem-audit-triage/SKILL.md`):** autoriza `/run-workflow` exclusivamente para fan-out somente leitura com `type_name="researcher"` (vedado `type_name="self"`), `workspace="inherit"`, saída em JSON Schema, modelo leve e `with_budget` com callable e 3 limites obrigatórios (`max_tokens`, `max_agents`, `max_seconds`, observando `cache_read_tokens` e proibindo engolir `BudgetExceeded`/`asyncio.CancelledError`), mantendo a vedação à escrita concorrente no mesmo módulo e a `/swarm` mutante.
+- **Bump sincronizado para `0.18.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.17.0] - 2026-12-31
 
 ### Adicionado

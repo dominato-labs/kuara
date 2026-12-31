@@ -1602,3 +1602,214 @@ def test_check_claude_agents_accepts_isolation_and_omit_claude_md(tmp_path: Path
     assert impl_meta is not None and impl_meta.get("isolation") == "worktree"
     assert res_meta is not None and res_meta.get("omitClaudeMd") == "true"
     assert check_structure.check_claude_agents(tmp_path) == []
+
+
+# --- Antigravity frontmatter schema & commandExecutionPolicy (antigravity-rebalance, 1.1-1.3) ---
+
+
+def test_antigravity_frontmatter_schema_and_policy_constants() -> None:
+    ag = dialect.get_dialect("antigravity")
+    assert isinstance(ag, dialect.AntigravityDialect)
+
+    assert (
+        frozenset({"off", "auto", "eager", "sandbox"})
+        == dialect.ANTIGRAVITY_COMMAND_EXECUTION_POLICIES
+    )
+    expected_keys = frozenset(
+        {
+            "name",
+            "description",
+            "tools",
+            "excludeDefaultComponents",
+            "mainAgent",
+            "subagent",
+            "model",
+            "commandExecutionPolicy",
+            "mcpServers",
+            "skills",
+            "plugins",
+            "rules",
+            "agents",
+            "hooks",
+        }
+    )
+    assert expected_keys == dialect.ANTIGRAVITY_AGENT_FRONTMATTER_KEYS
+    assert len(dialect.ANTIGRAVITY_AGENT_FRONTMATTER_KEYS) == 14
+    assert frozenset({"inherit", "flash", "pro"}) == dialect.ANTIGRAVITY_AGENT_FRONTMATTER_MODELS
+
+    policies = ag.subagent_command_execution_policy
+    assert isinstance(policies, MappingProxyType)
+    assert dict(policies) == {
+        "researcher": "off",
+        "planner": "off",
+        "implementer": "sandbox",
+        "code-reviewer": "sandbox",
+        "security-auditor": "sandbox",
+    }
+    assert "eager" not in policies.values()
+    assert "auto" not in policies.values()
+
+
+def test_plugin_agents_antigravity_frontmatter_and_command_execution_policy() -> None:
+    ag = dialect.get_dialect("antigravity")
+    assert isinstance(ag, dialect.AntigravityDialect)
+
+    agent_files = sorted((REPO_ROOT / "plugin" / "agents").glob("*.md"))
+    assert len(agent_files) == 5
+
+    for agent_file in agent_files:
+        text = agent_file.read_text(encoding="utf-8")
+        frontmatter = check_structure.parse_front_matter(text)
+        assert frontmatter is not None, f"{agent_file.name}: missing frontmatter"
+
+        unknown_keys = set(frontmatter) - dialect.ANTIGRAVITY_AGENT_FRONTMATTER_KEYS
+        assert not unknown_keys, f"{agent_file.name}: unknown frontmatter keys {unknown_keys}"
+        assert "mcpServers" not in frontmatter, f"{agent_file.name}: must not declare mcpServers"
+
+        if "model" in frontmatter:
+            assert frontmatter["model"] in dialect.ANTIGRAVITY_AGENT_FRONTMATTER_MODELS, (
+                f"{agent_file.name}: invalid model {frontmatter['model']!r}"
+            )
+
+        agent_name = frontmatter["name"]
+        policy = frontmatter.get("commandExecutionPolicy")
+        expected_policy = ag.subagent_command_execution_policy[agent_name]
+        assert policy not in {"eager", "auto"}, (
+            f"{agent_file.name}: forbidden commandExecutionPolicy {policy!r}"
+        )
+        assert policy == expected_policy, (
+            f"{agent_file.name}: expected commandExecutionPolicy "
+            f"{expected_policy!r}, got {policy!r}"
+        )
+
+
+def test_provider_agent_projection_preserves_or_omits_command_execution_policy() -> None:
+    ag = dialect.get_dialect("antigravity")
+    cl = dialect.get_dialect("claude")
+    assert isinstance(ag, dialect.AntigravityDialect)
+    assert isinstance(cl, dialect.ClaudeDialect)
+
+    agent_files = sorted((REPO_ROOT / "plugin" / "agents").glob("*.md"))
+    assert len(agent_files) == 5
+
+    for agent_file in agent_files:
+        name = agent_file.stem
+        text = agent_file.read_text(encoding="utf-8")
+
+        ag_projected = ag.transform_agent(name, text)
+        ag_frontmatter = check_structure.parse_front_matter(ag_projected)
+        assert ag_frontmatter is not None, f"{name}: Antigravity projection missing frontmatter"
+        assert "commandExecutionPolicy" in ag_frontmatter, (
+            f"{name}: Antigravity projection omitted commandExecutionPolicy"
+        )
+        assert (
+            ag_frontmatter["commandExecutionPolicy"] == ag.subagent_command_execution_policy[name]
+        )
+
+        cl_projected = cl.transform_agent(name, text)
+        cl_frontmatter = check_structure.parse_front_matter(cl_projected)
+        assert cl_frontmatter is not None, f"{name}: Claude projection missing frontmatter"
+        assert "commandExecutionPolicy" not in cl_frontmatter, (
+            f"{name}: Claude projection leaked commandExecutionPolicy"
+        )
+
+
+# --- Readonly /run-workflow policy, docs & ADR-0018 (antigravity-rebalance, 2.1-2.3, 3.1) ---
+
+
+def test_behavior_rule_authorizes_readonly_run_workflow_only() -> None:
+    text = (REPO_ROOT / "plugin" / "rules" / "behavior.md").read_text(encoding="utf-8")
+    assert len(text.encode("utf-8")) < 24000
+    for token in (
+        "/run-workflow",
+        "read-only",
+        'type_name="researcher"',
+        'type_name="self"',
+        'workspace="inherit"',
+        "with_budget",
+        "max_tokens",
+        "max_agents",
+        "max_seconds",
+        "cache_read_tokens",
+        "BudgetExceeded",
+        "asyncio.CancelledError",
+        "flash",
+        "flash_lite",
+        "JSON Schema",
+    ):
+        assert token in text, f"plugin/rules/behavior.md missing required token: {token}"
+
+    lower = text.lower()
+    assert 'proibindo `type_name="self"`' in lower or 'proibido `type_name="self"`' in lower
+    assert "escrita concorrente" in lower
+    assert "`1` `implementer`" in text
+
+
+def test_ecosystem_audit_triage_recommends_readonly_run_workflow() -> None:
+    skill_path = REPO_ROOT / "plugin" / "skills" / "ecosystem-audit-triage" / "SKILL.md"
+    text = skill_path.read_text(encoding="utf-8")
+    for token in (
+        "/run-workflow",
+        "read-only",
+        'type_name="researcher"',
+        'type_name="self"',
+        'workspace="inherit"',
+        "with_budget",
+        "max_tokens",
+        "max_agents",
+        "max_seconds",
+        "BudgetExceeded",
+        "asyncio.CancelledError",
+        "cache_read_tokens",
+        "flash",
+    ):
+        assert token in text, f"{skill_path.name} missing required token: {token}"
+
+    lower = text.lower()
+    assert 'proibindo `type_name="self"`' in lower or 'proibido `type_name="self"`' in lower
+    assert "/swarm" in text and "mutante" in lower
+    assert "proibido editar arquivos" in lower
+
+
+def test_agent_setup_documents_antigravity_models_policy_and_run_workflow() -> None:
+    text = (REPO_ROOT / "docs" / "agent-setup.md").read_text(encoding="utf-8")
+    for token in (
+        "Gemini Helium",
+        "todos os planos",
+        "Enterprise",
+        ".agents/agents/*.md",
+        "invoke_subagent",
+        "run_workflow",
+        "commandExecutionPolicy",
+        "off",
+        "sandbox",
+        "eager",
+        "auto",
+        "/run-workflow",
+        "read-only",
+        'type_name="researcher"',
+        'type_name="self"',
+        'workspace="inherit"',
+        "with_budget",
+    ):
+        assert token in text, f"docs/agent-setup.md missing required token: {token}"
+
+    assert "Gemini 3.8 Flash" in text or "Gemini 3.x Flash" in text
+
+
+def test_adr_0018_present_with_required_sections() -> None:
+    adr_path = REPO_ROOT / "docs" / "adr" / "0018-antigravity-primitives-rebalance.md"
+    assert adr_path.is_file(), f"Missing ADR: {adr_path}"
+    text = adr_path.read_text(encoding="utf-8")
+    for token in (
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        "### Alternativas descartadas",
+        "scripts/harness/dialect.py",
+        "harness/baseline.json",
+        "commandExecutionPolicy",
+        "/run-workflow",
+        "Gemini Helium",
+    ):
+        assert token in text, f"{adr_path.name} missing required token: {token}"

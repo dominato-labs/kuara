@@ -58,6 +58,41 @@ O normalizador `scripts/harness/payload.py` mapeia ferramentas de invocação e 
    - **Claude Code (`Agent`, `Task`):** subagentes nativos (`general-purpose`, `Explore`, `Plan`, `claude`) exigem modelo leve explícito (`sonnet` ou `haiku`); modelo ausente ou pesado (`fable`, `opus`, `pro`, `inherit`) resulta em bloqueio com código de saída `2` e motivo em `stderr`.
    - **Falha Fechada:** payload sem tipo identificável (ou `swarm` sem ação) gera erro de leitura (`PayloadError`) e encerra com bloqueio determinístico em menos de 100 ms sem chamadas de rede. Detalhes em [ADR-0001](adr/0001-kuara-bootstrap-and-tamper-baseline.md) e [ADR-0003](adr/0003-context-profiles-packs-and-mcp-governance.md).
 
+## Modelos, `commandExecutionPolicy` e `/run-workflow` (Doc Oficial)
+
+Referência verificada na documentação oficial do Google Antigravity (`antigravity.google/docs/models`, `antigravity.google/docs/subagents` e `antigravity.google/docs/dynamic-workflows`).
+
+### Disponibilidade de modelos por plano
+
+- **Disponível em todos os planos (Free, Plus, Pro, Ultra e Enterprise):** `Gemini Helium` (executor padrão do `Orchestrator`) e `Gemini Hydrogen`.
+- **Restritos ao plano Enterprise:** modelos nomeados `Gemini 3.8 Flash`, `Gemini 3.7 Flash`, `Gemini 3.6 Flash` e `Gemini 3.1 Pro` (não use `Gemini 3.x Flash` como padrão em templates multi-plano).
+
+### Os 3 domínios distintos de `model`
+
+| Domínio | Valores aceitos | Observação |
+| :--- | :--- | :--- |
+| Frontmatter `.agents/agents/*.md` | `inherit` \| `flash` \| `pro` | Aceita apenas os 3 tiers de frontmatter; chaves desconhecidas são descartadas silenciosamente. |
+| `invoke_subagent(Model=...)` | `inherit` \| `flash_lite` \| `flash` \| `pro` \| nome explícito (ex.: `Gemini Helium (High)`) | Suporta nomes explícitos de runtime conforme o plano e as guardas em `subagent_routing`. |
+| `run_workflow` (`agent(model=...)`) | `"inherit"` \| `"flash_lite"` \| `"flash"` \| `"pro"` | Não aceita nomes explícitos de runtime; use `"flash"` ou `"flash_lite"` em fan-out `read-only`. |
+
+### Matriz de `commandExecutionPolicy` (`plugin/agents/*.md`)
+
+A propriedade oficial `commandExecutionPolicy` aceita `off`, `auto`, `eager` e `sandbox` (padrão `sandbox`). No kit Kûara, `eager` e `auto` são vedados:
+
+| Subagente | Política no kit | Justificativa |
+| :--- | :--- | :--- |
+| `researcher`, `planner` | `off` | Somente leitura, sem ferramenta de shell. |
+| `implementer`, `code-reviewer`, `security-auditor` | `sandbox` | Ferramenta de shell confinada à sandbox de SO. |
+
+### Política de `/run-workflow` (estritamente `read-only`)
+
+O uso de `/run-workflow` no kit é restrito a fan-out `read-only` (triagem, auditoria multi-arquivo e agregação), exigindo:
+
+- `type_name="researcher"` (ou subagente somente leitura sem ferramentas de escrita/shell e com `commandExecutionPolicy: off`), vedado `type_name="self"`;
+- `workspace="inherit"`, saída estruturada em JSON Schema e modelo leve (`"flash"`/`"flash_lite"`);
+- `with_budget(fn, max_tokens=..., max_agents=..., max_seconds=...)` com callable e os 3 limites obrigatórios (observando que `total_tokens` inclui `cache_read_tokens` e `max_tokens` só é verificado ao fim do turno; sem engolir `BudgetExceeded` ou `asyncio.CancelledError`);
+- manutenção da vedação à escrita concorrente no mesmo módulo e a `/swarm` mutante.
+
 ## Recuperação de Integridade (`30s`)
 
 Edições em módulos protegidos (`scripts/harness/hook.py`, `guards.py`, `payload.py`, `config.py`, etc.) gravam um snapshot temporário antes da escrita. Se o próximo hook falhar ao importar `hook`, `cli.py` restaura os bytes anteriores e retorna mensagem informativa bloqueando a chamada com segurança (`ADR-0008`). `scripts/harness/cli.py` é raiz de recuperação (`ADR-0009`).

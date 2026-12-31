@@ -85,6 +85,37 @@ _AG_SUBAGENT_TOOLS: dict[str, tuple[str, ...]] = {
     "code-reviewer": ("read_file", "run_command", "manage_task"),
     "security-auditor": ("read_file", "run_command", "manage_task"),
 }
+ANTIGRAVITY_COMMAND_EXECUTION_POLICIES: frozenset[str] = frozenset(
+    {"off", "auto", "eager", "sandbox"}
+)
+ANTIGRAVITY_AGENT_FRONTMATTER_KEYS: frozenset[str] = frozenset(
+    {
+        "name",
+        "description",
+        "tools",
+        "excludeDefaultComponents",
+        "mainAgent",
+        "subagent",
+        "model",
+        "commandExecutionPolicy",
+        "mcpServers",
+        "skills",
+        "plugins",
+        "rules",
+        "agents",
+        "hooks",
+    }
+)
+ANTIGRAVITY_AGENT_FRONTMATTER_MODELS: frozenset[str] = frozenset({"inherit", "flash", "pro"})
+_AG_SUBAGENT_COMMAND_EXECUTION_POLICY: Mapping[str, str] = MappingProxyType(
+    {
+        "researcher": "off",
+        "planner": "off",
+        "implementer": "sandbox",
+        "code-reviewer": "sandbox",
+        "security-auditor": "sandbox",
+    }
+)
 
 # Claude Code constants (promoted from tools/claude_dialect.py, ADR-0033 / ADR-0075).
 CLAUDE_HOOKS_REL = ".claude/settings.json"
@@ -484,6 +515,10 @@ class AntigravityDialect:
     @property
     def subagent_tools(self) -> Mapping[str, tuple[str, ...]]:
         return _AG_SUBAGENT_TOOLS
+
+    @property
+    def subagent_command_execution_policy(self) -> Mapping[str, str]:
+        return _AG_SUBAGENT_COMMAND_EXECUTION_POLICY
 
     def load(self, data: bytes) -> dict[str, object]:
         return _load_json_object(

@@ -4,6 +4,7 @@ description: "Auditor de segurança somente leitura do diff. Varre segredos, ide
 subagent: true
 mainAgent: false
 model: inherit
+commandExecutionPolicy: sandbox
 tools: [read_file, run_command, manage_task]
 ---
 

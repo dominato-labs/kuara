@@ -4,6 +4,7 @@ description: "Auditor independente de código baseado em evidências. Executa se
 subagent: true
 mainAgent: false
 model: inherit
+commandExecutionPolicy: sandbox
 tools: [read_file, run_command, manage_task]
 ---
 
