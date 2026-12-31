@@ -14,10 +14,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
 - **Issue:** `dominato-labs/kuara#10`
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`APPROVED`), Gate 3 (`SPEC VALID`) e Tarefa `1.1` (schema Draft 2020-12 + validador `stdlib-only` + 39 testes verdes)
-- **Em andamento:** Tarefa `2.1` (camada editorial PT-BR, gerador determinístico, `catalog.pt-BR.json` e sidecars `.sha256`)
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`APPROVED`), Gate 3 (`SPEC VALID`), Tarefa `1.1` (schema + validador) e Tarefa `2.1` (editorial PT-BR, gerador determinístico, `catalog.pt-BR.json`, sidecars `.sha256`, 44 testes verdes)
+- **Em andamento:** Tarefa `3.1` (gate `public-catalog` em `harness.toml`, ADR `0010`, bump SemVer `0.8.0 -> 0.9.0` + regeneração do catálogo)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Executar Tarefa `2.1` via `implementer` (`Gemini Helium (High)`), validar `verify --fast` e fazer commit atômico
+- **Próximo passo:** Executar Tarefa `3.1` via `implementer` (`Gemini Helium (High)`), validar sensores e pausar antes do nó humano `3.2` (`check_tamper.py --update`) para auditoria independente e push
 
 ## Gates
 
