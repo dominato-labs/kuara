@@ -4,6 +4,17 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.10.0] - 2026-12-31
+
+### Adicionado
+
+- **Gate diferencial AST `py-code-hygiene` no pack `python` (`harness/packs/python/scripts/check_python_hygiene.py`):** adiciona analisador `100% stdlib-only` (`Python >= 3.11`, zero imports de `scripts/harness/`, `find_root` autocontido para `SOURCE_LAYOUT`, `Thin-Repo` e `--vendored`) em modo ratchet diferencial via `git diff -U0` (com mapeamento de renomeações e arquivos novos *untracked*), modos `--all` e `--emit-sensor-report <path>` (JSON atômico `<= 1 MiB` compatível com `health_metrics.parse_sensor_report`) e `6` regras AST (`unjustified-cast`, `opaque-dict-boundary`, `cycle-hiding-import`, `function-complexity-ratchet`, `function-args-ratchet`, `private-port-protocol`) cobrindo `FunctionDef` e `AsyncFunctionDef`, com suíte determinística offline em `tests/harness/test_check_python_hygiene.py`.
+
+### Alterado
+
+- **Pack `python`, catálogo e Regra do Escoteiro Local (`9 -> 10` gates):** registra `py-code-hygiene` em `harness/packs/python/pack.toml` (`group = "stack"`, `fast = true`, `timeout = 120`, `requires_glob = "**/*.py"`), atualiza `docs/CATALOG.md`, regenera `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`), atualiza os testes de contrato (`tests/harness/test_profiles.py`, `tests/harness/test_pack_python.py`, `tests/harness/test_check_structure.py`) e documenta a Regra do Escoteiro Local (`> 500` LOC no arquivo ou `> 80` LOC / `> 8` parâmetros na função) em `plugin/rules/behavior.md`, `plugin/agents/implementer.md`, `plugin/agents/code-reviewer.md`, `plugin/skills/review/SKILL.md` (`<= 5.000 B` LF) e `harness/packs/python/rules/python.md`.
+- **Bump sincronizado para `0.10.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `contracts/catalog.pt-BR.json` (com sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.9.0] - 2026-12-31
 
 ### Adicionado
