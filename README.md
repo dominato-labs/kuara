@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-banner-light.svg">
+    <img alt="Kûara — Harness de engenharia de software open source para Google Antigravity e Claude Code" src="docs/assets/readme-banner-light.svg" width="100%">
+  </picture>
+</p>
+
 # Kûara (`kuara`)
 
 Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.8.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
