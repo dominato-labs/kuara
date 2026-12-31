@@ -33,7 +33,7 @@ Todo `PASS` exige evidência computacional verificável: saída real de comando 
 1. **Sensores (pare se algum falhar).** `python scripts/harness/verify.py` quando o kit local existir; caso contrário, a suíte de testes, lint e tipos do projeto. Spec relacionada: `python scripts/harness/validate_spec.py specs/<feature>` (esperado `SPEC VALID`). Segredos: `python scripts/harness/check_secrets.py`, ou o `check_secrets.py` da pasta `scripts` do plugin sem kit local (esperado `SECRET SCAN PASSED`). Sensor vermelho é achado `blocker`.
 2. **Perímetro.** `git status` e `git diff --stat` contra o pedido ou `tasks.md`; depois `git diff` completo, arquivo por arquivo.
 3. **Checklist.**
-   - Escopo estrito: nada não solicitado, nenhuma refatoração paralela.
+   - Escopo estrito: nada não solicitado, nenhuma refatoração paralela. Pela **Regra do Escoteiro Local**, isolar lógica nova em submódulo ou helper coeso quando o arquivo-alvo tiver `> 500` LOC ou a função-alvo tiver `> 80` LOC ou `> 8` parâmetros não é extrapolação de escopo; rejeite protocolos privados duplicados e *lazy imports* camuflando ciclos.
    - Rastreabilidade: cada critério de aceite tem teste que falharia sem a mudança; requisito sem teste é `blocker`.
    - Simplicidade e mudança cirúrgica: sem abstração prematura, configuração excessiva ou churn cosmético.
    - Testes: sem rede, relógio real ou `sleep`; nenhum `skip` ou `noqa` sem justificativa escrita; regressão para bug corrigido.

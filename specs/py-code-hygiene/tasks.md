@@ -13,7 +13,7 @@
   - _Requisitos: 1.2, 4.3, 5.3_
   - _Depende de: 1_
 
-- [ ] 3. Documentar a Regra do Escoteiro Local no plugin e no pack `python` com testes de conformidade
+- [x] 3. Documentar a Regra do Escoteiro Local no plugin e no pack `python` com testes de conformidade
   - Adicionar testes em `tests/harness/test_check_python_hygiene.py` validando a presença da Regra do Escoteiro Local (`> 500` LOC, `> 80` LOC / `> 8` parâmetros, não extrapolação de escopo na revisão, proibição de protocolos privados duplicados e lazy imports de ciclo), a presença de `py-code-hygiene` e marcadores em `harness/packs/python/rules/python.md`, e o orçamento `plugin/skills/review/SKILL.md <= 5.000` bytes LF.
   - Atualizar `plugin/rules/behavior.md`, `plugin/agents/implementer.md`, `plugin/agents/code-reviewer.md`, `plugin/skills/review/SKILL.md` e `harness/packs/python/rules/python.md` mantendo limites de `check_structure.py` e paridade multi-provedor.
   - Demo/Verificação: `uv run python scripts/harness/check_structure.py && uv run pytest tests/harness/test_check_python_hygiene.py -q && uv run python scripts/harness/verify.py --fast`

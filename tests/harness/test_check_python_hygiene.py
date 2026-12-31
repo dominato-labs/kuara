@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -637,3 +638,42 @@ def test_oversized_file_fails_exit_2(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, {"src/pkg/huge.py": huge})
     proc = _run_gate(repo, "--all")
     assert proc.returncode == 2, proc.stdout + proc.stderr
+
+
+def test_local_boy_scout_rule_documented_in_plugin_and_pack() -> None:
+    targets = (
+        "plugin/rules/behavior.md",
+        "plugin/agents/implementer.md",
+        "plugin/agents/code-reviewer.md",
+        "plugin/skills/review/SKILL.md",
+        "harness/packs/python/rules/python.md",
+    )
+    for rel in targets:
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "Regra do Escoteiro Local" in text, rel
+        assert re.search(r">\s*500`?\s+LOC", text), f"missing 500 LOC threshold in {rel}"
+        assert re.search(r">\s*80`?\s+LOC", text), f"missing 80 LOC threshold in {rel}"
+        assert re.search(r">\s*8`?\s+parâmetros", text), f"missing 8 parâmetros threshold in {rel}"
+        lower = text.lower()
+        assert "protocolos privados duplicados" in lower, rel
+        assert re.search(r"lazy imports?[^\n]*ciclos?", lower), rel
+
+    for rel in ("plugin/agents/code-reviewer.md", "plugin/skills/review/SKILL.md"):
+        lower = (REPO_ROOT / rel).read_text(encoding="utf-8").lower()
+        assert "extrapolação de escopo" in lower, rel
+
+    py_rule = (REPO_ROOT / "harness/packs/python/rules/python.md").read_text(encoding="utf-8")
+    assert "`py-code-hygiene`" in py_rule
+    assert "# type-escape:" in py_rule
+    assert "# lazy-import:" in py_rule
+
+
+def test_doc_and_rule_size_budgets_and_lf() -> None:
+    review_skill_raw = (REPO_ROOT / "plugin/skills/review/SKILL.md").read_bytes()
+    assert b"\r\n" not in review_skill_raw
+    assert len(review_skill_raw) <= 5_000
+
+    for rel in ("plugin/rules/behavior.md", "harness/packs/python/rules/python.md"):
+        raw = (REPO_ROOT / rel).read_bytes()
+        assert b"\r\n" not in raw
+        assert len(raw) < 24_000
