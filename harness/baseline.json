@@ -19,7 +19,7 @@
     "scripts/harness/check_untrusted.py": "cc2a3a1044de5f0d31c51e9db0c152c441750e40d8f8604245f47fc4b7ad9d7b",
     "scripts/harness/cli.py": "21b5eeb046d13a6527ba7e45a1633f510d2ef5ac72e6c673e2a2b4742c954727",
     "scripts/harness/config.py": "2fe4c93009df3c82251b15ddb0c67b9a15a60529f279d47a03d404bba97a340a",
-    "scripts/harness/dialect.py": "00e1a1cd8a296cd850219cea8f93adbf1f34505685f24a8230855ba8ed83063b",
+    "scripts/harness/dialect.py": "4865d9b4d005d4ecae80b37c89249f8715b66343636cbc8ed37778051152926a",
     "scripts/harness/doctor.py": "1203e2509a5d5b4b5fc765e2ab3c5b1704774dc79fc49183f1b422277841074c",
     "scripts/harness/fleet.py": "0121d9817fb3dd05c4f7423b3a6947b612fa6c50243c16c646b2c8e24c7d8395",
     "scripts/harness/guards.py": "1d7ae153ae561d3176dbe88416e59e2e1e580201e9d7e5f0fb454520174e3c73",

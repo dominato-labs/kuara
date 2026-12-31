@@ -34,8 +34,8 @@ Regras do plano:
     - Demo: `uv run python scripts/harness/verify.py --fast && uv run pytest && uv run pyright`
     - _Requisitos: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2_
     - _Depende de: 2.1_
-- [ ] 4. Selagem humana da baseline anti-tamper
-  - [ ] 4.1 Atualizar o digest de `scripts/harness/dialect.py` em `harness/baseline.json` via `uv run python scripts/harness/check_tamper.py --update` e validar `uv run python scripts/harness/check_tamper.py`
+- [x] 4. Selagem humana da baseline anti-tamper
+  - [x] 4.1 Atualizar o digest de `scripts/harness/dialect.py` em `harness/baseline.json` via `uv run python scripts/harness/check_tamper.py --update` e validar `uv run python scripts/harness/check_tamper.py`
     - _Executor: humano_
     - Demo: `uv run python scripts/harness/check_tamper.py`
     - _Requisitos: 3.1, 3.2_
