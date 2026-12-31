@@ -15,7 +15,7 @@
   - _Depende de: 1_
   - Demo: `uv run pytest tests/harness/test_validate_spec_sidecar.py tests/harness/test_validate_spec_json.py -q && node packages/spec-board-mcp/scripts/verify.mjs`
 
-- [-] 3. Documentar o sidecar opt-in em `plugin/skills/spec-driven/` e registrar o ADR `docs/adr/0014-spec-state-sidecar-v1.md`
+- [x] 3. Documentar o sidecar opt-in em `plugin/skills/spec-driven/` e registrar o ADR `docs/adr/0014-spec-state-sidecar-v1.md`
   - Atualizar `plugin/skills/spec-driven/references/fases-e-gates.md` com o contrato e comandos CLI do sidecar, adicionar menção enxuta em `plugin/skills/spec-driven/SKILL.md` preservando `<= 5000` bytes (LF) e orçamento de frontmatter, e criar `docs/adr/0014-spec-state-sidecar-v1.md`.
   - Validar `check_structure.py`, `check_oss_hygiene.py`, `ruff`, `pyright` e suíte `pytest`.
   - _Requisitos: 5.1, 5.2, 5.3_

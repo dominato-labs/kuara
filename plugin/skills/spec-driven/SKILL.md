@@ -36,4 +36,5 @@ Consulte as referências detalhadas:
 ## Validador e Memória
 
 - **Validador:** `python scripts/harness/validate_spec.py specs/<feature>` (ou `../../scripts/validate_spec.py` sem kit local) -> `SPEC VALID`.
+- **Sidecar opt-in:** `specs/<feature>/spec-state.sidecar.json` trava `taskHash` e transições (`todo -> in_progress -> done`); veja CLI e esquema em [fases-e-gates.md](references/fases-e-gates.md).
 - **Memória:** mantenha `specs/<feature>/progress.md` enxuto no topo e leia-o primeiro ao retomar; são proibidos caminhos absolutos de host em `specs/*/progress.md` (use apenas caminhos relativos ou nomes de branch/worktree).

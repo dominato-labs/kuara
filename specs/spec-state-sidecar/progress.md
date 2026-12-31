@@ -1,7 +1,7 @@
 # Progresso: Sidecar JSON Opt-in para Transições de `tasks.md` (`spec-state.v1`)
 
 - **Feature:** `spec-state-sidecar` em `specs/spec-state-sidecar/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`. Proibido registrar caminhos absolutos de host.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1 (52 testes), tarefa 2 (224 testes Python + 70 testes/smoke `spec-board-mcp` verdes)
-- **Em andamento:** tarefa 3 (documentação em `plugin/skills/spec-driven/` e ADR `0014-spec-state-sidecar-v1.md`)
-- **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** concluir tarefa 3 via `implementer`, rodar revisão independente (`code-reviewer` + `security-auditor`) e pausar em `WAITING_HUMAN` na tarefa 4 (selagem de `harness/baseline.json`) e fila da #32
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3 (`SKILL.md` 4475 B, `STRUCTURE VALID`, ADR-0014)
+- **Em andamento:** revisão independente (`code-reviewer` + `security-auditor`)
+- **Bloqueios e anti-loop:** nenhum (aguarda selagem humana da tarefa 4 e fila de PRs da #32 para tarefa 5)
+- **Próximo passo:** concluir revisão independente, publicar branch `feat/spec-state-sidecar` e pausar em `WAITING_HUMAN` na tarefa 4 até selagem de `harness/baseline.json` e fechamento da fila da #32
 
 ## Gates
 
