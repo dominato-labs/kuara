@@ -101,6 +101,14 @@ fast = false
 timeout = 60
 
 [[gates]]
+name = "public-catalog"
+command = ["python", "tools/public_catalog.py", "--check"]
+hint = "Regenere o catalogo publico e os sidecars com `uv run python tools/public_catalog.py --write` e corrija violacoes de esquema ou metadados editoriais."
+group = "harness"
+fast = true
+timeout = 60
+
+[[gates]]
 name = "spec-board-mcp"
 command = ["node", "packages/spec-board-mcp/scripts/verify.mjs"]
 hint = "Corrija erros de tipagem, build, seguranca ou smoke em `packages/spec-board-mcp/`."

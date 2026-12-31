@@ -1,7 +1,7 @@
 # Progresso: landing-catalog-contract
 
 - **Feature:** `landing-catalog-contract` em `specs/landing-catalog-contract/`
-- **Fase atual:** Tasks -> Implement (Gate 3 validado; iniciando Gate 4)
+- **Fase atual:** Implement -> WAITING_HUMAN (Tarefa `3.2`: selagem de `harness/baseline.json`)
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas econômicas; decisões consolidadas vivem em `design.md` e `docs/adr/`.
@@ -14,10 +14,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
 - **Issue:** `dominato-labs/kuara#10`
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`APPROVED`), Gate 3 (`SPEC VALID`), Tarefa `1.1` (schema + validador) e Tarefa `2.1` (editorial PT-BR, gerador determinístico, `catalog.pt-BR.json`, sidecars `.sha256`, 44 testes verdes)
-- **Em andamento:** Tarefa `3.1` (gate `public-catalog` em `harness.toml`, ADR `0010`, bump SemVer `0.8.0 -> 0.9.0` + regeneração do catálogo)
+- **Concluído:** Gates 1, 2 e 3 (`SPEC VALID` + aprovação humana Gate 2) e todas as tarefas de agente (`1.1`, `2.1`, `3.1`)
+- **Em andamento:** `WAITING_HUMAN` na Tarefa `3.2` (`uv run python scripts/harness/check_tamper.py --update` por causa de `KIT_VERSION = "0.9.0"` em `scripts/harness/doctor.py`); executando `verify.py` completo e auditorias independentes (`code-reviewer` + `security-auditor`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Executar Tarefa `3.1` via `implementer` (`Gemini Helium (High)`), validar sensores e pausar antes do nó humano `3.2` (`check_tamper.py --update`) para auditoria independente e push
+- **Próximo passo:** Concluir auditorias independentes, fazer push de `feat/public-catalog-contract` e devolver comando de selagem humana + resumo para aprovação de PR
 
 ## Gates
 
