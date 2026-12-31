@@ -11,7 +11,7 @@
 - [x] Gate 1 (`Specify`): `requirements.md` validado com `SPEC VALID`
 - [x] Gate 2 (`Design` + `## Segurança`): `design.md` validado com `SPEC VALID` + parecer Bibliotecário (`APROVADO COM AJUSTES`, ajustes incorporados) + aprovação humana explícita (`APROVO`)
 - [x] Gate 3 (`Tasks`): `tasks.md` validado com `SPEC VALID`
-- [-] Gate 4 (`Implement`): tarefa 1 concluída (`check_python_hygiene.py` + `test_check_python_hygiene.py`); próximo passo: tarefa 2 (registrar em `pack.toml`, `docs/CATALOG.md` e testes de contrato)
+- [-] Gate 4 (`Implement`): tarefas 1 e 2 concluídas (`check_python_hygiene.py` + `test_check_python_hygiene.py`, registro de `py-code-hygiene` em `pack.toml`, `docs/CATALOG.md` e testes de contrato); próximo passo: tarefa 3 (documentar Regra do Escoteiro Local no plugin e em `rules/python.md`)
 
 ## Decisões Registradas
 - Escopo 100% disjunto da `#10` em paralelo: zero edição em `contracts/`, `harness.toml`, `CHANGELOG.md`, `harness/baseline.json` e `scripts/harness/cli.py`.
