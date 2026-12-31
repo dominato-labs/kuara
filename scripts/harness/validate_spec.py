@@ -55,11 +55,13 @@ Exit code: 0 when every spec is valid, 1 otherwise (usage errors included).
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
 import os
 import re
+import stat
 import sys
 import tempfile
 import tomllib
@@ -81,6 +83,22 @@ ECOSYSTEM_INDEX_REL = Path("docs") / "context" / "ecosystem-contracts.md"
 ECOSYSTEM_INDEX_MARKER = "<!-- generated-by: ai-harness -->"
 SCHEMA_VERSION_META = "xrepo-spec-meta-v1"
 SCHEMA_VERSION_LOCK = "xrepo-lock-v1"
+SPEC_SIDECAR_FILENAME = "spec-state.sidecar.json"
+SCHEMA_VERSION_SIDECAR = 1
+SIDECAR_KIND = "spec-state-sidecar.v1"
+MAX_SIDECAR_BYTES = 65536
+MAX_SIDECAR_TRANSITIONS = 32
+SIDECAR_ROOT_KEYS: frozenset[str] = frozenset({"schemaVersion", "kind", "feature", "tasks"})
+SIDECAR_TASK_KEYS: frozenset[str] = frozenset({"status", "taskHash", "transitions"})
+SIDECAR_VALID_STATUSES: frozenset[str] = frozenset({"todo", "in_progress", "done"})
+ALLOWED_TASK_TRANSITIONS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("todo", "in_progress"),
+        ("in_progress", "done"),
+        ("in_progress", "todo"),
+    }
+)
+SHA256_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 BOM = "\ufeff"
 EXCERPT_CHARS = 100
 
@@ -1058,6 +1076,276 @@ def _read_checked_json_file(
     if not isinstance(parsed, dict):
         return [f"{where}: root JSON value must be an object"], None
     return [], cast(dict[str, object], parsed)
+
+
+def _task_markdown_status(task: Task) -> str:
+    if task.state in ("x", "X"):
+        return "done"
+    if task.state in ("-", "~"):
+        return "in_progress"
+    return "todo"
+
+
+def compute_task_hash(task: Task) -> str:
+    """Compute canonical SHA-256 taskHash independent of checkbox state."""
+    payload = {
+        "id": task.task_id,
+        "title": " ".join(task.title.split()),
+        "optional": task.optional,
+        "executor": task.executor,
+        "requirements": [ref.target for ref in task.requirements],
+        "dependsOn": [ref.target for ref in task.depends_on],
+        "demo": " ".join(task.demo.split()) if task.demo is not None else None,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
+    return f"sha256:{hashlib.sha256(raw).hexdigest()}"
+
+
+def _read_checked_sidecar_json(
+    path: Path, root: Path, where: str
+) -> tuple[list[str], dict[str, object] | None]:
+    if path.is_symlink() or os.path.islink(path) or _has_symlink_between(root, path):
+        return [f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` or parent is not allowed"], None
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(root.resolve())
+    except (OSError, ValueError):
+        return [f"{where}: path escapes repository root"], None
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            return [f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` is not allowed"], None
+        return [f"{where}: unreadable sidecar file"], None
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return [f"{where}: must be a regular file"], None
+        if st.st_size > MAX_SIDECAR_BYTES:
+            return [f"{where}: exceeds {MAX_SIDECAR_BYTES} byte limit"], None
+        chunks: list[bytes] = []
+        total = 0
+        limit = MAX_SIDECAR_BYTES + 1
+        while total < limit:
+            chunk = os.read(fd, limit - total)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    except OSError:
+        return [f"{where}: unreadable sidecar file"], None
+    finally:
+        os.close(fd)
+
+    raw_bytes = b"".join(chunks)
+    if len(raw_bytes) > MAX_SIDECAR_BYTES:
+        return [f"{where}: exceeds {MAX_SIDECAR_BYTES} byte limit"], None
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return [f"{where}: not valid UTF-8 text; save it as UTF-8"], None
+    if secret_problems := _scan_secrets(raw_text, where):
+        return secret_problems, None
+    try:
+        parsed = load_json_strict(raw_text, where)
+    except (ValueError, json.JSONDecodeError) as exc:
+        return [str(exc)], None
+    if not isinstance(parsed, dict):
+        return [f"{where}: root JSON value must be an object"], None
+    return [], cast(dict[str, object], parsed)
+
+
+def validate_spec_sidecar(
+    spec_dir: Path,
+    root: Path,
+    label: str,
+    tasks: Sequence[Task] | None,
+    *,
+    relaxed_status_task_id: str | None = None,
+    relaxed_allowed_statuses: set[str] | None = None,
+) -> tuple[list[str], dict[str, object] | None]:
+    """Validate optional `specs/<feature>/spec-state.sidecar.json` against `tasks.md`."""
+    sidecar_path = spec_dir / SPEC_SIDECAR_FILENAME
+    where = f"{label}/{SPEC_SIDECAR_FILENAME}"
+    if (
+        sidecar_path.is_symlink()
+        or os.path.islink(sidecar_path)
+        or _has_symlink_between(root, sidecar_path)
+    ):
+        return [f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` or parent is not allowed"], None
+    if not sidecar_path.exists():
+        return [], None
+    if tasks is None:
+        return [f"{where}: `{SPEC_SIDECAR_FILENAME}` requires `tasks.md`"], None
+
+    read_problems, obj = _read_checked_sidecar_json(sidecar_path, root, where)
+    if read_problems or obj is None:
+        return read_problems, None
+
+    found: list[str] = []
+    extra_root = sorted(set(obj) - SIDECAR_ROOT_KEYS)
+    missing_root = sorted(SIDECAR_ROOT_KEYS - set(obj))
+    if extra_root:
+        found.append(f"{where}: unknown root key(s): {', '.join(extra_root)}")
+    if missing_root:
+        found.append(f"{where}: missing required root key(s): {', '.join(missing_root)}")
+
+    if "schemaVersion" in obj:
+        sv = obj["schemaVersion"]
+        if type(sv) is not int or sv != SCHEMA_VERSION_SIDECAR:
+            found.append(f"{where}: `schemaVersion` must be integer {SCHEMA_VERSION_SIDECAR}")
+
+    if "kind" in obj:
+        kind = obj["kind"]
+        if not isinstance(kind, str) or kind != SIDECAR_KIND:
+            found.append(f"{where}: `kind` must be `{SIDECAR_KIND}`")
+
+    expected_feature = spec_dir.resolve().name
+    if "feature" in obj:
+        feature = obj["feature"]
+        if not isinstance(feature, str) or KEBAB_RE.fullmatch(feature) is None:
+            found.append(f"{where}: `feature` must be a kebab-case string")
+        elif feature != expected_feature:
+            found.append(
+                f"{where}: `feature` mismatch (expected `{expected_feature}`, found `{feature}`)"
+            )
+
+    if "tasks" not in obj:
+        return found, obj
+    raw_tasks = obj["tasks"]
+    if not isinstance(raw_tasks, dict):
+        found.append(f"{where}: `tasks` must be a JSON object")
+        return found, obj
+
+    sidecar_tasks = cast(dict[str, object], raw_tasks)
+    tasks_by_id: dict[str, Task] = {task.task_id: task for task in tasks}
+    missing_ids = sorted(set(tasks_by_id) - set(sidecar_tasks))
+    extra_ids = sorted(set(sidecar_tasks) - set(tasks_by_id))
+    if missing_ids:
+        found.append(f"{where}: missing task id(s) from tasks.md: {', '.join(missing_ids)}")
+    if extra_ids:
+        found.append(f"{where}: extra task id(s) not present in tasks.md: {', '.join(extra_ids)}")
+
+    for task_id, raw_entry in sidecar_tasks.items():
+        entry_where = f"{where}: task {task_id}"
+        if not isinstance(raw_entry, dict):
+            found.append(f"{entry_where}: entry must be a JSON object")
+            continue
+        entry = cast(dict[str, object], raw_entry)
+        extra_keys = sorted(set(entry) - SIDECAR_TASK_KEYS)
+        missing_keys = sorted(SIDECAR_TASK_KEYS - set(entry))
+        if extra_keys:
+            found.append(f"{entry_where}: unknown key(s): {', '.join(extra_keys)}")
+        if missing_keys:
+            found.append(f"{entry_where}: missing required key(s): {', '.join(missing_keys)}")
+
+        status_val: str | None = None
+        if "status" in entry:
+            raw_status = entry["status"]
+            if not isinstance(raw_status, str) or raw_status not in SIDECAR_VALID_STATUSES:
+                found.append(
+                    f"{entry_where}: invalid `status` {raw_status!r} "
+                    "(expected todo, in_progress or done)"
+                )
+            else:
+                status_val = raw_status
+
+        if "taskHash" in entry:
+            raw_hash = entry["taskHash"]
+            if not isinstance(raw_hash, str) or SHA256_DIGEST_RE.fullmatch(raw_hash) is None:
+                found.append(f"{entry_where}: invalid `taskHash` (expected sha256:<64-hex>)")
+            elif task_id in tasks_by_id:
+                expected_hash = compute_task_hash(tasks_by_id[task_id])
+                if raw_hash != expected_hash:
+                    found.append(
+                        f"{entry_where}: taskHash mismatch "
+                        f"(expected {expected_hash}, found {raw_hash}); "
+                        "definition in tasks.md changed without explicit resync"
+                    )
+
+        if "transitions" in entry:
+            raw_transitions = entry["transitions"]
+            if not isinstance(raw_transitions, list):
+                found.append(f"{entry_where}: `transitions` must be a list")
+            else:
+                trans_list = cast(list[object], raw_transitions)
+                if not trans_list:
+                    found.append(f"{entry_where}: `transitions` must be a non-empty list")
+                elif len(trans_list) > MAX_SIDECAR_TRANSITIONS:
+                    found.append(
+                        f"{entry_where}: `transitions` exceeds maximum length "
+                        f"({MAX_SIDECAR_TRANSITIONS})"
+                    )
+                else:
+                    valid_items: list[str] = []
+                    all_valid_status = True
+                    for idx, item in enumerate(trans_list):
+                        if not isinstance(item, str) or item not in SIDECAR_VALID_STATUSES:
+                            found.append(
+                                f"{entry_where}: invalid transition value {item!r} "
+                                f"at index {idx} (expected todo, in_progress or done)"
+                            )
+                            all_valid_status = False
+                        else:
+                            valid_items.append(item)
+                    if all_valid_status:
+                        if valid_items[0] != "todo":
+                            found.append(
+                                f"{entry_where}: `transitions` must start with `todo` "
+                                f"(found `{valid_items[0]}`)"
+                            )
+                        if status_val is not None and valid_items[-1] != status_val:
+                            found.append(
+                                f"{entry_where}: last transition `{valid_items[-1]}` "
+                                f"does not match status `{status_val}`"
+                            )
+                        for prev, curr in pairwise(valid_items):
+                            if prev == curr:
+                                found.append(
+                                    f"{entry_where}: invalid repeated transition {prev} -> {curr}"
+                                )
+                            elif (prev, curr) not in ALLOWED_TASK_TRANSITIONS:
+                                if prev == "todo" and curr == "done":
+                                    found.append(
+                                        f"{entry_where}: invalid transition {prev} -> {curr} "
+                                        "(direct skip not allowed)"
+                                    )
+                                elif prev == "done":
+                                    found.append(
+                                        f"{entry_where}: invalid transition {prev} -> {curr} "
+                                        "(regression from done not allowed)"
+                                    )
+                                else:
+                                    found.append(
+                                        f"{entry_where}: invalid transition {prev} -> {curr}"
+                                    )
+
+        if status_val is not None and task_id in tasks_by_id:
+            md_status = _task_markdown_status(tasks_by_id[task_id])
+            if relaxed_status_task_id == task_id and relaxed_allowed_statuses is not None:
+                if md_status not in relaxed_allowed_statuses:
+                    allowed = ", ".join(sorted(relaxed_allowed_statuses))
+                    found.append(
+                        f"{entry_where}: status mismatch "
+                        f"(sidecar={status_val}, tasks.md={md_status}; allowed: {allowed})"
+                    )
+            elif md_status != status_val:
+                detail = ""
+                if status_val == "todo" and md_status == "done":
+                    detail = " (invalid direct skip todo -> done)"
+                elif status_val == "done":
+                    detail = f" (invalid regression {status_val} -> {md_status})"
+                found.append(
+                    f"{entry_where}: status mismatch "
+                    f"(sidecar={status_val}, tasks.md={md_status}){detail}"
+                )
+
+    return found, obj
 
 
 def validate_spec_lock(

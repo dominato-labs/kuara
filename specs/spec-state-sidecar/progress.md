@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1 (Specify), Gate 2 (Design + revisão externa) e Gate 3 (Tasks) aprovados
-- **Em andamento:** tarefa 1 (núcleo `validate_spec_sidecar`, `compute_task_hash` e leitura anti-TOCTOU)
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1 (52 testes TDD verdes, `ruff`/`pyright` limpos)
+- **Em andamento:** tarefa 2 (integração `validate_spec_dir`/`build_spec_state`, CLI `--init-sidecar`/`--transition`, `spec-board-mcp`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** concluir tarefa 1 via `implementer` (TDD Red -> Green), depois avançar para tarefa 2
+- **Próximo passo:** concluir tarefa 2 via `implementer` (TDD Red -> Green), depois avançar para tarefa 3
 
 ## Gates
 

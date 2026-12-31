@@ -2,13 +2,13 @@
 
 ## 1. Implementação, CLI, Documentação e ADR
 
-- [-] 1. Implementar leitura segura anti-TOCTOU, esquema fechado, `compute_task_hash` e `validate_spec_sidecar` em `scripts/harness/validate_spec.py` com testes TDD em `tests/harness/test_validate_spec_sidecar.py`
+- [x] 1. Implementar leitura segura anti-TOCTOU, esquema fechado, `compute_task_hash` e `validate_spec_sidecar` em `scripts/harness/validate_spec.py` com testes TDD em `tests/harness/test_validate_spec_sidecar.py`
   - Escrever primeiro os testes determinísticos offline cobrindo retrocompatibilidade sem sidecar, esquema fechado, limites de segurança (`O_NOFOLLOW`, symlink, 64 KiB, chaves duplicadas, segredo), `taskHash` determinístico, paridade de IDs, `feature`, transições válidas/inválidas e divergência contra `tasks.md`.
   - Implementar as constantes e funções `stdlib-only` em `scripts/harness/validate_spec.py` até todos os testes passarem com `ruff` e `pyright` limpos.
   - _Requisitos: 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 4.3, 5.3_
   - Demo: `uv run pytest tests/harness/test_validate_spec_sidecar.py tests/harness/test_validate_spec.py -q`
 
-- [ ] 2. Integrar `validate_spec_sidecar` em `validate_spec_dir` e `build_spec_state` (bloco `sidecar` em `spec-state.v1`), implementar modos CLI `--init-sidecar` e `--transition` com escrita atômica (`fsync`) e validar `packages/spec-board-mcp/`
+- [-] 2. Integrar `validate_spec_sidecar` em `validate_spec_dir` e `build_spec_state` (bloco `sidecar` em `spec-state.v1`), implementar modos CLI `--init-sidecar` e `--transition` com escrita atômica (`fsync`) e validar `packages/spec-board-mcp/`
   - Escrever primeiro os testes de integração para `validate_spec_dir`, `--json` (incluindo retorno antecipado `not dir_exists` e consistência de `validatorPassed`/`validationErrors`), `--init-sidecar` (recusando `tasks.md` inválido e arquivo/symlink existente) e `--transition` (anti-deadlock de ordem, idempotência, rejeição de salto/regressão/hash divergente).
   - Implementar a integração e os subcomandos CLI em `scripts/harness/validate_spec.py` e rodar `node packages/spec-board-mcp/scripts/verify.mjs`.
   - _Requisitos: 3.4, 4.1, 4.2, 4.3, 5.3_
