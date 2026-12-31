@@ -2,7 +2,7 @@
 
 ## Plano de Execução
 
-- [ ] 1. Extrator `stdlib-only` de notas de release
+- [x] 1. Extrator `stdlib-only` de notas de release
   - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 5.1_
   - Escrever primeiro `tests/harness/test_release_notes.py` (seção válida com e sem data, cerca de código com `## ` interno, links de referência finais, múltiplas versões `0.10.0` vs `0.10.1`/`0.1.0`, seção ausente e vazia -> `1` sem arquivo de saída, SemVer inválido -> `1`, arquivo ausente / `> 1 MiB` / não UTF-8 -> `2`, `--github-output` com `version=X.Y.Z`, `stderr` sem eco do corpo).
   - Implementar `harness/policies/release/scripts/extract_release_notes.py` conforme o design.
