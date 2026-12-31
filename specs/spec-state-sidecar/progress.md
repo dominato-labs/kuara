@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3, revisão independente (`code-reviewer`: `VEREDITO: PASS`; `security-auditor`: `VEREDITO: PASS`), merge com `origin/main` (`v0.14.0`), ADR renumerado para `0015` e bump `0.15.0` aplicado
-- **Em andamento:** `WAITING_HUMAN` — tarefa 4 (`- _Executor: humano_`: selagem de `harness/baseline.json` via `uv run python scripts/harness/check_tamper.py --update`)
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3, merge `origin/main`, ADR `0015`, bump `0.15.0`, tarefa 4 (selagem humana de `harness/baseline.json`)
+- **Em andamento:** tarefa 5 (`verify.py` completo e revisão independente final no SHA consolidado)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** após selagem humana de `harness/baseline.json` (tarefa 4), marcar tarefa 4 como `[x]`, rodar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`, tarefa 5) e abrir o PR
+- **Próximo passo:** obter `ALL GATES PASSED` em `verify.py` completo, concluir revisão independente final e abrir o PR (`Closes #34`)
 
 ## Gates
 

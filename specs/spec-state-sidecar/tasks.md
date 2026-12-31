@@ -24,14 +24,14 @@
 
 ## 2. Selagem Humana e Fechamento na Fila de PRs
 
-- [ ] 4. Selar `harness/baseline.json` para a alteração governada em `scripts/harness/validate_spec.py`
+- [x] 4. Selar `harness/baseline.json` para a alteração governada em `scripts/harness/validate_spec.py`
   - Executar `uv run python scripts/harness/check_tamper.py --update` após revisar o diff e o ADR `docs/adr/0015-spec-state-sidecar-v1.md`.
   - _Executor: humano_
   - _Requisitos: 5.2, 5.4_
   - _Depende de: 1, 2, 3_
   - Demo: `uv run python scripts/harness/check_controls.py`
 
-- [ ] 5. Sincronizar com `origin/main` após merge da fila de PRs, aplicar bump SemVer/`CHANGELOG.md` e validar `verify.py` completo
+- [-] 5. Sincronizar com `origin/main` após merge da fila de PRs, aplicar bump SemVer/`CHANGELOG.md` e validar `verify.py` completo
   - Executar `git merge origin/main`, conferir numeração do ADR, atualizar versão/manifestos/`CHANGELOG.md` e rodar `uv run python scripts/harness/verify.py` (`ALL GATES PASSED`).
   - _Requisitos: 5.4_
   - _Depende de: 4_
