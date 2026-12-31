@@ -10,10 +10,10 @@
 - **Correlation ID:** n/a
 - **Sync Mode:** none
 - **Wave:** P4 (paralela e disjunta de `#35`)
-- **Concluído:** Gates 1, 2 e 3; tarefas 1 e 2
+- **Concluído:** Gates 1, 2 e 3; tarefas 1, 2 e 3
 - **Em andamento:** nenhuma
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** tarefa 3
+- **Próximo passo:** tarefa 4
 
 ## Gates
 

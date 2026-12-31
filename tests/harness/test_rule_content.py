@@ -3457,3 +3457,32 @@ def test_web_ui_rule_covers_closed_primitives_theming_collapse_and_asi09() -> No
         "Undo",
     )
     assert missing_terms(text, required) == []
+
+
+def test_review_skill_has_inferential_ui_checklist() -> None:
+    """Requisitos 3.1-3.2: review/SKILL.md inclui checklist inferencial de UI em <= 5000 B LF."""
+    review_dir = PLUGIN / "skills" / "review"
+    skill_path = review_dir / "SKILL.md"
+    raw_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(raw_lf) <= 5_000, f"review/SKILL.md has {len(raw_lf)} LF bytes (must be <= 5000)"
+
+    files = {
+        path.relative_to(review_dir).as_posix() for path in review_dir.rglob("*") if path.is_file()
+    }
+    assert files == {"SKILL.md", "references/checklist-auditoria-owasp.md"}
+
+    text = raw_lf.decode("utf-8")
+    required = (
+        "## Revisão Inferencial de UI (PASS / REVISE)",
+        "PASS / REVISE",
+        "Contrato Espacial",
+        "2 passes",
+        "<= 3",
+        "<= 1",
+        "primary",
+        "exclusividade de representação",
+        "ui/",
+        "ETag",
+        "destrutiv",
+    )
+    assert missing_terms(text, required) == []

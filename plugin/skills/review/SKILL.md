@@ -24,6 +24,17 @@ Atue como avaliador independente, nunca como autor. Não edite arquivos, não fo
 - Mudança em autenticação, rede, entrada externa, SQL, segredos, permissões, infraestrutura ou harness: acione também `security-auditor`.
 - Rode sensores computacionais antes da análise semântica.
 
+## Revisão Inferencial de UI (PASS / REVISE)
+
+Quando o diff tocar `html`, `css`, `tsx`, `jsx`, `vue`, `svelte`, `astro` ou `*tokens*.json`, avalie cada item como `PASS / REVISE` com `arquivo:linha`; todo `REVISE` vira achado `major`:
+
+- **Contrato Espacial em 2 passes:** mapa de zonas definido antes do código, `<= 3` painéis simultâneos e colapso declarado abaixo de `1200px`.
+- **Orçamento de ações:** `<= 1` CTA `primary` por superfície.
+- **Exclusividade de representação:** a mesma informação aparece numa única visão por vez (ex.: `Tabs` entre Canvas, Tabela e Código).
+- **Reuso de `ui/`:** nenhum `<button>`, `<dialog>` ou `role="tablist"` paralelo aos primitivos existentes.
+- **Camada primária limpa:** sem `ETag`, hashes ou nomes de variáveis de ambiente fora de `<details>`.
+- **Ações destrutivas:** confirmação explícita ou Undo antes de excluir, revogar ou sobrescrever.
+
 ## Fluxo em 4 Passos
 
 1. **Sensores Computacionais (pare se algum falhar):** execute você mesmo:

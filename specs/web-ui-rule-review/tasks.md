@@ -19,7 +19,7 @@ Três fatias verticais em ordem: (1) paridade de globs regra x gate, (2) evoluç
   - _Requisitos: 2.1, 2.2, 2.3, 2.4, 2.5_
   - _Depende de: 1_
 
-- [ ] 3. Adicionar o checklist inferencial de UI em `plugin/skills/review/SKILL.md`
+- [x] 3. Adicionar o checklist inferencial de UI em `plugin/skills/review/SKILL.md`
   - Testes primeiro: adicionar `test_review_skill_has_inferential_ui_checklist` em `tests/harness/test_rule_content.py` exigindo `<= 5.000 B` LF, nenhum arquivo além de `SKILL.md` e `references/checklist-auditoria-owasp.md` sob `plugin/skills/review/`, e os termos `PASS / REVISE`, `Contrato Espacial`, `2 passes`, `<= 3`, `<= 1`, `primary`, `exclusividade de representação`, `ui/`, `ETag` e `destrutiv`. Ver falhar.
   - Implementar o bloco `## Revisão Inferencial de UI (PASS / REVISE)` conforme o design.
   - Verificação: `uv run pytest tests/harness/test_rule_content.py tests/harness/test_check_python_hygiene.py -q && uv run python scripts/harness/verify.py --fast`
