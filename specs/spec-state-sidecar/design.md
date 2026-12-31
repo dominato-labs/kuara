@@ -135,7 +135,7 @@ Adicionados em `scripts/harness/validate_spec.py`:
 | D2 | Esquema fechado (`additionalProperties: false`) sem texto livre | 2026-12-31 | Reduz superfície de injeção de prompt (`LLM01`) e garante contrato mínimo auditável. | Permitir campos livres `notes`/`summary` ou descrição duplicada no JSON. |
 | D3 | `taskHash` SHA-256 canônico excluindo checkbox de estado | 2026-12-31 | Detecta alteração silenciosa na definição da tarefa sem invalidar o hash ao avançar `[ ] -> [-] -> [x]`. | Hashear a linha bruta do Markdown (quebraria a cada mudança de checkbox ou espaço). |
 | D4 | Manter `packages/spec-board-mcp` inalterado (retrocompatível via strip do Zod) | 2026-12-31 | Escopo enxuto da issue #34 exige zero regressão em `spec-board-mcp` sem abrir escopo de UI. | Alterar componentes de UI do `spec-board-mcp` nesta mesma entrega. |
-| D5 | Registrar ADR `docs/adr/0014-spec-state-sidecar-v1.md` (renumerável no merge da fila se `0014` for ocupado) e isolar selagem de `harness/baseline.json` em tarefa humana | 2026-12-31 | `scripts/harness/validate_spec.py` está no perímetro protegido por `check_tamper.py` (`ASI03`). | Editar `harness/baseline.json` por agente (proibido pelo contrato do repositório). |
+| D5 | Registrar ADR `docs/adr/0015-spec-state-sidecar-v1.md` e isolar selagem de `harness/baseline.json` em tarefa humana | 2026-12-31 | `scripts/harness/validate_spec.py` está no perímetro protegido por `check_tamper.py` (`ASI03`). | Editar `harness/baseline.json` por agente (proibido pelo contrato do repositório). |
 
 ## 4. Segurança
 
@@ -147,7 +147,7 @@ Modelo de ameaças OWASP LLM / ASI / MCP aplicável a esta mudança (referência
 | `LLM02` (Exposição de segredos / PII) | Gravação acidental de token ou credencial no sidecar JSON | Varredura `_scan_secrets` na leitura do sidecar antes do parsing de negócio + `check_secrets.py` no repositório | Teste unitário com token sintético no sidecar + gate `secrets` |
 | `LLM05` (Saída de modelo como entrada não confiável) | Sidecar malformado, chaves duplicadas, `NaN`/`Infinity`, `bool` como `schemaVersion`, path traversal ou symlink apontando para fora do repo | `load_json_strict`, checagem de tipo exato (`type(v) is int`), `_has_symlink_between`, `relative_to(root.resolve())`, escrita atômica segura | Testes unitários de symlink, path escape, JSON duplicado e `bool` |
 | `LLM10` (Consumo ilimitado / DoS) | Sidecar gigante ou lista `transitions` sem limite | Teto rígido `MAX_SIDECAR_BYTES = 65536` (`64 KiB`) verificado antes do parse e `MAX_SIDECAR_TRANSITIONS = 32` por tarefa | Testes unitários de arquivo > 64 KiB e > 32 transições |
-| `ASI03` (Adulteração do próprio harness) | Alteração não governada de `scripts/harness/validate_spec.py` | ADR formal em `docs/adr/0014-spec-state-sidecar-v1.md` e selagem exclusiva por humano em `harness/baseline.json` (`check_tamper.py --update`) | Tarefa `- _Executor: humano_` + gate `controls` (`check_tamper.py`) |
+| `ASI03` (Adulteração do próprio harness) | Alteração não governada de `scripts/harness/validate_spec.py` | ADR formal em `docs/adr/0015-spec-state-sidecar-v1.md` e selagem exclusiva por humano em `harness/baseline.json` (`check_tamper.py --update`) | Tarefa `- _Executor: humano_` + gate `controls` (`check_tamper.py`) |
 | `MCP03` / `MCP10` (Quebra ou vazamento em `spec-board-mcp`) | Payload `spec-state.v1` incompatível com `SpecStateV1Schema` ou vazamento de dados no MCP | Preservação integral dos campos e `TaskStatusSchema` existentes; `sidecar` contém apenas `present`, `valid` e `path` relativo | Gate `spec-board-mcp` (`node packages/spec-board-mcp/scripts/verify.mjs`) |
 
 Ameaças consideradas e não aplicáveis diretamente: `LLM08` (RAG/vetores, não há busca vetorial), `LLM03` (pesos/datasets de modelo, não há artefato de modelo), `MCP09` (Shadow MCP, não há adição ou alteração de configuração MCP).
@@ -171,5 +171,5 @@ Todos os testes serão determinísticos e offline em `tests/harness/test_validat
 | `4.1` | `test_json_mode_includes_sidecar_block_and_preserves_spec_state_v1` |
 | `4.2` | Execução real de `node packages/spec-board-mcp/scripts/verify.mjs` |
 | `4.3` | Testes existentes `test_validate_spec_parity_and_platform_neutral` e AST `stdlib-only` |
-| `5.1`, `5.2` | Gate `structure` (`SKILL.md <= 5000 B` LF) + presença de `docs/adr/0014-spec-state-sidecar-v1.md` |
+| `5.1`, `5.2` | Gate `structure` (`SKILL.md <= 5000 B` LF) + presença de `docs/adr/0015-spec-state-sidecar-v1.md` |
 | `5.3`, `5.4` | `uv run pytest`, `uv run ruff`, `uv run pyright`, `uv run python scripts/harness/verify.py --fast` |

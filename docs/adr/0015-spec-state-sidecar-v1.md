@@ -1,4 +1,4 @@
-# ADR-0014: Evolução de `spec-state.v1` com Sidecar JSON Opt-in (`spec-state-sidecar.v1`)
+# ADR-0015: Evolução de `spec-state.v1` com Sidecar JSON Opt-in (`spec-state-sidecar.v1`)
 
 - Date: 2026-12-31
 - Status: Accepted

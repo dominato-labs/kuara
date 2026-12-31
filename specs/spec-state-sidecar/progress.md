@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3, revisão independente (`code-reviewer`: `VEREDITO: PASS`; `security-auditor`: `VEREDITO: PASS`)
-- **Em andamento:** `WAITING_HUMAN` — tarefa 4 (`- _Executor: humano_`: selagem de `harness/baseline.json`) e fila de PRs da issue #32
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3, revisão independente (`code-reviewer`: `VEREDITO: PASS`; `security-auditor`: `VEREDITO: PASS`), merge com `origin/main` (`v0.14.0`), ADR renumerado para `0015` e bump `0.15.0` aplicado
+- **Em andamento:** `WAITING_HUMAN` — tarefa 4 (`- _Executor: humano_`: selagem de `harness/baseline.json` via `uv run python scripts/harness/check_tamper.py --update`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** aguardar aviso do merge da #32 -> fazer `git merge origin/main`, conferir numeração do ADR, selagem humana de `harness/baseline.json` (tarefa 4), bump SemVer/`CHANGELOG.md` + `verify.py` completo (tarefa 5) e abertura do PR
+- **Próximo passo:** após selagem humana de `harness/baseline.json` (tarefa 4), marcar tarefa 4 como `[x]`, rodar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`, tarefa 5) e abrir o PR
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` | human=`approved` — `SPEC VALID: specs/spec-state-sidecar`
 - [x] Gate 2 (Design): sensor=`pass` | human=`approved` — `SPEC VALID` + parecer externo `APROVADO COM AJUSTES` (4 ajustes incorporados)
 - [x] Gate 3 (Tasks): sensor=`pass` | human=`approved` — `SPEC VALID: specs/spec-state-sidecar` + `verify.py --fast` verde
-- [ ] Gate 4 (Implement): sensor=`waiting` | human=`waiting` — `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`); aguarda selagem humana da tarefa 4 e tarefa 5 pós-fila #32
+- [ ] Gate 4 (Implement): sensor=`waiting` | human=`waiting` — `code-reviewer` (`VEREDITO: PASS`), `security-auditor` (`VEREDITO: PASS`), merge `origin/main` + bump `0.15.0` concluídos; aguarda selagem humana da tarefa 4 e `verify.py` completo
 
 ## Recall (Decisões Recentes)
 
