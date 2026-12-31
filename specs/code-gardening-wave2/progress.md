@@ -1,6 +1,6 @@
 # Progresso: code-gardening-wave2
 
-- **Fase atual:** Gate 4 (Implement) — `WAITING_HUMAN` na tarefa `2.2` (`check_tamper.py --update`); tarefas de agente `1.1..2.1` concluídas; executando sensores e revisões independentes (`code-reviewer` + `security-auditor`)
+- **Fase atual:** Gate 4 (Implement) — `WAITING_HUMAN` na tarefa `2.2` (`check_tamper.py --update`); `origin/main` (`v0.16.0`, `ADR-0016`) mesclado sem conflitos e bump `0.17.0` aplicado
 - **Branch:** `feat/code-gardening-wave2`
 - **Issue:** `#12`
 
@@ -8,10 +8,10 @@
 - [x] Gate 1 (Specify): `requirements.md` + `SPEC VALID` (aprovado pela sessão principal)
 - [x] Gate 2 (Design): `design.md` (`## Segurança`) + revisão externa de conhecimento (`APROVADO COM AJUSTES`, 3 ajustes incorporados) + `SPEC VALID`
 - [x] Gate 3 (Tasks): `tasks.md` + `SPEC VALID` (aprovado pela sessão principal)
-- [ ] Gate 4 (Implement): tarefas TDD concluídas + `verify` + `code-reviewer` + `security-auditor`
+- [ ] Gate 4 (Implement): tarefas de agente `1.1..2.1` concluídas; aguardando tarefa humana `2.2` (`check_tamper.py --update` + `verify.py` completo)
 
 ## Decisões e Bloqueios
 - Ajustes do Gate 2 incorporados: cores fixas em `git diff --color-moved`, `-c core.quotePath=false` + `-z` + rejeição de `--base-ref` iniciado por `-`, leitura anti-TOCTOU (`O_NOFOLLOW` + `S_ISREG` + `<= 1 MiB` + `object_pairs_hook` sem chaves duplicadas), limpeza de `sitecustomize` em `finally` e clarificação `.yaml` (SHA-256) vs. `.json` (diff canônico).
-- Bump de versão (`0.16.0 -> 0.17.0`), `CHANGELOG.md` e catálogo público adiados até o merge da fila anterior (`#31`).
-- ADR reservado como `0017` para evitar colisão com `0016` da fila anterior.
-- Selagem de `harness/baseline.json` (`check_tamper.py --update`) após extensão de `scripts/harness/config.py` isolada como tarefa `2.2` (`- _Executor: humano_`).
+- `origin/main` (`v0.16.0` / `ADR-0016`) mesclado sem conflitos; `ADR-0017` preservado sem colisão.
+- Bump MINOR `0.16.0 -> 0.17.0`, `uv.lock`, `CHANGELOG.md` e catálogo público (`contracts/catalog.pt-BR.json` + `.sha256`) sincronizados.
+- Pendência humana (`2.2`): executar `uv run python scripts/harness/check_tamper.py --update` para selar `scripts/harness/config.py` em `harness/baseline.json` (ADR-0009 / ADR-0017).
