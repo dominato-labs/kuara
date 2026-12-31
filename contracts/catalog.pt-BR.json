@@ -4,7 +4,7 @@
   "project": {
     "name": "kuara",
     "display_name": "Kûara",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "license": "MIT",
     "repository_url": "https://github.com/dominato-labs/kuara",
     "providers": [
