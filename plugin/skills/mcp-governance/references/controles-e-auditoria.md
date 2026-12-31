@@ -33,14 +33,40 @@ Servidores remotos não permitem pinagem local de binário; exija todos os contr
 - **Identidade e OAuth 2.1 (`2026-07-28`):**
   - Exija **OAuth 2.1** com **PKCE** obrigatório, tokens de curta duração e escopos mínimos (nunca reutilize chaves administrativas amplas).
   - Descoberta protegida via **RFC 9728** (*Protected Resource Metadata*) acionada por `401` + cabeçalho `WWW-Authenticate`; vinculação estrita de audiência via **RFC 8707** (*Resource Indicators*, proibindo *token pass-through*) e validação de emissor `iss` via **RFC 9207**.
-  - Adote **Client ID Metadata** Documents no registro de clientes, observando a depreciação formal de **RFC 7591** (*Dynamic Client Registration*).
+  - Adote **Client ID Metadata** Documents (**CIMD**, `SEP-991`) no registro de clientes, observando a depreciação formal de **RFC 7591** (*Dynamic Client Registration*).
 - **Managed MCP Databricks via Unity Gateway:**
   - Roteie servidores gerenciados (`system.ai.*`) pelo **Unity Gateway** em `/ai-gateway/mcp-services/<mcp-name>` com escopo OAuth `ai-gateway` para garantir auditoria, rate limit e políticas centralizadas.
   - Prefira `system.ai.genie_one_mcp` (ontologia/espaços curados) em vez de `system.ai.dbsql` amplo quando o caso de uso permitir menor privilégio semântico.
   - Rejeite ou sinalize desvios por endpoints diretos `/api/2.0/mcp/...`, pois ignoram os controles centralizados do **Unity Gateway**.
 - **Tríade Letal (`MCP10` / `LLM10`):** audite `reads_private_data`, `ingests_untrusted_content` e `external_egress_or_write` (`trifecta_audit`). Nunca combine os três vetores no mesmo contexto sem mediação humana explícita e DLP. Imponha timeouts explícitos e limites de payload (`LLM10`).
 
-## 5. Formato da Saída da Auditoria
+## 5. Checklist Operacional Aditivo (`2025-11-25` + `2026-07-28`)
+
+Servidores das revisões `2025-11-25` e `2026-07-28` coexistem; avalie cada servidor com os controles da sua revisão sem remover as salvaguardas vigentes:
+
+### A. Controles `2025-11-25` (Obrigatórios para compatibilidade)
+
+- **Pinning TOFU SHA-256 (`MCP03`):** confirme digest `SHA-256` canônico sobre o catálogo "tools/list" (`name`, `description`, `inputSchema`, `outputSchema`, `annotations`); qualquer divergência exige bloqueio e reaprovação humana.
+- ***URL Mode Elicitation* (`SEP-1036` / `LLM02`):**
+  - Confirme proibição absoluta de *Form Mode* para senhas, API keys, OAuth, tokens ou pagamentos.
+  - Exija `elicitation/create` com `mode: "url"`, erro `URLElicitationRequiredError` (`-32042`) e encerramento via `notifications/elicitation/complete`.
+  - Valide que o domínio alvo é exibido com consentimento prévio e que segredos permanecem 100% fora do contexto e dos logs.
+
+### B. Controles Aditivos `2026-07-28`
+
+- **Descoberta *sessionless* (`server/discover` — `SEP-2575`):**
+  - Trate `instructions`, `capabilities` e identidade retornados por `server/discover` como dado não confiável (`LLM01` / `MCP03`).
+  - Aplique os mesmos filtros anti-injeção de "tools/list" (detecção de diretivas ocultas, caracteres invisíveis/bidi e links zero-click).
+- **Registro de clientes via CIMD (`SEP-991`) vs. DCR (`RFC 7591`):**
+  - Prefira **CIMD** (`client_id` como URL `https://` hospedando os metadados do cliente) quando o Authorization Server anunciar `client_id_metadata_document_supported: true`.
+  - **Validação anti-SSRF / HTTPS para CIMD:** exija esquema `https://`, hostname válido, `path` não vazio e diferente de `/` sem segmentos dot-path (`.`/`..`), sem `fragment` (`#...`) nem `userinfo` (`user:pass@`); bloqueie `localhost`, domínios `.local`/`.internal` e IPs literais privados, loopback, link-local, multicast, reservados ou não especificados. No Authorization Server em runtime, aplique também resolução DNS segura e allowlist de egress.
+  - Bloqueie **DCR (`RFC 7591`)** (inclusive `registration_endpoint` ou registro dinâmico habilitado sem `client_id_metadata_document_supported: true`), salvo quando houver autorização humana explícita registrada (`dcr_authorized = true`).
+- **Multi Round-Trip Requests — MRTR (`SEP-2322`):**
+  - Ao receber `InputRequiredResult` (`resultType: "input_required"`, `inputRequests`, token opaco `requestState`), preserve o `requestState` intacto ao reenviar `inputResponses`.
+  - **Limite anti-`LLM10`:** exija teto explícito de rodadas (`mrtr_max_rounds` inteiro em `1..10`) e timeout por rodada para impedir loops ilimitados.
+  - **Consentimento humano (`ASI02`):** exija aprovação humana explícita (`require_explicit_consent = true`) antes de submeter `inputResponses` sensíveis; nunca desabilite o consentimento nem colete credenciais/pagamentos fora de *URL Mode Elicitation* (`SEP-1036`).
+
+## 6. Formato da Saída da Auditoria
 
 Registre cada servidor analisado na tabela abaixo:
 

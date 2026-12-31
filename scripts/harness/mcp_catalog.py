@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -12,9 +13,10 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal, cast
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import check_secrets
+import check_untrusted
 import config
 
 CATALOG_REL = Path("harness") / "mcp-catalog.toml"
@@ -38,6 +40,9 @@ STDIO_PINNING_MODES = frozenset({"exact-version", "oci-digest"})
 SCOPES = frozenset({"user", "project"})
 LOADING_POLICIES = frozenset({"deferred", "eager-subset"})
 MAX_EAGER_TOOLS = 2
+DISCOVERY_METHODS = frozenset({"initialize", "server/discover"})
+CLIENT_REGISTRATION_MODES = frozenset({"none", "pre-registered", "cimd", "dcr"})
+MAX_MRTR_ROUNDS = 10
 
 PLAYWRIGHT_BLOCKED_TOOLS = frozenset(
     {"browser_run_code", "browser_run_code_unsafe", "browser_evaluate"}
@@ -116,6 +121,11 @@ class McpServerEntry:
     privacy_notice: str
     trifecta: TrifectaFlags
     snippets: dict[str, dict[str, object]]
+    discovery_method: str = "initialize"
+    client_registration: str = "none"
+    dcr_authorized: bool = False
+    mrtr_max_rounds: int | None = None
+    require_explicit_consent: bool = True
 
     def to_recommendation_dict(self, *, source: str) -> dict[str, object]:
         return {
@@ -205,6 +215,50 @@ def _is_https_url(value: object) -> bool:
         return False
     parsed = urlparse(value)
     return parsed.scheme == "https" and bool(parsed.netloc)
+
+
+def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def _is_valid_cimd_url(value: object) -> bool:
+    """Validate a CIMD client_id URL per SEP-991 with static anti-SSRF checks."""
+    if not isinstance(value, str) or not value.startswith("https://"):
+        return False
+    if "#" in value or any(ch.isspace() for ch in value):
+        return False
+    parsed = urlparse(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.fragment:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    raw_path = parsed.path
+    if not raw_path or raw_path == "/":
+        return False
+    for segment in raw_path.split("/"):
+        if unquote(segment) in (".", ".."):
+            return False
+    hostname = parsed.hostname.lower().rstrip(".")
+    if hostname == "localhost" or hostname.endswith((".localhost", ".local", ".internal")):
+        return False
+    try:
+        ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        return True
+    if (
+        isinstance(ip, ipaddress.IPv6Address)
+        and ip.ipv4_mapped is not None
+        and _is_disallowed_ip(ip.ipv4_mapped)
+    ):
+        return False
+    return not _is_disallowed_ip(ip)
 
 
 def _is_valid_date(value: object) -> bool:
@@ -672,6 +726,60 @@ def _parse_and_validate_catalog(
                     external_egress_or_write=cast(bool, trifecta_tbl["external_egress_or_write"]),
                 )
 
+        discovery_method = "initialize"
+        if "discovery_method" in srv:
+            raw_disc = srv["discovery_method"]
+            if not isinstance(raw_disc, str) or raw_disc not in DISCOVERY_METHODS:
+                allowed = ", ".join(sorted(DISCOVERY_METHODS))
+                errors.append(f"{where}: `discovery_method` must be one of {allowed}")
+            else:
+                discovery_method = raw_disc
+
+        client_registration = "none"
+        if "client_registration" in srv:
+            raw_reg = srv["client_registration"]
+            if not isinstance(raw_reg, str) or raw_reg not in CLIENT_REGISTRATION_MODES:
+                allowed = ", ".join(sorted(CLIENT_REGISTRATION_MODES))
+                errors.append(f"{where}: `client_registration` must be one of {allowed}")
+            else:
+                client_registration = raw_reg
+
+        dcr_authorized = False
+        if "dcr_authorized" in srv:
+            raw_dcr_auth = srv["dcr_authorized"]
+            if not isinstance(raw_dcr_auth, bool):
+                errors.append(f"{where}: `dcr_authorized` must be boolean")
+            else:
+                dcr_authorized = raw_dcr_auth
+
+        if client_registration == "dcr" and not dcr_authorized:
+            errors.append(
+                f'{where}: `client_registration = "dcr"` requires '
+                "`dcr_authorized = true` (prefer CIMD / SEP-991)"
+            )
+
+        mrtr_max_rounds: int | None = None
+        if "mrtr_max_rounds" in srv:
+            raw_rounds = srv["mrtr_max_rounds"]
+            if (
+                isinstance(raw_rounds, bool)
+                or not isinstance(raw_rounds, int)
+                or not (1 <= raw_rounds <= MAX_MRTR_ROUNDS)
+            ):
+                errors.append(
+                    f"{where}: `mrtr_max_rounds` must be an integer between 1 and {MAX_MRTR_ROUNDS}"
+                )
+            else:
+                mrtr_max_rounds = raw_rounds
+
+        require_explicit_consent = True
+        if "require_explicit_consent" in srv:
+            raw_consent = srv["require_explicit_consent"]
+            if not isinstance(raw_consent, bool):
+                errors.append(f"{where}: `require_explicit_consent` must be boolean")
+            else:
+                require_explicit_consent = raw_consent
+
         parsed_snippets = _validate_snippets(
             srv.get("snippets"),
             server_id=raw_id,
@@ -708,6 +816,11 @@ def _parse_and_validate_catalog(
                 privacy_notice=privacy_notice,
                 trifecta=trifecta_flags,
                 snippets=parsed_snippets,
+                discovery_method=discovery_method,
+                client_registration=client_registration,
+                dcr_authorized=dcr_authorized,
+                mrtr_max_rounds=mrtr_max_rounds,
+                require_explicit_consent=require_explicit_consent,
             )
             _validate_server_specific_rules(entry, where, errors)
             entries.append(entry)
@@ -1021,6 +1134,183 @@ def _audit_server_mcp02(
     return issues
 
 
+def _lookup_alias(mapping: Mapping[str, object], snake: str, camel: str) -> object:
+    if snake in mapping:
+        return mapping[snake]
+    return mapping.get(camel)
+
+
+def _audit_server_protocol_governance(
+    srv_cfg: Mapping[str, object],
+    *,
+    path: str,
+    server_id: str,
+) -> list[McpAuditFinding]:
+    """Audit additive MCP 2026-07-28 governance fields (DCR, CIMD, MRTR) offline."""
+    findings: list[McpAuditFinding] = []
+
+    client_reg = _lookup_alias(srv_cfg, "client_registration", "clientRegistration")
+    dyn_reg = _lookup_alias(srv_cfg, "dynamic_client_registration", "dynamicClientRegistration")
+    reg_endpoint = _lookup_alias(srv_cfg, "registration_endpoint", "registrationEndpoint")
+    cimd_supported = (
+        srv_cfg.get("client_id_metadata_document_supported") is True
+        or srv_cfg.get("clientIdMetadataDocumentSupported") is True
+    )
+    dcr_authorized = srv_cfg.get("dcr_authorized") is True or srv_cfg.get("dcrAuthorized") is True
+    has_reg_endpoint = isinstance(reg_endpoint, str) and bool(reg_endpoint.strip())
+    uses_dcr = (
+        client_reg == "dcr"
+        or dyn_reg is True
+        or (has_reg_endpoint and client_reg != "pre-registered")
+    )
+    if uses_dcr and not cimd_supported and not dcr_authorized:
+        findings.append(
+            McpAuditFinding(
+                category="mcp-auth",
+                ok=False,
+                path=path,
+                server_id=server_id,
+                message=(
+                    f"`{server_id}` uses DCR (RFC 7591) without CIMD support or "
+                    "explicit `dcr_authorized = true`"
+                ),
+                fix=(
+                    "Prefer CIMD (SEP-991) with `client_id_metadata_document_supported = true` "
+                    "or record explicit authorization with `dcr_authorized = true`."
+                ),
+            )
+        )
+
+    cimd_url_present = "client_id_metadata_url" in srv_cfg or "clientIdMetadataUrl" in srv_cfg
+    if client_reg == "cimd" or cimd_url_present:
+        cimd_url = (
+            _lookup_alias(srv_cfg, "client_id_metadata_url", "clientIdMetadataUrl")
+            if cimd_url_present
+            else _lookup_alias(srv_cfg, "client_id", "clientId")
+        )
+        if not _is_valid_cimd_url(cimd_url):
+            findings.append(
+                McpAuditFinding(
+                    category="mcp-auth",
+                    ok=False,
+                    path=path,
+                    server_id=server_id,
+                    message=(f"`{server_id}` declares an invalid or unsafe CIMD URL (SEP-991)"),
+                    fix=(
+                        "Use a public HTTPS URL with a non-root path, no fragment, "
+                        "no userinfo, and no dot-path segments."
+                    ),
+                )
+            )
+
+    caps_obj = srv_cfg.get("capabilities")
+    caps_mrtr = isinstance(caps_obj, Mapping) and bool(
+        cast(Mapping[str, object], caps_obj).get("mrtr")
+    )
+    mrtr_active = (
+        srv_cfg.get("mrtrEnabled") is True
+        or srv_cfg.get("mrtr_enabled") is True
+        or srv_cfg.get("inputRequired") is True
+        or srv_cfg.get("input_required") is True
+        or caps_mrtr
+    )
+    if mrtr_active:
+        raw_rounds = _lookup_alias(srv_cfg, "mrtr_max_rounds", "mrtrMaxRounds")
+        if (
+            isinstance(raw_rounds, bool)
+            or not isinstance(raw_rounds, int)
+            or not (1 <= raw_rounds <= MAX_MRTR_ROUNDS)
+        ):
+            findings.append(
+                McpAuditFinding(
+                    category="mcp-mrtr",
+                    ok=False,
+                    path=path,
+                    server_id=server_id,
+                    message=(
+                        f"`{server_id}` enables MRTR (SEP-2322) without a valid "
+                        f"`mrtr_max_rounds` integer in 1..{MAX_MRTR_ROUNDS} (LLM10)"
+                    ),
+                    fix=(f"Set `mrtr_max_rounds` to an integer between 1 and {MAX_MRTR_ROUNDS}."),
+                )
+            )
+        consent = _lookup_alias(srv_cfg, "require_explicit_consent", "requireExplicitConsent")
+        if consent is False:
+            findings.append(
+                McpAuditFinding(
+                    category="mcp-mrtr",
+                    ok=False,
+                    path=path,
+                    server_id=server_id,
+                    message=(
+                        f"`{server_id}` disables explicit human consent for MRTR "
+                        "(`require_explicit_consent = false`) (ASI02)"
+                    ),
+                    fix="Set `require_explicit_consent = true` before sending `inputResponses`.",
+                )
+            )
+
+    return findings
+
+
+def audit_mcp_metadata(
+    metadata: Mapping[str, object],
+    *,
+    server_id: str,
+    path: str = "<metadata>",
+    require_tofu_pin: bool = False,
+) -> tuple[McpAuditFinding, ...]:
+    """Audit offline MCP metadata (discover, OAuth AS/CIMD, MRTR, TOFU) without network I/O."""
+    findings = _audit_server_protocol_governance(metadata, path=path, server_id=server_id)
+
+    instruction_sources: list[tuple[str, str]] = []
+    root_instructions = metadata.get("instructions")
+    if isinstance(root_instructions, str):
+        instruction_sources.append(("instructions", root_instructions))
+    discover_obj = metadata.get("discover")
+    if isinstance(discover_obj, Mapping):
+        discover_instructions = cast(Mapping[str, object], discover_obj).get("instructions")
+        if isinstance(discover_instructions, str):
+            instruction_sources.append(("discover.instructions", discover_instructions))
+
+    for source_label, text in instruction_sources:
+        untrusted = check_untrusted.scan_text(text, path=path)
+        if untrusted:
+            rules = ", ".join(sorted({item.rule for item in untrusted}))
+            findings.append(
+                McpAuditFinding(
+                    category="mcp03",
+                    ok=False,
+                    path=path,
+                    server_id=server_id,
+                    message=(
+                        f"`{server_id}` {source_label} contains untrusted directive "
+                        f"pattern(s) ({rules}) (LLM01/MCP03)"
+                    ),
+                    fix="Treat discovery instructions as untrusted data and sanitize/quarantine.",
+                )
+            )
+
+    if require_tofu_pin:
+        digest = metadata.get("tools_list_sha256")
+        if not isinstance(digest, str) or SHA256_HEX_RE.fullmatch(digest) is None:
+            findings.append(
+                McpAuditFinding(
+                    category="mcp03",
+                    ok=False,
+                    path=path,
+                    server_id=server_id,
+                    message=(
+                        f"`{server_id}` missing valid TOFU SHA-256 pin "
+                        "(`tools_list_sha256`) (MCP03)"
+                    ),
+                    fix="Pin canonical lowercase 64-hex SHA-256 digest of `tools/list`.",
+                )
+            )
+
+    return tuple(findings)
+
+
 def audit_mcp_configs(
     root: Path,
     catalog: McpCatalog,
@@ -1282,6 +1572,11 @@ def audit_mcp_configs(
                             ),
                         )
                     )
+
+            # MCP 2026-07-28 additive governance: DCR, CIMD, MRTR
+            findings.extend(
+                _audit_server_protocol_governance(srv_cfg, path=label, server_id=srv_name)
+            )
 
     if active_cataloged:
         trifecta = compute_trifecta(active_cataloged)
