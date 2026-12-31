@@ -74,6 +74,8 @@ class _WebUiModule(Protocol):
 
     def scan_markup_text(self, text: str, rel_path: str) -> list[object]: ...
 
+    def scan_dtcg_text(self, text: str, rel_path: str) -> list[object]: ...
+
     def main(
         self,
         argv: Sequence[str] | None = None,
@@ -464,6 +466,7 @@ def test_stdlib_fallback_passes_clean_files_and_prints_info(
     out = capsys.readouterr().out
 
     assert rc == 0, out
+
     assert "[web-ui-sanity] INFO:" in out
 
 
@@ -1400,3 +1403,348 @@ def test_tier_a_ux_no_raw_secret_input_avoids_false_positives_and_accepts_waiver
     out = capsys.readouterr().out
 
     assert rc == 0, out
+
+
+# ---------------------------------------------------------------------------
+# Task 3: W3C DTCG 2025.10 positional parser and alias/cycle DFS resolver.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "color_value",
+    [
+        {"colorSpace": "oklch", "components": [0.7, 0.15, 180]},
+        {"colorSpace": "oklch", "components": [0.7, 0.15, 180], "alpha": 0.5},
+        {"colorSpace": "srgb", "components": [0.0, 0.66, 0.53], "alpha": 0, "hex": "#00aa88"},
+        {"colorSpace": "srgb", "components": [0.0, 0.66, 0.53], "alpha": 1},
+        {"colorSpace": "oklch", "components": [0.5, "none", 120]},
+    ],
+)
+def test_dtcg_2025_accepts_valid_structured_colors(
+    tmp_path: Path,
+    color_value: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "design.tokens.json",
+        json.dumps(
+            {
+                "color": {
+                    "$type": "color",
+                    "brand": {"$value": color_value},
+                }
+            },
+            indent=2,
+        ),
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+@pytest.mark.parametrize(
+    "invalid_value",
+    [
+        {"components": [0.7, 0.15, 180]},
+        {"colorSpace": "", "components": [0.7, 0.15, 180]},
+        {"colorSpace": 123, "components": [0.7, 0.15, 180]},
+        {"colorSpace": "oklch"},
+        {"colorSpace": "oklch", "components": []},
+        {"colorSpace": "oklch", "components": "invalid"},
+        {"colorSpace": "oklch", "components": [True, 0.1, 120]},
+        {"colorSpace": "oklch", "components": [0.5, "invalid", 120]},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "alpha": 1.5},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "alpha": -0.1},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "alpha": True},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "alpha": "0.5"},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "hex": ""},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "hex": "   "},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "hex": 123},
+        {"colorSpace": "oklch", "components": [0.5, 0.1, 120], "extra": "nope"},
+    ],
+)
+def test_dtcg_2025_rejects_invalid_structured_colors_on_real_line(
+    tmp_path: Path,
+    invalid_value: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    payload = json.dumps(
+        {
+            "color": {
+                "$type": "color",
+                "broken": {"$value": invalid_value},
+            }
+        },
+        indent=2,
+    )
+    expected_line = next(
+        idx for idx, line in enumerate(payload.splitlines(), start=1) if '"broken"' in line
+    )
+    _write(tmp_path / "design.tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert f"design.tokens.json:{expected_line}: [dtcg-2025-resolver]" in out
+
+
+def test_dtcg_2025_supports_group_root_token_and_aliases(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "tokens.json",
+        json.dumps(
+            {
+                "color": {
+                    "$type": "color",
+                    "accent": {
+                        "$root": {"$value": "#112233"},
+                        "hover": {"$value": "{color.accent}"},
+                        "active": {"$value": "{color.accent.$root}"},
+                    },
+                }
+            },
+            indent=2,
+        ),
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+def test_dtcg_2025_reports_exact_line_for_repeated_key_names_across_groups(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    payload = (
+        "{\n"
+        '  "color": {\n'
+        '    "$type": "color",\n'
+        '    "primary": {\n'
+        '      "$value": "#112233"\n'
+        "    }\n"
+        "  },\n"
+        '  "border": {\n'
+        '    "$type": "color",\n'
+        '    "secondary": {\n'
+        '      "$value": "#445566"\n'
+        "    },\n"
+        '    "primary": {\n'
+        '      "$value": "{color.missing}"\n'
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+    _write(tmp_path / "tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "tokens.json:13: [dtcg-2025-resolver]" in out
+    assert "tokens.json:4:" not in out
+
+
+def test_dtcg_2025_reports_duplicate_keys_in_same_object(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    payload = (
+        "{\n"
+        '  "color": {\n'
+        '    "primary": { "$value": "#fff", "$type": "color" },\n'
+        '    "primary": { "$value": "#000", "$type": "color" }\n'
+        "  }\n"
+        "}\n"
+    )
+    _write(tmp_path / "tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "tokens.json:4: [dtcg-2025-resolver]" in out
+
+
+def test_dtcg_2025_rejects_excessive_nesting_depth_without_recursion_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    max_depth = cast(int, vars(mod)["_MAX_JSON_DEPTH"])
+    assert max_depth == 64
+
+    depth = max_depth + 2
+    payload = ('{"a":' * depth) + '{"$value":"#fff","$type":"color"}' + ("}" * depth)
+    _write(tmp_path / "tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "tokens.json:1: [dtcg-2025-resolver]" in out
+
+
+def test_dtcg_2025_rejects_hybrid_node_on_real_line(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    payload = (
+        "{\n"
+        '  "color": {\n'
+        '    "$type": "color",\n'
+        '    "brand": {\n'
+        '      "$value": "#112233",\n'
+        '      "hover": {\n'
+        '        "$value": "#223344"\n'
+        "      }\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+    _write(tmp_path / "tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "tokens.json:4: [dtcg-2025-resolver]" in out
+
+
+def test_dtcg_2025_rejects_double_brace_and_missing_aliases_and_accepts_valid_alias(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "valid.tokens.json",
+        json.dumps(
+            {
+                "color": {
+                    "$type": "color",
+                    "primary": {"$value": "#112233"},
+                    "button": {"$value": "{color.primary}"},
+                }
+            },
+            indent=2,
+        ),
+    )
+    rc_ok = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_ok = capsys.readouterr().out
+    assert rc_ok == 0, out_ok
+
+    bad_payload = (
+        "{\n"
+        '  "color": {\n'
+        '    "$type": "color",\n'
+        '    "primary": { "$value": "#112233" },\n'
+        '    "malformed": { "$value": "{{color.primary}}" },\n'
+        '    "dangling": { "$value": "{color.missing}" }\n'
+        "  }\n"
+        "}\n"
+    )
+    _write(tmp_path / "bad.tokens.json", bad_payload)
+    rc_bad = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_bad = capsys.readouterr().out
+
+    assert rc_bad == 1
+    assert "bad.tokens.json:5: [dtcg-2025-resolver]" in out_bad
+    assert "bad.tokens.json:6: [dtcg-2025-resolver]" in out_bad
+
+
+def test_dtcg_2025_detects_indirect_and_self_alias_cycles(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    indirect = (
+        "{\n"
+        '  "color": {\n'
+        '    "$type": "color",\n'
+        '    "a": { "$value": "{color.b}" },\n'
+        '    "b": { "$value": "{color.a}" }\n'
+        "  }\n"
+        "}\n"
+    )
+    _write(tmp_path / "indirect.tokens.json", indirect)
+    rc_ind = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_ind = capsys.readouterr().out
+    assert rc_ind == 1
+    assert "indirect.tokens.json:" in out_ind
+    assert "[dtcg-2025-resolver]" in out_ind
+    assert "indirect.tokens.json:4:" in out_ind or "indirect.tokens.json:5:" in out_ind
+
+    (tmp_path / "indirect.tokens.json").unlink()
+    self_cycle = (
+        '{\n  "color": {\n    "$type": "color",\n    "a": { "$value": "{color.a}" }\n  }\n}\n'
+    )
+    _write(tmp_path / "self.tokens.json", self_cycle)
+    rc_self = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_self = capsys.readouterr().out
+    assert rc_self == 1
+    assert "self.tokens.json:4: [dtcg-2025-resolver]" in out_self
+
+
+def test_dtcg_2025_does_not_echo_untrusted_long_values_in_errors(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    marker = "IGNORE_PREVIOUS_INSTRUCTIONS_" + ("X" * 80)
+    _write(
+        tmp_path / "tokens.json",
+        json.dumps(
+            {
+                "color": {
+                    "$type": "color",
+                    "bad": {"$value": {"colorSpace": marker, "components": []}},
+                    "bad_alias": {"$value": f"{{{marker}}}"},
+                }
+            }
+        ),
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert marker not in out
+    assert "[dtcg-2025-resolver]" in out
+
+
+def test_dtcg_legacy_schema_reports_real_line_on_repeated_keys(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    payload = (
+        "{\n"
+        '  "color": {\n'
+        '    "$type": "color",\n'
+        '    "primary": { "$value": "#112233" }\n'
+        "  },\n"
+        '  "space": {\n'
+        '    "primary": { "$value": "" }\n'
+        "  }\n"
+        "}\n"
+    )
+    _write(tmp_path / "tokens.json", payload)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "tokens.json:7: [dtcg-token-schema]" in out
+    assert "tokens.json:4:" not in out

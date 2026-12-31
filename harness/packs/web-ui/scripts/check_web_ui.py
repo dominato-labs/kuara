@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import math
 import os
 import re
 import shutil
@@ -51,6 +52,9 @@ UI_EXTENSIONS = frozenset({".html", ".css", ".tsx", ".jsx", ".vue", ".svelte", "
 MARKUP_EXTENSIONS = frozenset({".html", ".tsx", ".jsx", ".vue", ".svelte", ".astro"})
 _CONFIG_MAX_BYTES = 1_048_576
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
+_MAX_JSON_DEPTH = 64
+_ALLOWED_COLOR_KEYS = frozenset({"colorSpace", "components", "alpha", "hex"})
+_ALIAS_REF_RE = re.compile(r"\{([^{}]+)\}")
 _PRIMITIVE_INDEX_NAMES = frozenset({"index.ts", "index.tsx", "index.js"})
 _PRIMITIVE_EXPORT_DECL_RE = re.compile(
     r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const|let|var|class)\s+"
@@ -743,97 +747,138 @@ def scan_css_text(text: str, rel_path: str) -> list[Finding]:
     return [f for f in findings if not is_waived(waivers, f.line, f.rule)]
 
 
-def _find_json_key_line(text: str, key: str) -> int:
-    match = re.search(rf'"{re.escape(key)}"\s*:', text)
-    if match is None:
-        return 1
-    return text[: match.start()].count("\n") + 1
+class _JsonDepthError(ValueError):
+    """Raised when JSON nesting exceeds `_MAX_JSON_DEPTH`."""
+
+    def __init__(self, line: int) -> None:
+        super().__init__(f"JSON nesting exceeds maximum depth of {_MAX_JSON_DEPTH}")
+        self.line = line
 
 
-def _validate_dtcg_node(
-    node: dict[str, object],
-    *,
-    inherited_type: str | None,
-    rel_path: str,
-    raw_text: str,
-    node_key: str,
-    findings: list[Finding],
-) -> None:
-    raw_type = node.get("$type")
-    if "$type" in node and (not isinstance(raw_type, str) or raw_type not in VALID_DTCG_TYPES):
-        findings.append(
-            Finding(
-                rel_path,
-                _find_json_key_line(raw_text, "$type"),
-                "dtcg-token-schema",
-                f"invalid DTCG `$type` value {raw_type!r}",
-            )
-        )
-        return
-
-    effective_type = raw_type if isinstance(raw_type, str) else inherited_type
-
-    if "$value" in node:
-        value = node["$value"]
-        if value is None or (isinstance(value, str) and not value.strip()):
-            findings.append(
-                Finding(
-                    rel_path,
-                    _find_json_key_line(raw_text, node_key or "$value"),
-                    "dtcg-token-schema",
-                    f"token `{node_key or '<root>'}` has empty `$value`",
-                )
-            )
-        if effective_type is None or effective_type not in VALID_DTCG_TYPES:
-            findings.append(
-                Finding(
-                    rel_path,
-                    _find_json_key_line(raw_text, node_key or "$value"),
-                    "dtcg-token-schema",
-                    f"token `{node_key or '<root>'}` is missing a valid `$type`",
-                )
-            )
-        return
-
-    children = {k: v for k, v in node.items() if not k.startswith("$")}
-    if not children:
-        findings.append(
-            Finding(
-                rel_path,
-                _find_json_key_line(raw_text, node_key) if node_key else 1,
-                "dtcg-token-schema",
-                f"token node `{node_key or '<root>'}` has no `$value` or child token groups",
-            )
-        )
-        return
-
-    for child_key, child_val in children.items():
-        if isinstance(child_val, dict):
-            _validate_dtcg_node(
-                cast(dict[str, object], child_val),
-                inherited_type=effective_type,
-                rel_path=rel_path,
-                raw_text=raw_text,
-                node_key=child_key,
-                findings=findings,
-            )
-        else:
-            findings.append(
-                Finding(
-                    rel_path,
-                    _find_json_key_line(raw_text, child_key),
-                    "dtcg-token-schema",
-                    f"leaf `{child_key}` must be a DTCG token object with `$value` and `$type`",
-                )
-            )
+@dataclass(frozen=True, slots=True)
+class _JsonNode:
+    value: object
+    line: int
 
 
-def scan_dtcg_text(text: str, rel_path: str) -> list[Finding]:
-    """Validate DTCG token JSON syntax and `$value`/`$type` schema on leaf tokens."""
+@dataclass(slots=True)
+class _JsonObject:
+    entries: dict[str, tuple[int, _JsonNode]]
+    duplicates: list[tuple[str, int]]
+
+
+class _JsonParser:
+    """Bounded stdlib-only positional JSON parser recording 1-based line numbers."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._n = len(text)
+        self._pos = 0
+        self._line = 1
+        self._decoder = json.JSONDecoder()
+
+    def _skip_ws(self) -> None:
+        text = self._text
+        n = self._n
+        pos = self._pos
+        while pos < n and text[pos] in " \t\r\n":
+            if text[pos] == "\n":
+                self._line += 1
+            pos += 1
+        self._pos = pos
+
+    def _parse_string(self) -> tuple[str, int]:
+        start_line = self._line
+        val, end = self._decoder.raw_decode(self._text, self._pos)
+        self._pos = end
+        return cast(str, val), start_line
+
+    def _parse_object(self, depth: int) -> _JsonNode:
+        if depth > _MAX_JSON_DEPTH:
+            raise _JsonDepthError(self._line)
+        obj_line = self._line
+        self._pos += 1  # consume '{'
+        entries: dict[str, tuple[int, _JsonNode]] = {}
+        duplicates: list[tuple[str, int]] = []
+        self._skip_ws()
+        if self._pos < self._n and self._text[self._pos] == "}":
+            self._pos += 1
+            return _JsonNode(_JsonObject(entries, duplicates), obj_line)
+        while True:
+            self._skip_ws()
+            key, key_line = self._parse_string()
+            self._skip_ws()
+            self._pos += 1  # consume ':'
+            self._skip_ws()
+            val_node = self._parse_value(depth + 1)
+            if key in entries:
+                duplicates.append((key, key_line))
+            else:
+                entries[key] = (key_line, val_node)
+            self._skip_ws()
+            ch = self._text[self._pos]
+            self._pos += 1
+            if ch == "}":
+                break
+        return _JsonNode(_JsonObject(entries, duplicates), obj_line)
+
+    def _parse_array(self, depth: int) -> _JsonNode:
+        if depth > _MAX_JSON_DEPTH:
+            raise _JsonDepthError(self._line)
+        arr_line = self._line
+        self._pos += 1  # consume '['
+        items: list[_JsonNode] = []
+        self._skip_ws()
+        if self._pos < self._n and self._text[self._pos] == "]":
+            self._pos += 1
+            return _JsonNode(items, arr_line)
+        while True:
+            self._skip_ws()
+            items.append(self._parse_value(depth + 1))
+            self._skip_ws()
+            ch = self._text[self._pos]
+            self._pos += 1
+            if ch == "]":
+                break
+        return _JsonNode(items, arr_line)
+
+    def _parse_value(self, depth: int) -> _JsonNode:
+        self._skip_ws()
+        ch = self._text[self._pos]
+        if ch == "{":
+            return self._parse_object(depth)
+        if ch == "[":
+            return self._parse_array(depth)
+        val_line = self._line
+        val, end = self._decoder.raw_decode(self._text, self._pos)
+        self._pos = end
+        return _JsonNode(val, val_line)
+
+    def parse(self) -> _JsonNode:
+        return self._parse_value(1)
+
+
+def _safe_key(name: str, max_len: int = 64) -> str:
+    cleaned = "".join(ch if ch.isprintable() and ch != "`" else "?" for ch in name)
+    if len(cleaned) > max_len:
+        return cleaned[:max_len] + "..."
+    return cleaned
+
+
+def _parse_json_located(text: str, rel_path: str) -> tuple[_JsonNode | None, list[Finding]]:
     try:
-        parsed = json.loads(text)
+        json.loads(text)
+    except RecursionError:
+        return None, [
+            Finding(
+                rel_path,
+                1,
+                "dtcg-2025-resolver",
+                f"JSON nesting exceeds maximum depth of {_MAX_JSON_DEPTH}",
+            )
+        ]
     except json.JSONDecodeError as exc:
-        return [
+        return None, [
             Finding(
                 rel_path,
                 exc.lineno or 1,
@@ -842,7 +887,387 @@ def scan_dtcg_text(text: str, rel_path: str) -> list[Finding]:
             )
         ]
 
-    if not isinstance(parsed, dict):
+    try:
+        node = _JsonParser(text).parse()
+    except _JsonDepthError as exc:
+        return None, [
+            Finding(
+                rel_path,
+                exc.line,
+                "dtcg-2025-resolver",
+                f"JSON nesting exceeds maximum depth of {_MAX_JSON_DEPTH}",
+            )
+        ]
+    return node, []
+
+
+def _collect_duplicate_key_findings(
+    node: _JsonNode,
+    rel_path: str,
+    findings: list[Finding],
+) -> None:
+    val = node.value
+    if isinstance(val, _JsonObject):
+        for dup_key, dup_line in val.duplicates:
+            findings.append(
+                Finding(
+                    rel_path,
+                    dup_line,
+                    "dtcg-2025-resolver",
+                    f"duplicate key `{_safe_key(dup_key)}` in JSON object",
+                )
+            )
+        for _key_line, child_node in val.entries.values():
+            _collect_duplicate_key_findings(child_node, rel_path, findings)
+    elif isinstance(val, list):
+        for item in cast(list[_JsonNode], val):
+            _collect_duplicate_key_findings(item, rel_path, findings)
+
+
+def _is_finite_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _validate_dtcg_color_object(
+    color_obj: _JsonObject,
+    *,
+    rel_path: str,
+    token_line: int,
+    node_key: str,
+    findings: list[Finding],
+) -> None:
+    label = _safe_key(node_key or "<root>")
+    extra_keys = [k for k in color_obj.entries if k not in _ALLOWED_COLOR_KEYS]
+    if extra_keys:
+        findings.append(
+            Finding(
+                rel_path,
+                token_line,
+                "dtcg-2025-resolver",
+                f"structured color token `{label}` contains unsupported keys",
+            )
+        )
+
+    space_entry = color_obj.entries.get("colorSpace")
+    if space_entry is None:
+        findings.append(
+            Finding(
+                rel_path,
+                token_line,
+                "dtcg-2025-resolver",
+                f"structured color token `{label}` is missing `colorSpace`",
+            )
+        )
+    else:
+        space_val = space_entry[1].value
+        if not isinstance(space_val, str) or not space_val.strip():
+            findings.append(
+                Finding(
+                    rel_path,
+                    token_line,
+                    "dtcg-2025-resolver",
+                    f"structured color token `{label}` has invalid `colorSpace`",
+                )
+            )
+
+    comp_entry = color_obj.entries.get("components")
+    if comp_entry is None:
+        findings.append(
+            Finding(
+                rel_path,
+                token_line,
+                "dtcg-2025-resolver",
+                f"structured color token `{label}` is missing `components`",
+            )
+        )
+    else:
+        comp_val = comp_entry[1].value
+        if not isinstance(comp_val, list) or not comp_val:
+            findings.append(
+                Finding(
+                    rel_path,
+                    token_line,
+                    "dtcg-2025-resolver",
+                    f"structured color token `{label}` has invalid `components`",
+                )
+            )
+        else:
+            for item_node in cast(list[_JsonNode], comp_val):
+                item_val = item_node.value
+                if item_val != "none" and not _is_finite_number(item_val):
+                    findings.append(
+                        Finding(
+                            rel_path,
+                            token_line,
+                            "dtcg-2025-resolver",
+                            f"structured color token `{label}` has invalid component value",
+                        )
+                    )
+                    break
+
+    alpha_entry = color_obj.entries.get("alpha")
+    if alpha_entry is not None:
+        alpha_val = alpha_entry[1].value
+        if not _is_finite_number(alpha_val) or not (
+            0.0 <= float(cast(int | float, alpha_val)) <= 1.0
+        ):
+            findings.append(
+                Finding(
+                    rel_path,
+                    token_line,
+                    "dtcg-2025-resolver",
+                    f"structured color token `{label}` has invalid `alpha` (expected 0..1)",
+                )
+            )
+
+    hex_entry = color_obj.entries.get("hex")
+    if hex_entry is not None:
+        hex_val = hex_entry[1].value
+        if not isinstance(hex_val, str) or not hex_val.strip():
+            findings.append(
+                Finding(
+                    rel_path,
+                    token_line,
+                    "dtcg-2025-resolver",
+                    f"structured color token `{label}` has invalid `hex`",
+                )
+            )
+
+
+def _validate_dtcg_node(
+    node: _JsonObject,
+    *,
+    inherited_type: str | None,
+    rel_path: str,
+    node_key: str,
+    node_line: int,
+    token_path: str,
+    token_lines: dict[str, int],
+    group_root_map: dict[str, str],
+    alias_refs: list[tuple[str, int, str]],
+    findings: list[Finding],
+    group_root_alias: str | None = None,
+) -> None:
+    if "$type" in node.entries:
+        type_line, type_node = node.entries["$type"]
+        raw_type = type_node.value
+        if not isinstance(raw_type, str) or raw_type not in VALID_DTCG_TYPES:
+            findings.append(
+                Finding(
+                    rel_path,
+                    type_line,
+                    "dtcg-token-schema",
+                    f"invalid DTCG `$type` value {raw_type!r}",
+                )
+            )
+            return
+        effective_type: str | None = raw_type
+    else:
+        effective_type = inherited_type
+
+    child_entries = [(k, v) for k, v in node.entries.items() if not k.startswith("$")]
+
+    if "$value" in node.entries:
+        value_line, value_node = node.entries["$value"]
+        value = value_node.value
+        diag_line = node_line if node_key else value_line
+        label = _safe_key(node_key or "<root>")
+
+        if child_entries:
+            findings.append(
+                Finding(
+                    rel_path,
+                    diag_line,
+                    "dtcg-2025-resolver",
+                    f"hybrid DTCG node `{label}` cannot mix `$value` with child group keys",
+                )
+            )
+            return
+
+        if value is None or (isinstance(value, str) and not value.strip()):
+            findings.append(
+                Finding(
+                    rel_path,
+                    diag_line,
+                    "dtcg-token-schema",
+                    f"token `{label}` has empty `$value`",
+                )
+            )
+        if effective_type is None or effective_type not in VALID_DTCG_TYPES:
+            findings.append(
+                Finding(
+                    rel_path,
+                    diag_line,
+                    "dtcg-token-schema",
+                    f"token `{label}` is missing a valid `$type`",
+                )
+            )
+        elif effective_type == "color" and isinstance(value, _JsonObject):
+            _validate_dtcg_color_object(
+                value,
+                rel_path=rel_path,
+                token_line=diag_line,
+                node_key=node_key,
+                findings=findings,
+            )
+
+        if token_path:
+            token_lines[token_path] = diag_line
+        if group_root_alias is not None:
+            token_lines[group_root_alias] = diag_line
+            if token_path:
+                group_root_map[group_root_alias] = token_path
+
+        if isinstance(value, str) and value.strip():
+            if "{{" in value or "}}" in value:
+                findings.append(
+                    Finding(
+                        rel_path,
+                        diag_line,
+                        "dtcg-2025-resolver",
+                        f"malformed double-brace alias syntax in token `{label}`",
+                    )
+                )
+            else:
+                for match in _ALIAS_REF_RE.finditer(value):
+                    ref_target = match.group(1).strip()
+                    alias_refs.append((token_path or "<root>", diag_line, ref_target))
+        return
+
+    has_root = "$root" in node.entries
+    if has_root:
+        root_line, root_node = node.entries["$root"]
+        root_path = f"{token_path}.$root" if token_path else "$root"
+        if isinstance(root_node.value, _JsonObject):
+            _validate_dtcg_node(
+                root_node.value,
+                inherited_type=effective_type,
+                rel_path=rel_path,
+                node_key="$root",
+                node_line=root_line,
+                token_path=root_path,
+                token_lines=token_lines,
+                group_root_map=group_root_map,
+                alias_refs=alias_refs,
+                findings=findings,
+                group_root_alias=token_path or None,
+            )
+        else:
+            findings.append(
+                Finding(
+                    rel_path,
+                    root_line,
+                    "dtcg-token-schema",
+                    "leaf `$root` must be a DTCG token object with `$value` and `$type`",
+                )
+            )
+
+    if not child_entries and not has_root:
+        findings.append(
+            Finding(
+                rel_path,
+                node_line if node_key else 1,
+                "dtcg-token-schema",
+                f"token node `{_safe_key(node_key or '<root>')}` has no `$value` "
+                "or child token groups",
+            )
+        )
+        return
+
+    for child_key, (child_line, child_node) in child_entries:
+        child_path = f"{token_path}.{child_key}" if token_path else child_key
+        if isinstance(child_node.value, _JsonObject):
+            _validate_dtcg_node(
+                child_node.value,
+                inherited_type=effective_type,
+                rel_path=rel_path,
+                node_key=child_key,
+                node_line=child_line,
+                token_path=child_path,
+                token_lines=token_lines,
+                group_root_map=group_root_map,
+                alias_refs=alias_refs,
+                findings=findings,
+            )
+        else:
+            findings.append(
+                Finding(
+                    rel_path,
+                    child_line,
+                    "dtcg-token-schema",
+                    f"leaf `{_safe_key(child_key)}` must be a DTCG token object "
+                    "with `$value` and `$type`",
+                )
+            )
+
+
+def _resolve_dtcg_aliases(
+    *,
+    rel_path: str,
+    token_lines: dict[str, int],
+    group_root_map: dict[str, str],
+    alias_refs: list[tuple[str, int, str]],
+    findings: list[Finding],
+) -> None:
+    graph: dict[str, list[str]] = {}
+    for src_path, src_line, ref_target in alias_refs:
+        if not ref_target or ref_target not in token_lines:
+            findings.append(
+                Finding(
+                    rel_path,
+                    src_line,
+                    "dtcg-2025-resolver",
+                    f"unresolved DTCG alias target in token `{_safe_key(src_path)}`",
+                )
+            )
+            continue
+        canon_src = group_root_map.get(src_path, src_path)
+        canon_target = group_root_map.get(ref_target, ref_target)
+        targets = graph.setdefault(canon_src, [])
+        if canon_target not in targets:
+            targets.append(canon_target)
+
+    # Iterative 3-color DFS (0 = unvisited, 1 = visiting, 2 = done) in deterministic order.
+    color: dict[str, int] = {}
+    reported_cycles: set[str] = set()
+    for start in sorted(graph):
+        if color.get(start, 0) != 0:
+            continue
+        stack: list[tuple[str, int]] = [(start, 0)]
+        color[start] = 1
+        while stack:
+            curr, idx = stack[-1]
+            neighbors = graph.get(curr, [])
+            if idx < len(neighbors):
+                stack[-1] = (curr, idx + 1)
+                nxt = neighbors[idx]
+                nxt_color = color.get(nxt, 0)
+                if nxt_color == 1:
+                    if curr not in reported_cycles:
+                        reported_cycles.add(curr)
+                        findings.append(
+                            Finding(
+                                rel_path,
+                                token_lines.get(curr, 1),
+                                "dtcg-2025-resolver",
+                                f"circular DTCG alias detected at token `{_safe_key(curr)}`",
+                            )
+                        )
+                elif nxt_color == 0 and nxt in graph:
+                    color[nxt] = 1
+                    stack.append((nxt, 0))
+            else:
+                color[curr] = 2
+                stack.pop()
+
+
+def scan_dtcg_text(text: str, rel_path: str) -> list[Finding]:
+    """Validate DTCG 2025.10 token JSON syntax, schema, structured colors, aliases, and cycles."""
+    root_node, parse_findings = _parse_json_located(text, rel_path)
+    if root_node is None:
+        return parse_findings
+
+    if not isinstance(root_node.value, _JsonObject):
         return [
             Finding(
                 rel_path,
@@ -853,12 +1278,29 @@ def scan_dtcg_text(text: str, rel_path: str) -> list[Finding]:
         ]
 
     findings: list[Finding] = []
+    _collect_duplicate_key_findings(root_node, rel_path, findings)
+
+    token_lines: dict[str, int] = {}
+    group_root_map: dict[str, str] = {}
+    alias_refs: list[tuple[str, int, str]] = []
+
     _validate_dtcg_node(
-        cast(dict[str, object], parsed),
+        root_node.value,
         inherited_type=None,
         rel_path=rel_path,
-        raw_text=text,
         node_key="",
+        node_line=root_node.line,
+        token_path="",
+        token_lines=token_lines,
+        group_root_map=group_root_map,
+        alias_refs=alias_refs,
+        findings=findings,
+    )
+    _resolve_dtcg_aliases(
+        rel_path=rel_path,
+        token_lines=token_lines,
+        group_root_map=group_root_map,
+        alias_refs=alias_refs,
         findings=findings,
     )
     return findings
