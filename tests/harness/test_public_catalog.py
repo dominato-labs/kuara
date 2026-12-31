@@ -706,7 +706,7 @@ def test_check_catalog_detects_drift_and_tampered_sidecars(
     sc_c.write_text(orig_sc, encoding="utf-8")
     assert public_catalog.main(["--check", "--root", str(repo_c)]) == 0
 
-    # (d) Symlink inside contracts/
+    # (d) Symlink inside contracts/ and symlinked contracts/ directory
     repo_d = tmp_path / "symlink"
     _copy_repo_inputs(repo_d)
     public_catalog.write_catalog(repo_d, locale="pt-BR")
@@ -717,9 +717,45 @@ def test_check_catalog_detects_drift_and_tampered_sidecars(
     cat_d.symlink_to(outside)
     assert public_catalog.main(["--check", "--root", str(repo_d)]) == 2
 
+    repo_d2 = tmp_path / "symlink_dir"
+    _copy_repo_inputs(repo_d2)
+    outside_dir = tmp_path / "outside_contracts"
+    outside_dir.mkdir()
+    shutil.rmtree(repo_d2 / "contracts")
+    (repo_d2 / "contracts").symlink_to(outside_dir)
+    assert public_catalog.main(["--check", "--root", str(repo_d2)]) == 2
+
     # (e) Invalid --locale (including trailing newline)
     for bad_locale in ("pt-BR\n", "pt_BR", "../etc", "en-us"):
         exit_code = public_catalog.main(
             ["--check", "--root", str(REPO_ROOT), "--locale", bad_locale]
         )
         assert exit_code == 2
+
+
+def test_check_catalog_rejects_inconsistent_counts_and_uri_userinfo(tmp_path: Path) -> None:
+    repo = tmp_path / "inconsistent_counts"
+    _copy_repo_inputs(repo)
+    public_catalog.write_catalog(repo, locale="pt-BR")
+
+    cat_path = repo / "contracts" / "catalog.pt-BR.json"
+    parsed = cast(dict[str, object], json.loads(cat_path.read_text(encoding="utf-8")))
+    counts = cast(dict[str, object], parsed["counts"])
+    counts["gates"] = 99
+    cat_path.write_text(
+        json.dumps(parsed, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    errors = public_catalog.check_catalog(repo, locale="pt-BR")
+    assert any("$.counts.gates" in err for err in errors)
+    assert public_catalog.main(["--check", "--root", str(repo)]) == 1
+
+    # Also verify HTTPS URI rejects embedded userinfo
+    schema = public_catalog.load_schema(SCHEMA_PATH)
+    payload = public_catalog.build_catalog(repo, locale="pt-BR")
+    cast(dict[str, object], payload["project"])["repository_url"] = (
+        "https://user@github.com/dominato-labs/kuara"
+    )
+    uri_errors = public_catalog.validate_against_schema(payload, schema)
+    assert any("$.project.repository_url" in err for err in uri_errors)
