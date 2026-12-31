@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P5 (issue #31; aguarda merge da #34 antes de bump/PR)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas 1.1 e 1.2 (projeção `settings.claude.json` + `dialect.py` + fixtures)
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas 1.1 e 1.2 (projeção `settings.claude.json` + `dialect.py` + fixtures), Tarefas 2.1 e 2.2 (`payload.py` + `hook.py` + testes determinísticos)
 - **Em andamento:** nenhuma
-- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` apenas em `scripts/harness/dialect.py` até a tarefa humana 5.1)
-- **Próximo passo:** Fatia 2 — Tarefas 2.1 e 2.2 (`payload.py` + `hook.py`)
+- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana 5.1; impacta `tests/harness/test_hook_lifecycle.py`)
+- **Próximo passo:** Fatia 3 — Tarefa 3.1 (ADR-0016 + sensores)
 
 ## Gates
 

@@ -23,12 +23,12 @@ Regras do plano:
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 4.1, 4.2, 4.3, 4.4_
     - _Depende de: 1.1_
 
-- [ ] 2. Parsing de payload e handlers `PreCompact`, `SessionStart (source=="compact")` e `InstructionsLoaded` (`payload.py` e `hook.py`)
-  - [ ] 2.1 Escrever testes determinísticos de payload e handlers (devem falhar)
+- [x] 2. Parsing de payload e handlers `PreCompact`, `SessionStart (source=="compact")` e `InstructionsLoaded` (`payload.py` e `hook.py`)
+  - [x] 2.1 Escrever testes determinísticos de payload e handlers (devem falhar)
     - Adicionar testes em `tests/harness/test_payload.py` (`pre-compact`, `instructions-loaded`, `source == "compact"`, `CC <= 20`) e em `tests/harness/test_hook.py` (snapshot `PreCompact` + `systemMessage`, reinjeção em `SessionStart` com `source == "compact"`, teto pré-leitura `65536` B, truncamento UTF-8 `4096` B, sanitização bidi/untrusted/EchoLeak completo/segredos, anti-TOCTOU/symlinks em todos os níveis, no-op seguro, JSON inválido, `InstructionsLoaded` relativo/externo, teto `200` linhas e `SEC-07` em `STATE_DIR`).
     - _Requisitos: 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 5.3_
     - _Depende de: 1.2_
-  - [ ] 2.2 Implementar parsing em `scripts/harness/payload.py` e handlers em `scripts/harness/hook.py`
+  - [x] 2.2 Implementar parsing em `scripts/harness/payload.py` e handlers em `scripts/harness/hook.py`
     - Estender `EVENTS` e `Event` em `payload.py` via helper dedicado mantendo `CC <= 20`; implementar `handle_pre_compact`, reinjeção pós-compactação em `handle_session_start` e `handle_instructions_loaded` em `hook.py` com `O_NOFOLLOW`, `SEC-07`, sanitização completa e limites de bytes/linhas.
     - Demo: `uv run pytest tests/harness/test_payload.py tests/harness/test_hook.py -q`
     - _Requisitos: 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 5.3_
