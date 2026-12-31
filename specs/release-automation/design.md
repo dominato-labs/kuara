@@ -46,12 +46,19 @@ flowchart TD
 - Idempotência: `gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "<tag>") | .id'` (tag derivada de versão já validada por SemVer) (enxerga publicadas e rascunhos) não vazio -> no-op; senão `gh api repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG --jq '.object.type + " " + .object.sha'` decide: sucesso = tag existe; saída com `HTTP 404` (`[[ "$ref_err" == *"HTTP 404"* ]]`) = tag ausente, cria a tag anotada (`POST git/tags` + `POST git/refs`); qualquer outro erro = falha. Tag existente: se o tipo for `tag`, derreferencia por `gh api repos/$GITHUB_REPOSITORY/git/tags/<sha> --jq .object.sha`; commit diferente de `GITHUB_SHA` falha com `exit 1`. Depois `gh release create "$TAG" --verify-tag --title "$TAG" --notes-file ...` com `--draft` opcional e `--prerelease` quando `VERSION` contiver `-`.
 - Template: mesmas linhas, mais `env:` de job `RELEASE_NOTES_SCRIPT` (padrão `.harness/policies/release/scripts/extract_release_notes.py`) e `RELEASE_DEFAULT_DRAFT` (`"false"`); o modo efetivo é rascunho QUANDO `inputs.draft == "true"` OU `RELEASE_DEFAULT_DRAFT == "true"` (o input só força rascunho).
 
-### Aviso `release-tag` no `doctor.py`
+### Aviso `release-tag` e resolução dinâmica de versão no `doctor.py`
 
+- `resolve_kit_version(root: Path = REPO_ROOT, *, metadata_version: Callable[[str], str] | None = None) -> str` (`stdlib-only`): lê `[project].version` de `root / "pyproject.toml"` (se regular, não simbólico, `name` ausente ou `"kuara"`, SemVer válido sem espaços laterais); senão consulta `(metadata_version or importlib.metadata.version)("kuara")` capturando `PackageNotFoundError`, `OSError` e `ValueError`; senão retorna `"unknown"`.
+- `KIT_VERSION: str = resolve_kit_version(REPO_ROOT)` substitui a literal fixa; `check_version(root=REPO_ROOT, *, metadata_version=None)` chama `resolve_kit_version`; `run_checks` invoca `check_version(effective_harness)`.
 - `Check` ganha campo `warn: bool = False`; `render` imprime `[WARN]` quando `ok and warn`. Código de saída e linha final continuam dependendo só de `ok`.
 - `check_release_tag(root, runner, which) -> Check | None`: retorna `None` sem `.git`, sem `git` no `PATH`, sem versão SemVer em `pyproject.toml` ou com `git tag` falhando; executa `("git", "-C", str(root), "tag", "--list", "v*")` via `runner` com `PROBE_TIMEOUT`.
 - Tag `v<versão>` presente -> `PASS`; ausente e versão maior que a maior tag SemVer (ou sem tags) -> `WARN` com dica "merge to main runs .github/workflows/release.yml"; ausente e versão menor -> `PASS` informativo.
-- Chamado em `run_checks` logo após `check_version()`.
+- Chamado em `run_checks` logo após `check_version(effective_harness)`.
+
+### Compatibilidade em `fleet.py` e `check_changelog.py`
+
+- `scripts/harness/fleet.py`: `_read_pyproject_version(repo_dir)` lê `[project].version` de arquivo regular não simbólico como fallback de `_read_installed_version(repo_dir, "source")` quando `doctor.py` não traz literal; em `_inspect_repo`, consumidor `vendored` com `_read_installed_version == None` segue a regra de `thin-repo` (`needs_upgrade = has_mutations`, `installed_ver = None if needs_upgrade else doctor.KIT_VERSION`), preservando a comparação literal para *vendored* legado.
+- `harness/policies/release/scripts/check_changelog.py`: remove `_KIT_VERSION_RE` e toda referência a `scripts/harness/doctor.py` em `_collect_manifest_versions`, `_extract_version_from_blob`, `_read_base_version` e `_read_current_version`, mantendo todos os demais manifestos. `harness.toml` remove `` `doctor.py` `` da dica de `changelog-version-sync`.
 
 ## Decisões
 
@@ -71,6 +78,7 @@ flowchart TD
 | D12 | 2026-12-31 | Tag existente sem Release só publica se o commit da tag (derreferenciando tag anotada) for `GITHUB_SHA`; senão `exit 1` | Evita publicar notas da versão atual sobre tag criada à mão em outro commit; reaproveita a consulta de existência | Publicar sobre qualquer tag existente |
 | D13 | 2026-12-31 | No template, rascunho QUANDO `DRAFT == "true"` OU `RELEASE_DEFAULT_DRAFT == "true"` | Com padrão rascunho, um dispatch sem marcar a caixa (`draft = false`) não pode publicar direto | `${DRAFT:-$RELEASE_DEFAULT_DRAFT}` (input `false` sobrescrevia o padrão) |
 | D14 | 2026-12-31 | Cercas CommonMark (caractere + comprimento, sem info string no fechamento, cerca aberta = erro `1`) e IO com `O_NOFOLLOW` | Info string ou cerca menor não pode fechar bloco e truncar/estender notas; `os.open` com `O_NOFOLLOW` elimina a corrida `is_symlink()` -> `open` | Alternância simples por prefixo ` ``` `/`~~~` e checagem `is_symlink()` prévia |
+| D15 | 2026-12-31 | Desacoplar versão de `scripts/harness/doctor.py` e de todo arquivo em `harness/baseline.json` (`ADR-0013`) | Bumps de versão deixam de alterar hashes de controle e de exigir selagem humana rotineira; `fleet.py` mantém suporte a *vendored* legado e `check_changelog.py` mantém todos os demais manifestos | Remover `doctor.py` da baseline (enfraquece controle) ou criar arquivo de versão separado no runtime |
 
 ## Tratamento de Erros
 

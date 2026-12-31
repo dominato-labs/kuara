@@ -332,6 +332,27 @@ def _detect_repo_mode(
     return "unmanaged"
 
 
+def _read_pyproject_version(repo_dir: Path) -> str | None:
+    pyproject_path = repo_dir / "pyproject.toml"
+    if (
+        pyproject_path.is_symlink()
+        or os.path.islink(pyproject_path)
+        or not pyproject_path.is_file()
+    ):
+        return None
+    try:
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return None
+    version = cast(dict[str, object], project).get("version")
+    if isinstance(version, str) and version and version == version.strip():
+        return version
+    return None
+
+
 def _read_installed_version(repo_dir: Path, mode: str) -> str | None:
     if mode == "vendored":
         doctor_path = repo_dir / config.DOTDIR_LAYOUT.runtime_rel / "doctor.py"
@@ -339,14 +360,18 @@ def _read_installed_version(repo_dir: Path, mode: str) -> str | None:
         doctor_path = repo_dir / config.SOURCE_LAYOUT.runtime_rel / "doctor.py"
     else:
         return None
-    if doctor_path.is_symlink() or os.path.islink(doctor_path) or not doctor_path.is_file():
-        return None
-    try:
-        text = doctor_path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        return None
-    match = _KIT_VERSION_RE.search(text)
-    return match.group(1) if match is not None else None
+    if not doctor_path.is_symlink() and not os.path.islink(doctor_path) and doctor_path.is_file():
+        try:
+            text = doctor_path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            text = None
+        if text is not None:
+            match = _KIT_VERSION_RE.search(text)
+            if match is not None:
+                return match.group(1)
+    if mode == "source":
+        return _read_pyproject_version(repo_dir)
+    return None
 
 
 def _inspect_repo(raw_path: Path, source: Path) -> FleetRepoStatus:
@@ -415,7 +440,11 @@ def _inspect_repo(raw_path: Path, source: Path) -> FleetRepoStatus:
     has_mutations = any(action.status in init.MUTATION_STATUSES for action in actions)
     if mode == "vendored":
         installed_ver = _read_installed_version(repo_dir, "vendored")
-        needs_upgrade = has_mutations or (installed_ver != doctor.KIT_VERSION)
+        if installed_ver is None:
+            needs_upgrade = has_mutations
+            installed_ver = None if needs_upgrade else doctor.KIT_VERSION
+        else:
+            needs_upgrade = has_mutations or (installed_ver != doctor.KIT_VERSION)
     else:
         needs_upgrade = has_mutations
         installed_ver = None if needs_upgrade else doctor.KIT_VERSION

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
+import re
 import shutil
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 import doctor
 import init
@@ -1255,3 +1259,124 @@ def test_main_with_release_tag_warn_exits_zero(
     assert "  Fix:" in out
     assert out.splitlines()[-1] == "DOCTOR PASSED"
     assert runner_main.calls == [tag_cmd]
+
+
+def test_resolve_kit_version_reads_pyproject(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "kuara"\nversion = "1.2.3"\n',
+        encoding="utf-8",
+    )
+    assert doctor.resolve_kit_version(tmp_path) == "1.2.3"
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "4.5.6"\n',
+        encoding="utf-8",
+    )
+    assert doctor.resolve_kit_version(tmp_path) == "4.5.6"
+
+
+def test_resolve_kit_version_falls_back_to_metadata_version(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    def fake_metadata(dist_name: str) -> str:
+        calls.append(dist_name)
+        return "9.8.7"
+
+    # Missing pyproject.toml
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=fake_metadata) == "9.8.7"
+    assert calls == ["kuara"]
+
+    # pyproject.toml belongs to another project
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "other-app"\nversion = "0.0.1"\n',
+        encoding="utf-8",
+    )
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=fake_metadata) == "9.8.7"
+    assert calls == ["kuara", "kuara"]
+
+
+def test_resolve_kit_version_returns_unknown_on_missing_invalid_or_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def not_found(dist_name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(dist_name)
+
+    # Missing pyproject.toml + PackageNotFoundError
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+    # Invalid TOML
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text("[project\nversion = '1.0.0'", encoding="utf-8")
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+    # Blank / whitespace-padded version
+    pyproject.write_text('[project]\nname = "kuara"\nversion = " 1.0.0 "\n', encoding="utf-8")
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+    # Symlink pyproject.toml
+    real_pyproject = tmp_path / "real-pyproject.toml"
+    real_pyproject.write_text('[project]\nname = "kuara"\nversion = "2.0.0"\n', encoding="utf-8")
+    pyproject.unlink()
+    try:
+        pyproject.symlink_to(real_pyproject)
+    except OSError:
+        pyproject.write_text('[project]\nname = "kuara"\nversion = "2.0.0"\n', encoding="utf-8")
+        orig_is_symlink = Path.is_symlink
+        orig_islink = os.path.islink
+
+        def _fake_is_symlink(self: Path) -> bool:
+            return self == pyproject or orig_is_symlink(self)
+
+        def _fake_islink(path: str | os.PathLike[str]) -> bool:
+            return Path(path) == pyproject or orig_islink(path)
+
+        monkeypatch.setattr(Path, "is_symlink", _fake_is_symlink)
+        monkeypatch.setattr(os.path, "islink", _fake_islink)
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+
+def test_check_version_uses_root_and_unknown_fallback(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "kuara"\nversion = "2.3.4"\n',
+        encoding="utf-8",
+    )
+    assert doctor.check_version(tmp_path) == doctor.Check(
+        "kit-version", True, "kuara 2.3.4 (standalone)"
+    )
+
+    empty_root = tmp_path / "empty"
+    empty_root.mkdir()
+
+    def not_found(dist_name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(dist_name)
+
+    assert doctor.check_version(empty_root, metadata_version=not_found) == doctor.Check(
+        "kit-version", True, "kuara unknown (standalone)"
+    )
+
+
+def test_baseline_protected_files_do_not_hardcode_version() -> None:
+    repo_root = doctor.REPO_ROOT
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    current_version = pyproject["project"]["version"]
+    assert isinstance(current_version, str) and current_version
+
+    baseline = json.loads((repo_root / "harness" / "baseline.json").read_text(encoding="utf-8"))
+    raw_files: object = baseline["files"]
+    assert isinstance(raw_files, dict) and raw_files
+    files = cast(dict[str, str], raw_files)
+
+    kit_ver_re = re.compile(r'KIT_VERSION\s*=\s*["\']\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?["\']')
+    dunder_ver_re = re.compile(r'__version__\s*=\s*["\']\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?["\']')
+
+    offenders: list[str] = []
+    for rel_path in sorted(files):
+        text = (repo_root / rel_path).read_text(encoding="utf-8")
+        if kit_ver_re.search(text):
+            offenders.append(f"{rel_path}: hardcoded KIT_VERSION")
+        if dunder_ver_re.search(text):
+            offenders.append(f"{rel_path}: hardcoded __version__")
+        if current_version in text:
+            offenders.append(f"{rel_path}: literal current version {current_version}")
+
+    assert offenders == [], f"Protected files contain hardcoded version(s): {offenders}"

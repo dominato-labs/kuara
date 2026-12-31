@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import re
 import tomllib
 from pathlib import Path
 
 import config
+import doctor
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -28,10 +28,11 @@ def test_readme_lists_every_required_guard() -> None:
 
 
 def test_readme_states_kit_version() -> None:
-    doctor = (ROOT / "scripts" / "harness" / "doctor.py").read_text(encoding="utf-8")
-    match = re.search(r'^KIT_VERSION = "([^"]+)"', doctor, re.MULTILINE)
-    assert match
-    assert f"**{match.group(1)}**" in README
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = pyproject["project"]["version"]
+    assert isinstance(version, str) and version
+    assert f"**{version}**" in README
+    assert version == doctor.KIT_VERSION
 
 
 def test_docs_catalog_md_stays_in_sync_with_catalog_toml() -> None:

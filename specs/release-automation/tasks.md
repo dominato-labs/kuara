@@ -29,15 +29,22 @@
   - Após o merge da onda anterior em `origin/main`: `git merge origin/main` (sem rebase forçado), aplicar o próximo MINOR em todos os manifestos sincronizados pelo gate `changelog-version-sync`, regenerar `contracts/catalog.pt-BR.*` com `tools/public_catalog.py` e adicionar a seção da nova versão no `CHANGELOG.md`.
   - **Verificação:** `uv run python scripts/harness/verify.py --fast && uv run python harness/policies/release/scripts/extract_release_notes.py`
 
-- [ ] 5. Selar `harness/baseline.json` após autorização do dono
-  - _Requisitos: 5.3_
-  - _Depende de: 4_
+- [x] 5. Desacoplar versão do perímetro anti-tamper (`doctor.py`, `fleet.py`, `check_changelog.py`, `ADR-0013`)
+  - _Requisitos: 6.1, 6.2, 6.3, 6.4_
+  - _Depende de: 3, 4_
+  - Escrever testes determinísticos com `tmp_path` em `tests/harness/test_doctor.py` e `tests/harness/test_pack_release_craft.py` (resolução via `pyproject.toml`, fallback `importlib.metadata` -> `"unknown"`, e contrato anti-tamper sem versão fixa em nenhum arquivo de `harness/baseline.json`).
+  - Implementar `resolve_kit_version` em `scripts/harness/doctor.py`, atualizar `scripts/harness/fleet.py`, remover exigência de literal em `doctor.py` de `harness/policies/release/scripts/check_changelog.py` preservando demais manifestos, e registrar `docs/adr/0013-decouple-version-from-protected-harness.md`.
+  - **Verificação:** `uv run pytest -q tests/harness/test_doctor.py tests/harness/test_fleet.py tests/harness/test_pack_release_craft.py tests/harness/test_readme_sync.py tests/harness/test_version_sync.py && uv run pyright`
+
+- [ ] 6. Selar `harness/baseline.json` após autorização do dono
+  - _Requisitos: 5.3, 6.4_
+  - _Depende de: 5_
   - _Executor: humano_
-  - O dono autoriza e executa (ou autoriza explicitamente executar) `check_tamper.py --update` para regravar o hash de `scripts/harness/doctor.py`.
+  - O dono autoriza e executa (ou autoriza explicitamente executar) `check_tamper.py --update` uma única vez para regravar os hashes de `scripts/harness/doctor.py` e `scripts/harness/fleet.py`.
   - **Verificação:** `uv run python scripts/harness/check_tamper.py`
 
-- [ ] 6. Gate completo e auditoria independente
+- [ ] 7. Gate completo e auditoria independente
   - _Requisitos: 5.1, 5.2, 5.3_
-  - _Depende de: 5_
+  - _Depende de: 6_
   - Executar o gate completo, reler `git diff --stat origin/main` e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor` em contexto novo.
   - **Verificação:** `uv run python scripts/harness/verify.py`

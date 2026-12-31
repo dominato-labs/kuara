@@ -69,6 +69,17 @@ Os gates de PR `changelog-version-sync` e `release-version-bump` (`harness/polic
 2. A entrega DEVE manter intocados `ui_ux_design.md`, `harness/packs/web-ui/`, `plugin/skills/review/`, `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` e `.agents/hooks.json`.
 3. `uv run python scripts/harness/verify.py` DEVE concluir com `ALL GATES PASSED` (`exit 0`).
 
+### Requisito 6: Desacoplamento da versão do perímetro anti-tamper (`ADR-0013`)
+
+**História:** Como dono do repositório, quero que nenhum arquivo protegido por `harness/baseline.json` guarde a versão fixa do projeto, para que bumps futuros de versão nunca alterem hashes de controle nem exijam selagem humana de rotina.
+
+#### Critérios de Aceite
+
+1. QUANDO `scripts/harness/doctor.py` resolver a versão do kit via `resolve_kit_version(root, metadata_version=...)`, o sistema DEVE ler `[project].version` de `root / "pyproject.toml"` (arquivo regular não simbólico, `[project].name` ausente ou `"kuara"`, SemVer válido sem espaços laterais), recorrer a `importlib.metadata.version("kuara")` se ausente ou pertencente a outro projeto, e devolver `"unknown"` caso nenhuma fonte responda ou `pyproject.toml` seja inválido ou symlink.
+2. NENHUM arquivo listado em `harness/baseline.json` DEVE conter `KIT_VERSION = "<semver>"`, `__version__ = "<semver>"` ou a literal da versão atual de `pyproject.toml`; `check_version(root, metadata_version=...)` DEVE reutilizar `resolve_kit_version` e `run_checks` DEVE passar `effective_harness`.
+3. QUANDO `scripts/harness/fleet.py` inspecionar um checkout `source` sem `KIT_VERSION` literal em `doctor.py`, o sistema DEVE ler `[project].version` de `pyproject.toml`; QUANDO inspecionar um consumidor `vendored` sem literal em `doctor.py`, DEVE tratá-lo como `thin-repo` (`needs_upgrade = has_mutations`), preservando a detecção de versões *vendored* legadas (ex.: `0.1.0`).
+4. `harness/policies/release/scripts/check_changelog.py` DEVE remover a leitura de `scripts/harness/doctor.py` (sem afrouxar nenhum outro manifesto sincronizado), `harness.toml` DEVE remover `doctor.py` da dica de `changelog-version-sync` e a decisão DEVE ser registrada em `docs/adr/0013-decouple-version-from-protected-harness.md`.
+
 ## Fora de Escopo
 
 - Criar tags ou publicar releases a partir de hooks locais ou durante `verify.py` em PRs.
