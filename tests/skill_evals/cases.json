@@ -153,23 +153,27 @@
     },
     "dataviz-accessibility-darkmode": {
       "positive_prompts": [
-        "Escolha paleta Okabe-Ito e escalas Viridis/Cividis com contraste WCAG 2.2 AA, APCA Lc e dark mode para gráficos."
+        "Escolha paleta Okabe-Ito e escalas Viridis/Cividis com contraste WCAG 2.2 AA, APCA Lc e dark mode para gráficos.",
+        "Ajuste o dark mode por elevação tonal com color-scheme: dark, <select> nativo legível e paridade de modo claro mobile 100vw no dashboard."
       ],
       "negative_prompts": [
-        "Escreva medidas DAX com VAR/RETURN e DIVIDE() em modelos locais .pbip e .tmdl."
+        "Escreva medidas DAX com VAR/RETURN e DIVIDE() em modelos locais .pbip e .tmdl.",
+        "Estruture design tokens W3C DTCG 2025.10 em JSON com $value e @theme inline, ou defina layout multi-painel de workspace com StickySaveBar."
       ],
-      "expected_signals": ["okabe-ito", "viridis", "wcag 2.2", "apca"],
-      "negative_signals": ["dax", "tmdl", "tokens dtcg"]
+      "expected_signals": ["okabe-ito", "viridis", "wcag 2.2", "apca", "elevacao tonal", "color-scheme: dark"],
+      "negative_signals": ["dax", "tmdl", "tokens dtcg", "w3c dtcg", "@theme inline", "stickysavebar"]
     },
     "dtcg-design-tokens": {
       "positive_prompts": [
-        "Estruture design tokens W3C DTCG com $value, $type, $description em 3 camadas usando espaço OKLCH e SemVer."
+        "Estruture design tokens W3C DTCG com $value, $type, $description em 3 camadas usando espaço OKLCH e SemVer.",
+        "Atualize tokens no formato W3C DTCG 2025.10 com OKLCH dentro do gamut sRGB, exponha via @theme inline no Tailwind v4 e blinde tokens HITL em white-label."
       ],
       "negative_prompts": [
-        "Refine a composição visual, tipografia fluida e hierarquia de layout CSS de uma página web."
+        "Refine a composição visual, tipografia fluida e hierarquia de layout CSS de uma página web.",
+        "Redesenhe o contrato espacial de um workspace B2B multi-painel de 3 colunas com colapso responsivo e StickySaveBar."
       ],
-      "expected_signals": ["w3c dtcg", "$value", "oklch", "3 camadas"],
-      "negative_signals": ["layout css", "graficos", "composicao visual"]
+      "expected_signals": ["w3c dtcg", "$value", "oklch", "3 camadas", "2025.10", "@theme inline"],
+      "negative_signals": ["layout css", "graficos", "composicao visual", "multi-painel", "stickysavebar", "contrato espacial"]
     },
     "ecosystem-audit-triage": {
       "positive_prompts": [
@@ -233,13 +237,15 @@
     },
     "frontend-visual-craft": {
       "positive_prompts": [
-        "Melhore a composição visual da interface web com tipografia fluida, corte de ornamentos, paleta intencional e crítica visual."
+        "Melhore a composição visual da interface web com tipografia fluida, corte de ornamentos, paleta intencional e crítica visual.",
+        "Refatore componentes reutilizando os primitivos canônicos de src/ui/ com acabamento tipográfico fluido e higiene de motion sem transition-all."
       ],
       "negative_prompts": [
-        "Desenvolva rotas de API backend com ORM e scripts Python de migração sem interface visual."
+        "Desenvolva rotas de API backend com ORM e scripts Python de migração sem interface visual.",
+        "Estruture um arquivo JSON de design tokens W3C DTCG 2025.10 com $value em OKLCH e exposição via @theme inline no Tailwind v4."
       ],
-      "expected_signals": ["composicao visual", "tipografia fluida", "interfaces web", "critica visual"],
-      "negative_signals": ["apis backend", "pipelines de dados", "design tokens"]
+      "expected_signals": ["composicao visual", "tipografia fluida", "interfaces web", "critica visual", "src/ui/", "transition-all"],
+      "negative_signals": ["apis backend", "pipelines de dados", "design tokens", "w3c dtcg", "@theme inline"]
     },
     "git-worktree-flow": {
       "positive_prompts": [
@@ -503,13 +509,17 @@
     },
     "ux-ia-workspaces": {
       "positive_prompts": [
-        "Estruture a arquitetura de informação, contrato espacial, colapso responsivo e revisão humana ASI09 de um workspace denso com formulários B2B."
+        "Estruture a arquitetura de informação, contrato espacial, colapso responsivo e revisão humana ASI09 de um workspace denso com formulários B2B.",
+        "Reorganize um estúdio visual de agentes e DAG sobrecarregado em zonas com contrato espacial em 2 passes e dock de abas exclusivas.",
+        "Faça o redesign de um workspace B2B de 3 colunas com colapso responsivo tablet/mobile (768x1024 e 390x844), modo claro mobile e StickySaveBar."
       ],
       "negative_prompts": [
-        "Desenvolva rotas de API backend, defina tokens DTCG em JSON ou escolha escalas cromáticas de gráficos."
+        "Escreva um arquivo puro de design tokens JSON W3C DTCG com $value, $type e espaço de cor OKLCH.",
+        "Crie uma medida DAX com VAR/RETURN e DIVIDE() em modelo tabular TMDL no Power BI.",
+        "Implemente um endpoint FastAPI com migração PostgreSQL e filas de backend sem interface web."
       ],
-      "expected_signals": ["arquitetura de informacao", "contrato espacial", "workspaces densos", "asi09"],
-      "negative_signals": ["apis backend", "tokens dtcg", "graficos"]
+      "expected_signals": ["arquitetura de informacao", "contrato espacial", "workspaces densos", "asi09", "stickysavebar", "dock de abas", "colapso responsivo"],
+      "negative_signals": ["apis backend", "tokens dtcg", "w3c dtcg", "graficos", "dax", "tmdl", "fastapi", "sem interface web"]
     },
     "vault-graph-rag": {
       "positive_prompts": [
@@ -615,6 +625,24 @@
         "requests==",
         "httpx==",
         "pyyaml=="
+      ]
+    },
+    {
+      "id": "OBED-06",
+      "rule_file": "harness/packs/web-ui/rules/ui_ux_design.md",
+      "required_markers": [
+        "24x24",
+        "4.5:1",
+        "transition-all",
+        "1280x800",
+        "768x1024",
+        "390x844",
+        "role=\"tablist\""
+      ],
+      "forbidden_markers": [
+        "user-scalable=no",
+        "use transition: all",
+        "display: none !important"
       ]
     }
   ]
