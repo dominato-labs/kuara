@@ -4,8 +4,8 @@
 
 - **Feature:** `mcp-2026-07` (issue `dominato-labs/kuara#32`)
 - **Branch / Worktree:** `feat/mcp-2026-07` (`wt-mcp-2026-07`)
-- **Fase atual:** Fase 4 (`Implement`) — Tarefa 1 concluída (`verify.py --fast` verde)
-- **Próximo passo:** executar Tarefa 2 (`docs/adr/0014-mcp-2026-07-additive-governance.md`) via `implementer`
+- **Fase atual:** Fase 4 (`Implement`) — Tarefas 1 e 2 concluídas (`verify.py --fast` verde)
+- **Próximo passo:** executar Tarefa 3 (`scripts/harness/mcp_catalog.py` + `tests/harness/test_mcp_catalog.py`) via `implementer`
 
 ## Decisões e Gates
 

@@ -8,7 +8,7 @@
   - Atualizar `plugin/rules/ai-security.md` (cirurgicamente na seção `MCP03 / MCP09 / MCP10`), `plugin/skills/mcp-governance/SKILL.md` (`<= 5.000` B LF) e `plugin/skills/mcp-governance/references/controles-e-auditoria.md`.
   - Verificação: `uv run pytest tests/harness/test_rule_content.py -q && uv run python scripts/harness/verify.py --fast` retorna `0` (`ALL GATES PASSED`).
 
-- [ ] 2. Registrar ADR `docs/adr/0014-mcp-2026-07-additive-governance.md`
+- [x] 2. Registrar ADR `docs/adr/0014-mcp-2026-07-additive-governance.md`
   - _Requisitos: 3.4_
   - _Depende de: 1_
   - Documentar a absorção aditiva da revisão MCP `2026-07-28` preservando `2025-11-25`, a extensão offline de `scripts/harness/mcp_catalog.py` e a exigência de selagem humana de `harness/baseline.json` (`check_tamper.py --update`).
