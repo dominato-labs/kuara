@@ -2,7 +2,7 @@
 
 ## Estado Atual
 - **Fase:** Gate 4 (`Implement`) concluído — `harness/baseline.json` selado com aprovação explícita do dono; executando `verify.py` completo e abertura do PR (`Closes #19`)
-- **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-frontmatter-budget-adr`
+- **Worktree:** `wt-frontmatter-budget-adr`
 - **Branch:** `feat/frontmatter-budget-adr` (base `main @ 5d8627b`, `v0.10.0`)
 - **Issue:** `dominato-labs/kuara#19`
 

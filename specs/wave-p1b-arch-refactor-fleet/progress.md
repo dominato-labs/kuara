@@ -29,7 +29,7 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 
 - 2026-12-30 - Revisão independente concluída em `2e56887`: `code-reviewer` emitiu VEREDITO: PASS (`0 blocker`, `0 major`, `0 minor`) e `security-auditor` emitiu VEREDITO: PASS (`0 blocker`, `0 major`, `2 minor`), com `verify.py` completo `15/15` `ALL GATES PASSED`.
 
-- 2026-12-29 - Worktree `C:\Users\mathe\Documents\GitHub\wt-kuara-wave-p1b` na branch `feat/wave-p1b-arch-refactor-fleet` (base `main` `8aae699`, `v0.3.0`) - Escopo fechado em `ARCH-02`, `ARCH-05`, `ARCH-06`, `ARCH-07a`, `ARCH-07b`, bump `0.4.0` e `ADR-0006`.
+- 2026-12-29 - Worktree `wt-kuara-wave-p1b` na branch `feat/wave-p1b-arch-refactor-fleet` (base `main` `8aae699`, `v0.3.0`) - Escopo fechado em `ARCH-02`, `ARCH-05`, `ARCH-06`, `ARCH-07a`, `ARCH-07b`, bump `0.4.0` e `ADR-0006`.
 - 2026-12-29 - Pesquisa de contratos confirmou: (a) exatamente 3 arquivos duplicam parsing shell (`guards.py`, `terraform_guard.py`, `check_github_workflows.py`; `check_data_contracts.py` faz parsing YAML); (b) em Thin-Repo, `terraform_guard.py` roda sem `.harness/runtime/`, exigindo estratégia determinística de resolução de `_shell_tokens.py`; (c) `_is_nested_harness_subpackage` bloqueia subpacotes sob `scripts/harness/`, exigindo módulos planos `scripts/harness/_*.py`; (d) novos módulos `scripts/harness/_*.py` entram em `harness/baseline.json` e `_PROTECTED_FILENAMES` (`cli.py`) na fatia humana consolidada junto com o despacho mínimo `fleet` em `src/kuara/cli.py`.
 
 ## Archival (Referências Frias)

@@ -27,7 +27,7 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 
 ## Recall (Decisões Recentes)
 
-- 2026-12-29 - Worktree `C:\Users\mathe\Documents\GitHub\wt-kuara-wave-p1a` na branch `feat/wave-p1a-marketplace-thin-repo` (base `main` `ff1c53e`, `v0.2.0`) - Escopo fechado em `P1.1`, `P1.2`, `ARCH-01`, `ARCH-04`, bump `0.3.0` e `ADR-0005`.
+- 2026-12-29 - Worktree `wt-kuara-wave-p1a` na branch `feat/wave-p1a-marketplace-thin-repo` (base `main` `ff1c53e`, `v0.2.0`) - Escopo fechado em `P1.1`, `P1.2`, `ARCH-01`, `ARCH-04`, bump `0.3.0` e `ADR-0005`.
 - 2026-12-29 - Pesquisa de contratos identificou: (a) `check_changelog.py` já descobre `*-plugin/plugin.json` mas não `gemini-extension.json`, `marketplace.json` nem `src/kuara/__init__.py`; (b) `scripts/harness/*` fixam `REPO_ROOT = parents[2]` e `check_tamper.write_baseline` exige `<runtime_rel>/*.py`; (c) `check_structure.py` exige `trigger:` no Antigravity e proíbe no Claude, validando `PATH_REF` nas 4 regras `project-owned`; (d) `plugin/scripts/` contém `validate_spec.py` (`3.442 L`) e `check_secrets.py` (`1.086 L`) byte-idênticos a `scripts/harness/`.
 
 ## Archival (Referências Frias)

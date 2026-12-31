@@ -13,7 +13,7 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
 
 ### 1. Título e Normalização na Triagem
 
-- **Padrão único (sem IDs manuais):** use `<tipo>(<escopo>): <descrição objetiva>` (ou `fix(<escopo>): <resumo objetivo>` para bugs), **sem prefixos/IDs manuais** (como `[KUA-UI-01]` ou `[SAU-062]`), adotando o `#N` nativo do tracker como único identificador.
+- **Padrão único (sem IDs manuais):** use `<tipo>(<escopo>): <descrição objetiva>` (ou `fix(<escopo>): <resumo objetivo>` para bugs), **sem prefixos/IDs manuais** (como `[KUA-UI-01]` ou `[APP-042]`), adotando o `#N` nativo do tracker como único identificador.
 - **Agrupamento de épico/onda:** registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones (ex.: `Onda P4`), nunca no título.
 - **Issues externas fora do padrão:** não rejeite uma issue externa apenas pelo título; normalize o título durante a triagem.
 

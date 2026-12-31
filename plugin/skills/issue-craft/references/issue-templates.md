@@ -11,7 +11,7 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 | Documentação / manutenção | `<tipo>(<escopo>): <descrição objetiva>` | `docs(catalog): atualizar contagem de skills` |
 
 - Tipos recomendados (Conventional Commits): `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `security`.
-- **Sem prefixos/IDs manuais no título:** não adicione códigos manuais como `[KUA-UI-01]` ou `[SAU-062]` no título; adote o `#N` nativo do tracker como único identificador. Quando houver agrupamento de épico/onda (ex.: `Onda P4`), registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones.
+- **Sem prefixos/IDs manuais no título:** não adicione códigos manuais como `[KUA-UI-01]` ou `[APP-042]` no título; adote o `#N` nativo do tracker como único identificador. Quando houver agrupamento de épico/onda (ex.: `Onda P4`), registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones.
 - Issues abertas por contribuidores externos fora desse padrão **não são rejeitadas** apenas pelo título: normalize o título durante a triagem humana mantendo o contexto original no corpo.
 
 ## Corpo Padrão em Quatro Seções

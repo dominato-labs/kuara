@@ -2,7 +2,7 @@
 
 ## Estado Atual
 - **Fase:** Gate 3 (`Tasks`) -> Gate 4 (`Implement`)
-- **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-py-code-hygiene`
+- **Worktree:** `wt-py-code-hygiene`
 - **Branch:** `feat/py-code-hygiene`
 - **Issue:** `dominato-labs/kuara#11`
 - **Aprovação humana Gate 2:** `APROVO` recebido em 2026-12-31.

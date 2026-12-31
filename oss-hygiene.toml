@@ -1,0 +1,31 @@
+# oss-hygiene.toml - configuracao publica opt-in do gate oss-hygiene no proprio kuara.
+# Nota: `exempt_paths` isenta apenas a camada publica; a denylist privada (fora do Git)
+# continua inspecionando todos os arquivos do repositorio.
+
+[oss_hygiene]
+exempt_paths = [
+    # Default: fixtures sinteticas de teste.
+    "tests/fixtures/",
+    # Proprio sensor: declara as faixas CIDR RFC 1918 e exemplos em docstring.
+    "harness/packs/github/scripts/check_oss_hygiene.py",
+    # Normalizador Win32/Git Bash: documenta conversao `/c/Users/x` -> `C:/Users/x`.
+    "scripts/harness/_guards_paths.py",
+    # Validador de handoff: regex anti-caminho absoluto `HANDOFF_ABS_PATH_RE`.
+    "scripts/harness/validate_spec.py",
+    # Spec do proprio sensor: documenta as redes RFC 1918 cobertas (`10/8`, `172.16/12`, `192.168/16`)
+    # e exemplo UNC sintetico (`\\host\share`). `progress.md` NAO e isentado.
+    "specs/oss-hygiene/requirements.md",
+    "specs/oss-hygiene/design.md",
+    "specs/oss-hygiene/tasks.md",
+    # Testes de guardas/scanners que usam exemplos sinteticos de IPs, caminhos ou dominios internos.
+    "tests/harness/test_guards.py",
+    "tests/harness/test_issue_45_scanners_fp.py",
+    "tests/harness/test_oss_hygiene.py",
+    "tests/harness/test_research_guard.py",
+    "tests/harness/test_terraform_pack.py",
+]
+allowed_emails = []
+allowed_email_domains = []
+allowed_path_prefixes = []
+denylist_file = ".harness/oss-denylist.local"
+max_file_bytes = 2097152

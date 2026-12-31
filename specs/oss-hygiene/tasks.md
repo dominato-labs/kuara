@@ -26,7 +26,7 @@
   - Atualizar de forma cirúrgica os arquivos de revisores e skills mantendo os limites de bytes (`ADR-0011`) e o vocabulário de veredito intactos.
   - **Verificação:** `uv run pytest tests/harness/test_oss_hygiene.py tests/harness/test_check_structure.py tests/harness/test_issue_craft.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 4. Sanear o repositório `kuara`, ativar `oss-hygiene` em `harness.toml` e executar verificação integral
+- [-] 4. Sanear o repositório `kuara`, ativar `oss-hygiene` em `harness.toml` e executar verificação integral
   - _Requisitos: 5.1, 5.2, 5.3_
   - _Depende de: 2, 3_
   - Substituir todos os caminhos absolutos de máquina em `specs/*/progress.md` (`wave-p1a-marketplace-thin-repo`, `wave-p1b-arch-refactor-fleet`, `frontmatter-budget-adr`, `py-code-hygiene`, `web-ui-sensor`, `web-ui-skills` e quaisquer outros reportados pelo sensor) por nomes relativos de worktree/branch, e substituir o prefixo legado em `plugin/skills/issue-craft/SKILL.md`, `plugin/skills/issue-craft/references/issue-templates.md` e `tests/harness/test_issue_craft.py` por `[APP-042]`.

@@ -4,7 +4,7 @@
 
 - **Feature:** `web-ui-skills`
 - **Issue:** `dominato-labs/kuara#20`
-- **Worktree / Branch:** `/data/OpenBot/Workspaces/kuara/wt-web-ui-skills` (`feat/web-ui-skills`)
+- **Worktree / Branch:** `wt-web-ui-skills` (`feat/web-ui-skills`)
 - **Fase atual:** Gate 4 **CONCLUÍDO** — `verify.py` `ALL GATES PASSED` (16/16), `code-reviewer` `VEREDITO: PASS`, `security-auditor` `VEREDITO: PASS`
 - **Correlation ID:** N/A
 - **Sync Mode:** N/A

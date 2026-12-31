@@ -161,6 +161,11 @@ def test_public_layer_detects_host_paths(line: str) -> None:
         "/data/<project>/out",
         r"C:\Users\<user>\work",
         r"\\<host>\<share>",
+        "/home/...",
+        "/Users/...",
+        "/data/...",
+        r"C:\Users\...",
+        "C:/Users/...",
         "https://example.com/home/alice",
         "https://api.example.com/data/items",
         "relative/data/sample.txt",
@@ -169,6 +174,20 @@ def test_public_layer_detects_host_paths(line: str) -> None:
 def test_public_layer_allows_neutral_and_non_host_paths(line: str) -> None:
     mod = _load_module()
     assert mod.scan_text(line, "docs/guide.md") == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "/home/alice/...",
+        "/home/...evil",
+        r"C:\Users\alice\...",
+    ],
+)
+def test_public_layer_still_flags_real_user_before_ellipsis(line: str) -> None:
+    mod = _load_module()
+    violations = mod.scan_text(line, "docs/guide.md")
+    assert [v.rule for v in violations] == ["oss-host-path"]
 
 
 def test_public_layer_host_path_does_not_exempt_username_prefix() -> None:
@@ -276,6 +295,9 @@ def test_public_layer_detects_personal_emails(line: str) -> None:
         "12345+alice@users.noreply.github.com",
         "git@github.com:org/repo.git",
         "@pytest.mark.parametrize('x', [1])",
+        r"import pytest\n@pytest.mark.skip(reason='slow')",
+        r"header\t@mark.xfail",
+        r"header\r@pt.mark.skipif",
         "pkg = '@scope/pkg'",
         "uses: actions/checkout@v4",
         "dep = foo@1.2.3",
@@ -286,6 +308,20 @@ def test_public_layer_detects_personal_emails(line: str) -> None:
 def test_public_layer_allows_canonical_emails_and_decorators(line: str) -> None:
     mod = _load_module()
     assert mod.scan_text(line, "README.md") == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        r"msg = 'contact\nalice@myprovider.net'",
+        r"msg = 'user\nbob@acme.org'",
+        "n@myprovider.net",
+    ],
+)
+def test_public_layer_still_flags_emails_after_escape_or_start(line: str) -> None:
+    mod = _load_module()
+    violations = mod.scan_text(line, "README.md")
+    assert [v.rule for v in violations] == ["oss-personal-email"]
 
 
 def test_public_layer_respects_allowed_emails_domains_and_prefixes() -> None:
@@ -685,3 +721,33 @@ def test_updated_skills_stay_within_lf_byte_budget(rel_path: str) -> None:
     assert len(lf_bytes) <= SKILL_MD_BYTE_LIMIT, (
         f"{rel_path} is {len(lf_bytes)} bytes LF (limit {SKILL_MD_BYTE_LIMIT})"
     )
+
+
+def test_repo_specs_progress_files_have_no_host_paths() -> None:
+    mod = _load_module()
+    progress_files = sorted((REPO_ROOT / "specs").glob("*/progress.md"))
+    assert progress_files, "expected specs/*/progress.md files"
+    offenders: list[str] = []
+    for path in progress_files:
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for violation in mod.scan_text(text, rel):
+            if violation.rule == "oss-host-path":
+                offenders.append(violation.format())
+    assert offenders == [], f"unexpected host paths in progress.md: {offenders}"
+
+
+def test_issue_craft_uses_neutral_placeholder_instead_of_legacy_prefix() -> None:
+    legacy = "[" + "SAU" + "-062]"
+    targets = (
+        REPO_ROOT / "plugin" / "skills" / "issue-craft" / "SKILL.md",
+        REPO_ROOT / "plugin" / "skills" / "issue-craft" / "references" / "issue-templates.md",
+    )
+    for path in targets:
+        content = path.read_text(encoding="utf-8")
+        assert legacy not in content, f"legacy prefix found in {path.name}"
+        assert "[APP-042]" in content, f"neutral placeholder missing in {path.name}"
+    ref_lifecycle = (
+        REPO_ROOT / "plugin" / "skills" / "issue-craft" / "references" / "triage-and-lifecycle.md"
+    ).read_text(encoding="utf-8")
+    assert legacy not in ref_lifecycle

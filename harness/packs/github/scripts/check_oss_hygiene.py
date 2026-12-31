@@ -652,8 +652,23 @@ def _has_leading_placeholder(normalized_path: str) -> bool:
     return False
 
 
+def _has_ellipsis_placeholder(normalized_path: str) -> bool:
+    if _WIN_DRIVE_RE.match(normalized_path):
+        parts = normalized_path.split("/")
+        # parts: ['c:', 'users', '...', ...]
+        return len(parts) >= 3 and parts[2] in ("...", "…")
+    if normalized_path.startswith("/"):
+        parts = normalized_path.split("/")
+        # parts: ['', 'home'|'Users'|'data', '...', ...]
+        return len(parts) >= 3 and parts[2] in ("...", "…")
+    return False
+
+
 def _is_neutral_or_allowed_path(candidate: str, allowed_prefixes: Sequence[str]) -> bool:
-    norm = _normalize_for_prefix(candidate).rstrip(".:")
+    raw_norm = _normalize_for_prefix(candidate)
+    if _has_ellipsis_placeholder(raw_norm):
+        return True
+    norm = raw_norm.rstrip(".:")
     if _has_leading_placeholder(norm):
         return True
     for prefix in (*DEFAULT_NEUTRAL_PATH_PREFIXES, *allowed_prefixes):
@@ -714,7 +729,7 @@ def scan_text(
             if not _is_public_waived("oss-host-path", allow_all, waived_rules):
                 host_found = False
                 for match in _WIN_USER_PATH_RE.finditer(line):
-                    candidate = match.group(0).rstrip(".:")
+                    candidate = match.group(0)
                     if not _is_neutral_or_allowed_path(candidate, allowed_path_prefixes):
                         violations.append(
                             Violation(
@@ -728,7 +743,7 @@ def scan_text(
                         break
                 if not host_found:
                     for match in _POSIX_HOST_PATH_RE.finditer(line):
-                        candidate = match.group(0).rstrip(".:")
+                        candidate = match.group(0)
                         if not _is_neutral_or_allowed_path(candidate, allowed_path_prefixes):
                             violations.append(
                                 Violation(
@@ -749,7 +764,7 @@ def scan_text(
                             or _PLACEHOLDER_SEGMENT_RE.search(share) is not None
                         ):
                             continue
-                        candidate = match.group(0).rstrip(".:")
+                        candidate = match.group(0)
                         if not _is_neutral_or_allowed_path(candidate, allowed_path_prefixes):
                             violations.append(
                                 Violation(
@@ -804,6 +819,12 @@ def scan_text(
                     email = match.group("email").lower()
                     domain = match.group("domain").lower()
                     tld = match.group("tld").lower()
+                    if (
+                        match.start() >= 1
+                        and line[match.start() - 1] == "\\"
+                        and email.startswith(("n@", "r@", "t@"))
+                    ):
+                        continue
                     if tld in _NON_EMAIL_TLDS:
                         continue
                     if email in allowed_email_set:

@@ -2,7 +2,7 @@
 
 ## Estado Atual
 - **Fase:** Gate 4 (`Implement`) concluído — `VEREDITO: PASS` (`code-reviewer` + `security-auditor`)
-- **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-web-ui-sensor`
+- **Worktree:** `wt-web-ui-sensor`
 - **Branch:** `feat/web-ui-sensor`
 - **Issue:** `dominato-labs/kuara#21`
 
