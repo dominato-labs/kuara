@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -50,14 +51,27 @@ jobs:
             echo "Release ${tag} already exists; nothing to do."
             exit 0
           fi
-          if ref_err="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --silent 2>&1)"; then
-            echo "Tag ${tag} already exists; publishing the missing release only."
-          elif printf '%s' "${ref_err}" | grep -q "HTTP 404"; then
-            tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" -f tag="${tag}" -f message="Release ${tag}" -f object="${GITHUB_SHA}" -f type=commit --jq .sha)"
-            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${tag}" -f sha="${tag_sha}" --silent
+          if ref_err="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq '.object.type + " " + .object.sha' 2>&1)"; then
+            tag_ref="${ref_err}"
+          elif [[ "${ref_err}" == *"HTTP 404"* ]]; then
+            tag_ref=""
           else
             echo "Cannot check tag ${tag}: ${ref_err}" >&2
             exit 1
+          fi
+          if [ -z "${tag_ref}" ]; then
+            tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" -f tag="${tag}" -f message="Release ${tag}" -f object="${GITHUB_SHA}" -f type=commit --jq .sha)"
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${tag}" -f sha="${tag_sha}" --silent
+          else
+            read -r obj_type obj_sha <<< "${tag_ref}"
+            if [ "${obj_type}" = "tag" ]; then
+              obj_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${obj_sha}" --jq .object.sha)"
+            fi
+            if [ "${obj_sha}" != "${GITHUB_SHA}" ]; then
+              echo "Tag ${tag} points to ${obj_sha}, not ${GITHUB_SHA}; refusing to publish the release." >&2
+              exit 1
+            fi
+            echo "Tag ${tag} already exists at ${GITHUB_SHA}; publishing the missing release only."
           fi
           flags=()
           if [ "${DRAFT}" = "true" ]; then flags+=(--draft); fi

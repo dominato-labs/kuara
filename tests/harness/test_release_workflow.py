@@ -229,6 +229,44 @@ def test_release_workflow_idempotency_order_and_flags(workflow_path: Path) -> No
     assert "--prerelease" in release_script
 
 
+@pytest.mark.parametrize("workflow_path", WORKFLOW_CASES)
+def test_release_job_is_guarded_to_main_branch(workflow_path: Path) -> None:
+    text = workflow_path.read_text(encoding="utf-8")
+    release_job = _section_block(_section_block(text, "jobs:"), "release:")
+    assert release_job, "missing `release` job"
+    job_lines = [line.strip() for line in release_job.splitlines()]
+    assert "if: github.ref == 'refs/heads/main'" in job_lines
+    assert job_lines.index("if: github.ref == 'refs/heads/main'") < job_lines.index("steps:")
+
+
+@pytest.mark.parametrize("workflow_path", WORKFLOW_CASES)
+def test_release_workflow_verifies_existing_tag_commit(workflow_path: Path) -> None:
+    text = workflow_path.read_text(encoding="utf-8")
+    script = "\n".join(_extract_run_blocks(text))
+
+    assert "grep -q" not in script
+    assert "--jq '.object.type + \" \" + .object.sha'" in script
+    idx_ref = script.find("git/ref/tags/${tag}")
+    idx_404 = script.find('[[ "${ref_err}" == *"HTTP 404"* ]]')
+    idx_create_tag = script.find('git/tags" -f tag=')
+    idx_type = script.find('"${obj_type}" = "tag"')
+    idx_deref = script.find('git/tags/${obj_sha}" --jq .object.sha')
+    idx_compare = script.find('"${obj_sha}" != "${GITHUB_SHA}"')
+    idx_create = script.find("gh release create")
+    positions = [idx_ref, idx_404, idx_create_tag, idx_type, idx_deref, idx_compare, idx_create]
+    assert all(pos >= 0 for pos in positions), f"missing tag commit checks: {positions}"
+    assert idx_ref < idx_404 < idx_create_tag < idx_type < idx_deref < idx_compare < idx_create
+    mismatch_branch = script[idx_compare:idx_create]
+    assert "exit 1" in mismatch_branch
+    assert ">&2" in mismatch_branch
+
+
+def test_release_template_draft_input_only_forces_draft() -> None:
+    script = "\n".join(_extract_run_blocks(RELEASE_TEMPLATE_PATH.read_text(encoding="utf-8")))
+    assert '[ "${DRAFT}" = "true" ] || [ "${RELEASE_DEFAULT_DRAFT}" = "true" ]' in script
+    assert "${DRAFT:-" not in script
+
+
 def test_release_template_defaults_and_opt_in_header() -> None:
     text = RELEASE_TEMPLATE_PATH.read_text(encoding="utf-8")
     assert ".github/workflows/release.yml" in text
@@ -264,3 +302,5 @@ def test_release_docs_cover_template_draft_and_token_limits(doc_path: Path) -> N
     assert "GITHUB_TOKEN" in text
     assert "tag rulesets" in lowered
     assert "RELEASE_DEFAULT_DRAFT" in text
+    assert "só força rascunho" in text
+    assert "refs/heads/main" in text

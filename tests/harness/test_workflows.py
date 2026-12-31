@@ -1,7 +1,6 @@
 """Static security checks of the repository's GitHub Actions workflows (stdlib text checks).
 
-- only the declared `ci.yml` and `release.yml` workflows exist (ADR-0012, ADR-0055, ADR-0066,
-  ADR-0076);
+- only `ci.yml` and `release.yml` exist (docs/adr/0012-release-automation-workflow.md);
 - every external `uses:` is pinned to a full 40-hex commit SHA (local reusable workflows are
   restricted to `./.github/workflows/<name>.yml`);
 - every workflow declares top-level read-only `permissions:`; `ci.yml` has no `write` at all and

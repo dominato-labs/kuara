@@ -27,6 +27,7 @@ Padroniza como mudanças são registradas em commits, revisadas em Pull Requests
 ## 4. Release automática (opt-in)
 
 - Para publicar tags e GitHub Releases após merge em `main`, copie o template de workflow `release.yml` do pack `github` (pasta templates/workflows do pack) para `.github/workflows/release.yml` (adoção manual opt-in).
-- Configure `RELEASE_DEFAULT_DRAFT` (`"false"` = publicado, `"true"` = rascunho) e sobrescreva pontualmente via input `draft` em `workflow_dispatch`; sufixos `-` aplicam `--prerelease`.
-- A execução é idempotente: Release existente resulta em no-op, tag sem Release publica apenas a Release (`--verify-tag`) e somente `HTTP 404` dispara criação de tag anotada.
+- Configure `RELEASE_DEFAULT_DRAFT` (`"false"` = publicado, `"true"` = sempre rascunho); o input `draft` em `workflow_dispatch` só força rascunho e nunca publica quando o padrão for `"true"`; sufixos `-` aplicam `--prerelease`.
+- O job `release` só roda em `refs/heads/main` (`if: github.ref == 'refs/heads/main'`); `workflow_dispatch` em outra branch não cria tag nem Release.
+- A execução é idempotente: Release existente resulta em no-op, tag sem Release publica apenas a Release (`--verify-tag`) quando a tag aponta para o commit do run (`GITHUB_SHA`; caso contrário o job falha) e somente `HTTP 404` dispara criação de tag anotada.
 - **Limites do `GITHUB_TOKEN`:** tags criadas com `GITHUB_TOKEN` não disparam outros workflows `on: push: tags`; Tag Rulesets que exijam assinatura ou bloqueiem o bot fazem a criação da tag falhar.

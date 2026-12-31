@@ -75,7 +75,7 @@ class Check:
     warn: bool = False
 
 
-_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+_SEMVER_RE = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?$")
 
 
 def _first_line(text: str) -> str:
@@ -141,8 +141,9 @@ def check_release_tag(root: Path, runner: Runner, which: Which) -> Check | None:
     if has_current_tag:
         return Check("release-tag", True, f"v{version} tagged")
     hint = (
-        "Merging the version bump to main runs .github/workflows/release.yml; "
-        f"or create the annotated tag v{version} manually."
+        "If the repository adopted the release workflow (.github/workflows/release.yml, or the "
+        "opt-in template of the github pack), merging the version bump to main publishes it; "
+        f"otherwise create the annotated tag v{version} manually."
     )
     if highest_key is None:
         return Check(

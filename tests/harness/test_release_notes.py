@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -131,6 +132,153 @@ def test_read_project_version() -> None:
     assert mod.read_project_version('[project]\nname = "kuara"\nversion = "0.11.0"\n') == "0.11.0"
     assert mod.read_project_version('[project]\nname = "kuara"\n') is None
     assert mod.read_project_version("[broken toml") is None
+
+
+def test_extract_section_info_string_inside_fence_does_not_close() -> None:
+    mod = _load_module()
+    changelog = (
+        "# Changelog\n\n"
+        "## [0.4.0]\n\n"
+        "```\n"
+        "```python\n"
+        "## [0.0.7]\n"
+        "```\n\n"
+        "- After fence.\n\n"
+        "## [0.3.0]\n"
+        "- Older.\n"
+    )
+
+    expected = "```\n```python\n## [0.0.7]\n```\n\n- After fence."
+    assert mod.extract_section(changelog, "0.4.0") == expected
+
+
+def test_extract_section_longer_fence_needs_matching_length_and_char() -> None:
+    mod = _load_module()
+    changelog = (
+        "# Changelog\n\n"
+        "## [0.4.0]\n\n"
+        "````markdown\n"
+        "```\n"
+        "~~~~\n"
+        "## [0.0.7]\n"
+        "   `````\n\n"
+        "- After fence.\n\n"
+        "## [0.3.0]\n"
+        "- Older.\n"
+    )
+
+    expected = "````markdown\n```\n~~~~\n## [0.0.7]\n   `````\n\n- After fence."
+    assert mod.extract_section(changelog, "0.4.0") == expected
+
+
+def test_extract_section_indented_four_spaces_is_not_a_fence() -> None:
+    mod = _load_module()
+    changelog = "## [0.4.0]\n\n    ```\n- Body.\n\n## [0.3.0]\n- Older.\n"
+
+    assert mod.extract_section(changelog, "0.4.0") == "    ```\n- Body."
+
+
+def test_extract_section_unterminated_fence_raises() -> None:
+    mod = _load_module()
+    changelog = "# Changelog\n\n## [0.4.0]\n\n- Body.\n\n```\n## [0.3.0]\n- Older.\n"
+
+    with pytest.raises(ValueError, match="unterminated code fence"):
+        mod.extract_section(changelog, "0.4.0")
+
+
+def test_main_unterminated_fence_exits_1_without_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    changelog = _write(
+        tmp_path / "CHANGELOG.md", "# Changelog\n\n## [0.4.0]\n\n~~~\nSECRET_BODY_MARKER\n"
+    )
+    out_file = tmp_path / "notes.md"
+
+    rc = mod.main(["--changelog", str(changelog), "--version", "0.4.0", "--output", str(out_file)])
+    captured = capsys.readouterr()
+
+    assert rc == 1
+    assert captured.err == "release-notes: unterminated code fence\n"
+    assert not out_file.exists()
+
+
+@pytest.mark.parametrize("bad_version", ["\u0661.\u0662.\u0663", "1.\uff12.3", " 0.1.0 ", "0.1.0 "])
+def test_main_unicode_digits_and_padded_versions_exit_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], bad_version: str
+) -> None:
+    mod = _load_module()
+    # The section for the exact bad version exists, so only SemVer validation can reject it.
+    changelog = _write(tmp_path / "CHANGELOG.md", f"# Changelog\n\n## [{bad_version}]\n- Body.\n")
+    pyproject = _write(tmp_path / "pyproject.toml", f'[project]\nversion = "{bad_version}"\n')
+
+    rc_cli = mod.main(["--changelog", str(changelog), "--version", bad_version])
+    err_cli = capsys.readouterr().err
+    rc_py = mod.main(["--changelog", str(changelog), "--pyproject", str(pyproject)])
+    err_py = capsys.readouterr().err
+
+    assert rc_cli == 1
+    assert err_cli == "release-notes: invalid or missing SemVer version\n"
+    assert rc_py == 1
+    assert err_py == "release-notes: invalid or missing SemVer version\n"
+
+
+def test_main_symlinked_inputs_exit_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    mod = _load_module()
+    changelog = _write(tmp_path / "real" / "CHANGELOG.md", "# Changelog\n\n## [0.1.0]\n- Ok.\n")
+    pyproject = _write(tmp_path / "real" / "pyproject.toml", '[project]\nversion = "0.1.0"\n')
+    changelog_link = tmp_path / "CHANGELOG.md"
+    pyproject_link = tmp_path / "pyproject.toml"
+    os.symlink(changelog, changelog_link)
+    os.symlink(pyproject, pyproject_link)
+
+    rc_cl = mod.main(["--changelog", str(changelog_link), "--version", "0.1.0"])
+    err_cl = capsys.readouterr()
+    rc_py = mod.main(["--changelog", str(changelog), "--pyproject", str(pyproject_link)])
+    err_py = capsys.readouterr()
+
+    assert rc_cl == 2
+    assert err_cl.out == ""
+    assert err_cl.err.startswith("release-notes:")
+    assert rc_py == 2
+    assert err_py.out == ""
+    assert err_py.err.startswith("release-notes:")
+
+
+def test_main_symlinked_outputs_exit_2_without_touching_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module()
+    changelog = _write(tmp_path / "CHANGELOG.md", "# Changelog\n\n## [0.1.0]\n- Ok.\n")
+    target = _write(tmp_path / "target.txt", "untouched\n")
+    out_link = tmp_path / "notes.md"
+    gh_link = tmp_path / "gh_output.txt"
+    os.symlink(target, out_link)
+    os.symlink(target, gh_link)
+
+    rc_out = mod.main(
+        ["--changelog", str(changelog), "--version", "0.1.0", "--output", str(out_link)]
+    )
+    err_out = capsys.readouterr().err
+    rc_gh = mod.main(
+        [
+            "--changelog",
+            str(changelog),
+            "--version",
+            "0.1.0",
+            "--output",
+            str(tmp_path / "ok.md"),
+            "--github-output",
+            str(gh_link),
+        ]
+    )
+    err_gh = capsys.readouterr().err
+
+    assert rc_out == 2
+    assert err_out.startswith("release-notes:")
+    assert rc_gh == 2
+    assert err_gh.startswith("release-notes:")
+    assert target.read_text(encoding="utf-8") == "untouched\n"
 
 
 def test_main_reads_pyproject_and_prints_stdout(
@@ -292,7 +440,18 @@ def test_extractor_is_stdlib_only_without_subprocess_or_eval() -> None:
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             called_names.add(node.func.id)
 
-    allowed = {"__future__", "argparse", "collections", "pathlib", "re", "sys", "tomllib", "typing"}
+    allowed = {
+        "__future__",
+        "argparse",
+        "collections",
+        "os",
+        "pathlib",
+        "re",
+        "stat",
+        "sys",
+        "tomllib",
+        "typing",
+    }
     assert imported <= allowed
     assert "subprocess" not in imported
     assert "scripts" not in imported

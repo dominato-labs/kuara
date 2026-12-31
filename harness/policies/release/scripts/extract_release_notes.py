@@ -6,14 +6,17 @@ Usage:
 
 Exit codes:
     0: Release notes extracted successfully.
-    1: Validation or lookup error (invalid SemVer, missing or empty section).
-    2: CLI usage or I/O error (missing, non-regular, oversized, or non-UTF-8 file).
+    1: Validation or lookup error (invalid SemVer, missing or empty section, unterminated
+       code fence).
+    2: CLI usage or I/O error (missing, symlinked, non-regular, oversized, or non-UTF-8 file).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import stat
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -26,9 +29,13 @@ USAGE = (
 )
 
 _MAX_FILE_BYTES = 1_048_576
-_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$")
 _H2_VERSION_RE = re.compile(r"^##\s+\[([^\]]+)\](?:\s+-\s+.*)?$")
 _LINK_DEF_RE = re.compile(r"^\[[^\]]+\]:\s*\S+")
+# CommonMark fenced code blocks: up to 3 spaces of indentation, then >= 3 backticks or tildes.
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
 
 
 def _error(message: str, code: int) -> int:
@@ -38,16 +45,26 @@ def _error(message: str, code: int) -> int:
 
 def _read_utf8_file(path: Path, label: str) -> tuple[str | None, str | None]:
     try:
+        # O_NONBLOCK keeps a FIFO from blocking the open before the S_ISREG check.
+        fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        return None, f"{label} not found"
+    except OSError:
         if path.is_symlink():
             return None, f"{label} must not be a symlink"
-        if not path.exists():
-            return None, f"{label} not found"
-        if not path.is_file():
+        return None, f"cannot read {label}"
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             return None, f"{label} is not a regular file"
-        size = path.stat().st_size
-        if size > _MAX_FILE_BYTES:
-            return None, f"{label} exceeds {_MAX_FILE_BYTES} bytes"
-        raw = path.read_bytes()
+        chunks: list[bytes] = []
+        remaining = _MAX_FILE_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
         if len(raw) > _MAX_FILE_BYTES:
             return None, f"{label} exceeds {_MAX_FILE_BYTES} bytes"
         return raw.decode("utf-8", errors="strict"), None
@@ -55,6 +72,15 @@ def _read_utf8_file(path: Path, label: str) -> tuple[str | None, str | None]:
         return None, f"{label} is not valid UTF-8"
     except OSError:
         return None, f"cannot read {label}"
+    finally:
+        os.close(fd)
+
+
+def _write_file(path: Path, text: str, flags: int) -> None:
+    """Write `text` to `path` without following a symlink in the final component."""
+    fd = os.open(path, flags | _O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
 
 
 def read_project_version(text: str) -> str | None:
@@ -69,31 +95,39 @@ def read_project_version(text: str) -> str | None:
     version = cast(dict[str, object], project).get("version")
     if not isinstance(version, str):
         return None
-    stripped = version.strip()
-    return stripped if stripped else None
+    return version if version else None
 
 
 def extract_section(changelog: str, version: str) -> str | None:
-    """Return trimmed body for `## [version]`, `""` if empty, or None if absent."""
-    fence_char: str | None = None
+    """Return trimmed body for `## [version]`, `""` if empty, or None if absent.
+
+    Raises ValueError when the requested section ends inside an unterminated code fence.
+    """
+    fence: str | None = None
     found = False
     body_lines: list[str] = []
 
     for raw_line in changelog.splitlines():
-        stripped = raw_line.strip()
-        if fence_char is None:
-            if stripped.startswith(("```", "~~~")):
-                fence_char = stripped[0]
+        if fence is None:
+            opening = _FENCE_OPEN_RE.match(raw_line)
+            if opening is not None and not (opening.group(1)[0] == "`" and "`" in opening.group(2)):
+                fence = opening.group(1)
                 if found:
                     body_lines.append(raw_line)
                 continue
         else:
-            if stripped.startswith(fence_char * 3):
-                fence_char = None
+            closing = _FENCE_CLOSE_RE.match(raw_line)
+            if (
+                closing is not None
+                and closing.group(1)[0] == fence[0]
+                and len(closing.group(1)) >= len(fence)
+            ):
+                fence = None
             if found:
                 body_lines.append(raw_line)
             continue
 
+        stripped = raw_line.strip()
         if stripped.startswith("## "):
             if found:
                 break
@@ -107,6 +141,8 @@ def extract_section(changelog: str, version: str) -> str | None:
 
     if not found:
         return None
+    if fence is not None:
+        raise ValueError("unterminated code fence")
 
     while body_lines and not body_lines[0].strip():
         body_lines.pop(0)
@@ -158,7 +194,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if err is not None or changelog_text is None:
         return _error(err or "cannot read changelog", 2)
 
-    notes = extract_section(changelog_text, version)
+    try:
+        notes = extract_section(changelog_text, version)
+    except ValueError as exc:
+        return _error(str(exc), 1)
     if notes is None:
         return _error("requested version section not found", 1)
     if not notes:
@@ -167,23 +206,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     rendered = f"{notes}\n"
     if parsed.output is not None:
         try:
+            parsed.output.parent.mkdir(parents=True, exist_ok=True)
+            _write_file(parsed.output, rendered, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+        except OSError:
             if parsed.output.is_symlink():
                 return _error("output path must not be a symlink", 2)
-            parsed.output.parent.mkdir(parents=True, exist_ok=True)
-            parsed.output.write_text(rendered, encoding="utf-8")
-        except OSError:
             return _error("cannot write output file", 2)
     else:
         sys.stdout.write(rendered)
 
     if parsed.github_output is not None:
         try:
+            parsed.github_output.parent.mkdir(parents=True, exist_ok=True)
+            _write_file(
+                parsed.github_output,
+                f"version={version}\n",
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+            )
+        except OSError:
             if parsed.github_output.is_symlink():
                 return _error("github-output path must not be a symlink", 2)
-            parsed.github_output.parent.mkdir(parents=True, exist_ok=True)
-            with parsed.github_output.open("a", encoding="utf-8") as handle:
-                handle.write(f"version={version}\n")
-        except OSError:
             return _error("cannot append to github-output file", 2)
 
     return 0

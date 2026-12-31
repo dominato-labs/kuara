@@ -25,8 +25,9 @@ Regras específicas do projeto para edição de arquivos em `.github/workflows/`
 ### Release automática (opt-in)
 
 - **Template e adoção:** copie `harness/packs/github/templates/workflows/release.yml` manualmente para `.github/workflows/release.yml` (opt-in).
-- **Modos publicado e rascunho:** ajuste `RELEASE_DEFAULT_DRAFT` no `env:` do job (`"false"` publica direto; `"true"` cria rascunho) ou informe `draft: true` via `workflow_dispatch`; versões com sufixo `-` recebem `--prerelease`.
-- **Idempotência:** a listagem autenticada de releases (incluindo rascunhos) evita duplicatas em no-op (`exit 0`); tag existente sem Release publica apenas a Release (`--verify-tag`); somente `HTTP 404` cria a tag anotada via API (outros erros falham).
+- **Modos publicado e rascunho:** ajuste `RELEASE_DEFAULT_DRAFT` no `env:` do job (`"false"` publica direto; `"true"` cria sempre rascunho); o input `draft: true` via `workflow_dispatch` só força rascunho e nunca publica quando o padrão for `"true"`; versões com sufixo `-` recebem `--prerelease`.
+- **Guarda de branch:** o job `release` só roda com `if: github.ref == 'refs/heads/main'`; um `workflow_dispatch` em outra branch não cria tag nem Release.
+- **Idempotência:** a listagem autenticada de releases (incluindo rascunhos) evita duplicatas em no-op (`exit 0`); tag existente sem Release publica apenas a Release (`--verify-tag`) se apontar para o commit do run (`GITHUB_SHA`, derreferenciando tag anotada), senão o job falha; somente `HTTP 404` cria a tag anotada via API (outros erros falham).
 - **Limites do `GITHUB_TOKEN`:** tags criadas com `GITHUB_TOKEN` não disparam outros workflows `on: push: tags`; além disso, **Tag Rulesets** que exijam assinatura verificada ou bloqueiem o bot fazem a criação da tag falhar.
 
 ## Skills Relacionadas
