@@ -1,7 +1,7 @@
 # Progresso: Rebalanceamento de Primitivas Google Antigravity
 
 - **Feature:** `antigravity-rebalance` em `specs/antigravity-rebalance/`
-- **Fase atual:** Implement
+- **Fase atual:** Review
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo; detalhes históricos vivem em `design.md` e `docs/adr/0018-antigravity-primitives-rebalance.md`.
@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo; deta
 - **Wave:** P5 (issue #33)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Passo 0, Gate 1, Gate 2, Gate 3 (`SPEC VALID`), tarefa `1.1` (89/89 `test_dialect.py`, `pyright`, `ruff`, `structure`)
-- **Em andamento:** tarefa `2.1` (`/run-workflow` `read-only` em `behavior.md` e `ecosystem-audit-triage/SKILL.md`, `docs/agent-setup.md` e `ADR-0018`)
+- **Concluído:** Passo 0, Gate 1, Gate 2, Gate 3, tarefa `1.1`, tarefa `2.1`
+- **Em andamento:** tarefa `3.1` (suíte completa de testes/sensores + revisão independente `code-reviewer` e `security-auditor`)
 - **Bloqueios e anti-loop:** nenhum (`check_tamper.py` acusa apenas `scripts/harness/dialect.py`, esperado até tarefa `4.1` de executor humano; PR aguardando fila da issue #12)
-- **Próximo passo:** concluir tarefa `2.1`, commitar e executar checkpoint `3.1` (`pytest`, `pyright`, revisão independente)
+- **Próximo passo:** concluir revisão independente (`VEREDITO: PASS`), fazer push da branch `feat/antigravity-rebalance` e aguardar fila da issue #12 + selagem humana de `harness/baseline.json`
 
 ## Gates
 

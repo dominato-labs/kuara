@@ -1712,3 +1712,104 @@ def test_provider_agent_projection_preserves_or_omits_command_execution_policy()
         assert "commandExecutionPolicy" not in cl_frontmatter, (
             f"{name}: Claude projection leaked commandExecutionPolicy"
         )
+
+
+# --- Readonly /run-workflow policy, docs & ADR-0018 (antigravity-rebalance, 2.1-2.3, 3.1) ---
+
+
+def test_behavior_rule_authorizes_readonly_run_workflow_only() -> None:
+    text = (REPO_ROOT / "plugin" / "rules" / "behavior.md").read_text(encoding="utf-8")
+    assert len(text.encode("utf-8")) < 24000
+    for token in (
+        "/run-workflow",
+        "read-only",
+        'type_name="researcher"',
+        'type_name="self"',
+        'workspace="inherit"',
+        "with_budget",
+        "max_tokens",
+        "max_agents",
+        "max_seconds",
+        "cache_read_tokens",
+        "BudgetExceeded",
+        "asyncio.CancelledError",
+        "flash",
+        "flash_lite",
+        "JSON Schema",
+    ):
+        assert token in text, f"plugin/rules/behavior.md missing required token: {token}"
+
+    lower = text.lower()
+    assert 'proibindo `type_name="self"`' in lower or 'proibido `type_name="self"`' in lower
+    assert "escrita concorrente" in lower
+    assert "`1` `implementer`" in text
+
+
+def test_ecosystem_audit_triage_recommends_readonly_run_workflow() -> None:
+    skill_path = REPO_ROOT / "plugin" / "skills" / "ecosystem-audit-triage" / "SKILL.md"
+    text = skill_path.read_text(encoding="utf-8")
+    for token in (
+        "/run-workflow",
+        "read-only",
+        'type_name="researcher"',
+        'type_name="self"',
+        'workspace="inherit"',
+        "with_budget",
+        "max_tokens",
+        "max_agents",
+        "max_seconds",
+        "BudgetExceeded",
+        "asyncio.CancelledError",
+        "flash",
+        "flash_lite",
+    ):
+        assert token in text, f"{skill_path.name} missing required token: {token}"
+
+    lower = text.lower()
+    assert 'proibindo `type_name="self"`' in lower or 'proibido `type_name="self"`' in lower
+    assert "/swarm" in text and "mutante" in lower
+    assert "proibido editar arquivos" in lower
+
+
+def test_agent_setup_documents_antigravity_models_policy_and_run_workflow() -> None:
+    text = (REPO_ROOT / "docs" / "agent-setup.md").read_text(encoding="utf-8")
+    for token in (
+        "Gemini Helium",
+        "todos os planos",
+        "Enterprise",
+        ".agents/agents/*.md",
+        "invoke_subagent",
+        "run_workflow",
+        "commandExecutionPolicy",
+        "off",
+        "sandbox",
+        "eager",
+        "auto",
+        "/run-workflow",
+        "read-only",
+        'type_name="researcher"',
+        'type_name="self"',
+        'workspace="inherit"',
+        "with_budget",
+    ):
+        assert token in text, f"docs/agent-setup.md missing required token: {token}"
+
+    assert "Gemini 3.8 Flash" in text or "Gemini 3.x Flash" in text
+
+
+def test_adr_0018_present_with_required_sections() -> None:
+    adr_path = REPO_ROOT / "docs" / "adr" / "0018-antigravity-primitives-rebalance.md"
+    assert adr_path.is_file(), f"Missing ADR: {adr_path}"
+    text = adr_path.read_text(encoding="utf-8")
+    for token in (
+        "## Context",
+        "## Decision",
+        "## Consequences",
+        "### Alternativas descartadas",
+        "scripts/harness/dialect.py",
+        "harness/baseline.json",
+        "commandExecutionPolicy",
+        "/run-workflow",
+        "Gemini Helium",
+    ):
+        assert token in text, f"{adr_path.name} missing required token: {token}"

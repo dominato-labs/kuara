@@ -20,8 +20,8 @@ Regras do plano:
     - Adicionar `commandExecutionPolicy: off` em `plugin/agents/researcher.md` e `plugin/agents/planner.md`, e `commandExecutionPolicy: sandbox` em `plugin/agents/implementer.md`, `plugin/agents/code-reviewer.md` e `plugin/agents/security-auditor.md`.
     - Demo: `uv run pytest tests/harness/test_dialect.py -q && uv run python scripts/harness/verify.py --fast`
     - _Requisitos: 1.1, 1.2, 1.3_
-- [ ] 2. Liberação controlada de `/run-workflow` `read-only`, documentação oficial e ADR-0018
-  - [ ] 2.1 TDD (Red -> Green): atualizar `plugin/rules/behavior.md`, `plugin/skills/ecosystem-audit-triage/SKILL.md`, `docs/agent-setup.md` e criar `docs/adr/0018-antigravity-primitives-rebalance.md` com testes determinísticos offline em `tests/harness/test_dialect.py`
+- [x] 2. Liberação controlada de `/run-workflow` `read-only`, documentação oficial e ADR-0018
+  - [x] 2.1 TDD (Red -> Green): atualizar `plugin/rules/behavior.md`, `plugin/skills/ecosystem-audit-triage/SKILL.md`, `docs/agent-setup.md` e criar `docs/adr/0018-antigravity-primitives-rebalance.md` com testes determinísticos offline em `tests/harness/test_dialect.py`
     - Escrever primeiro os testes `test_behavior_rule_authorizes_readonly_run_workflow_only`, `test_ecosystem_audit_triage_recommends_readonly_run_workflow`, `test_agent_setup_documents_antigravity_models_policy_and_run_workflow` e `test_adr_0018_present_with_required_sections` em `tests/harness/test_dialect.py` e vê-los falhar.
     - Atualizar `plugin/rules/behavior.md` e `plugin/skills/ecosystem-audit-triage/SKILL.md` autorizando `/run-workflow` estritamente `read-only` com `type_name="researcher"` (proibindo `type_name="self"`), `workspace="inherit"`, JSON Schema, modelo leve (`flash`/`flash_lite`) e `with_budget` com callable e 3 limites (`max_tokens`, `max_agents`, `max_seconds`, sem engolir `BudgetExceeded`/`asyncio.CancelledError`), mantendo a vedação a escrita concorrente e `/swarm` mutante.
     - Atualizar `docs/agent-setup.md` com a matriz de planos (`Gemini Helium` em todos os planos; `Gemini 3.x Flash` Enterprise-only), os 3 domínios de `model`, `commandExecutionPolicy` e `/run-workflow` `read-only`.
