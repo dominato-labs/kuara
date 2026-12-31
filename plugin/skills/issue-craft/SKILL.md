@@ -13,8 +13,8 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
 
 ### 1. Título e Normalização na Triagem
 
-- **Features, melhorias e tarefas:** use `<tipo>(<escopo>): <resumo claro> [PREFIXO-XXX]` (ID de roadmap opcional).
-- **Bugs:** use `fix(<escopo>): <resumo objetivo>` **sem ID de roadmap**.
+- **Padrão único (sem IDs manuais):** use `<tipo>(<escopo>): <descrição objetiva>` (ou `fix(<escopo>): <resumo objetivo>` para bugs), **sem prefixos/IDs manuais** (como `[KUA-UI-01]` ou `[SAU-062]`), adotando o `#N` nativo do tracker como único identificador.
+- **Agrupamento de épico/onda:** registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones (ex.: `Onda P4`), nunca no título.
 - **Issues externas fora do padrão:** não rejeite uma issue externa apenas pelo título; normalize o título durante a triagem.
 
 ### 2. Corpo em Quatro Seções e Evidência
@@ -24,7 +24,8 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
    - **Agentes e mantenedores (internos/features):** exija `main @ <sha>` e referências `arquivo:linha`.
    - **Bugs externos OSS:** exija passos de reprodução, comportamento atual versus esperado e versão/ambiente; `main @ <sha>` e `arquivo:linha` são opcionais.
 3. `## Critérios de Aceite`: objetivos, testáveis e determinísticos offline, com campo opcional `Fora de Escopo`.
-4. `## Encaixe no Roadmap` (opcional): ID estável, fase/dependências, prioridade e risco declarado integrável a políticas de risco de release quando existentes.
+4. `## Encaixe no Roadmap` (opcional): épico/onda, fase/dependências, prioridade e risco declarado integrável a políticas de risco de release quando existentes.
+5. `## Planejamento de Onda` (opcional, recomendado para backlogs paralelizáveis): dependências (`Bloqueada por` / `Desbloqueia`), superfície e arquivos-ímã estimados, sinalização de `critical_paths` (recomende no máximo `1 PR` crítico por onda) e elegibilidade para onda paralela (`Sim`/`Não` + restrições).
 
 ### 3. Taxonomia de Labels e Issue Types
 

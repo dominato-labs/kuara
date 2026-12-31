@@ -6,11 +6,12 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 
 | Tipo de Issue | Padrão | Exemplo |
 | :--- | :--- | :--- |
-| Feature / melhoria / tarefa | `<tipo>(<escopo>): <resumo claro> [PREFIXO-XXX]` (ID opcional) | `feat(auth): adicionar rotação de refresh token [SEC-014]` |
-| Bug (interno ou externo) | `fix(<escopo>): <resumo objetivo>` (sem ID de roadmap) | `fix(parser): rejeitar caminho relativo fora da raiz` |
-| Documentação / manutenção | `<tipo>(<escopo>): <resumo claro> [PREFIXO-XXX]` (ID opcional) | `docs(catalog): atualizar contagem de skills` |
+| Feature / melhoria / tarefa | `<tipo>(<escopo>): <descrição objetiva>` | `feat(auth): adicionar rotação de refresh token` |
+| Bug (interno ou externo) | `fix(<escopo>): <resumo objetivo>` | `fix(parser): rejeitar caminho relativo fora da raiz` |
+| Documentação / manutenção | `<tipo>(<escopo>): <descrição objetiva>` | `docs(catalog): atualizar contagem de skills` |
 
 - Tipos recomendados (Conventional Commits): `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `security`.
+- **Sem prefixos/IDs manuais no título:** não adicione códigos manuais como `[KUA-UI-01]` ou `[SAU-062]` no título; adote o `#N` nativo do tracker como único identificador. Quando houver agrupamento de épico/onda (ex.: `Onda P4`), registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones.
 - Issues abertas por contribuidores externos fora desse padrão **não são rejeitadas** apenas pelo título: normalize o título durante a triagem humana mantendo o contexto original no corpo.
 
 ## Corpo Padrão em Quatro Seções
@@ -40,10 +41,17 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 
 ## Encaixe no Roadmap
 
-- **ID estável:** `<PREFIXO-XXX>` (opcional)
+- **Agrupamento (Épico/Onda):** <ex.: `Onda P4` ou Milestone — opcional, nunca no título>
 - **Fase/Dependências:** <fase e issues bloqueadoras ou dependentes>
 - **Prioridade:** <P0 | P1 | P2 | P3>
 - **Risco declarado:** <baixo | médio | alto — integrável à política de risco de release quando existir>
+
+## Planejamento de Onda (opcional)
+
+- **Dependências:** `Bloqueada por:` <`#NNN` ou `Nenhuma`> | `Desbloqueia:` <`#NNN` ou `Nenhuma`>
+- **Superfície e arquivos-ímã estimados:** <caminhos principais e arquivos compartilhados propensos a conflito, ex.: `CHANGELOG.md`, baselines/hashes, configs centrais, schemas/contratos, migrações>
+- **`critical_paths`:** <`Sim (<caminhos>)` | `Não` — recomenda-se no máximo `1 PR` em `critical_paths` por onda>
+- **Elegibilidade para onda paralela:** <`Sim` | `Não`> — **Restrições:** <ex.: sem sobreposição de arquivos-ímã ou executar isolada>
 ```
 
 ### 2. Bug Interno (Agente ou Mantenedor)
@@ -74,7 +82,7 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 
 ## Encaixe no Roadmap
 
-- **Fase/Dependências:** <opcional — sem ID de roadmap no título>
+- **Fase/Dependências:** <opcional — sem ID manual no título>
 - **Prioridade:** <P0 | P1 | P2 | P3>
 - **Risco declarado:** <baixo | médio | alto>
 ```
@@ -88,12 +96,21 @@ Para relatos externos OSS, **não bloqueie** a triagem pela ausência de commit 
 - **Versão/Ambiente** (SO, versão do runtime/pacote).
 - **`main @ <sha>` e `arquivo:linha`** são **opcionais** no relato inicial e podem ser adicionados na triagem interna.
 
+## Bloco Opcional: Planejamento de Onda
+
+Bloco compacto e **opcional** (recomendado para backlogs paralelizáveis em times humanos, múltiplas worktrees ou execução coordenada de agentes), preservando total compatibilidade retroativa com o corpo em quatro seções:
+
+- **Dependências (`Bloqueada por` / `Desbloqueia`):** explicita a ordem obrigatória entre issues antes de agendá-las na mesma onda.
+- **Superfície e arquivos-ímã estimados:** lista diretórios/arquivos principais e sinaliza **arquivos-ímã** propensos a conflito de merge (`CHANGELOG.md`, baselines/hashes, configurações centrais, schemas/contratos, migrações e manifestos).
+- **Sinalização de `critical_paths`:** indica se a entrega toca caminhos críticos definidos na política de release do repositório; recomenda-se **no máximo `1 PR` em `critical_paths` por onda**.
+- **Elegibilidade para onda paralela (`Sim` / `Não` + restrições):** declara se a issue pode correr em paralelo com outras entregas disjuntas ou se exige execução isolada/sequencial.
+
 ## Taxonomia Baseline de Labels e GitHub Issue Types
 
 | Label baseline | Uso | Observação |
 | :--- | :--- | :--- |
-| `bug` | Defeito ou regressão reproduzível | Título `fix(<escopo>): ...` sem ID de roadmap |
-| `enhancement` | Nova funcionalidade, melhoria ou tarefa planejada | Título `<tipo>(<escopo>): ... [PREFIXO-XXX]` |
+| `bug` | Defeito ou regressão reproduzível | Título `fix(<escopo>): ...` sem IDs manuais |
+| `enhancement` | Nova funcionalidade, melhoria ou tarefa planejada | Título `<tipo>(<escopo>): ...` sem IDs manuais |
 | `triage` | Aguardando validação e aprovação humana inicial | Obrigatória para novas issues externas |
 | `backlog` | Triada, aprovada e priorizada para execução futura | Transição somente após aprovação humana |
 
