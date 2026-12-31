@@ -47,7 +47,7 @@ Regras do plano:
     - _Depende de: 1.1, 1.2, 1.3, 1.4_
 
 - [ ] 2. Extensão de `scripts/harness/config.py` e selagem humana da baseline de integridade
-  - [ ] 2.1 Estender `scripts/harness/config.py` com `[gardening.cross_repo]` e `[gardening.runtime_snapshot]` com testes TDD
+  - [x] 2.1 Estender `scripts/harness/config.py` com `[gardening.cross_repo]` e `[gardening.runtime_snapshot]` com testes TDD
     - **TDD (Red):** adicionar testes em `tests/harness/test_config.py` (falhando inicialmente) cobrindo: defaults de `GardeningCrossRepoSettings` (`frozen_paths` padrão com `contracts/**`, `schemas/**`, `openapi*.json`, `openapi*.yaml`, `proto/**`, `*.schema.json`, `*.sha256`; `public_export_modules = ()`; `wire_snapshot_cmd = ()`) e `GardeningRuntimeSnapshotSettings` (`enabled = False`, `command = ()`, `timeout_seconds = 30`); parsing válido de ambas as subseções; rejeição *fail-closed* (`ConfigError`) para chaves desconhecidas, globs inválidos (`..` ou caracteres de controle), módulos Python inválidos em `public_export_modules`, `runtime_snapshot.enabled = true` sem `command` e `timeout_seconds` fora de `1..300`.
     - **TDD (Green):** implementar `DEFAULT_FROZEN_PATHS`, `GardeningCrossRepoSettings`, `GardeningRuntimeSnapshotSettings` e validações correspondentes em `_parse_gardening` de `scripts/harness/config.py` mantendo tipagem estrita (`pyright --strict`).
     - Demo: `uv run pytest tests/harness/test_config.py -q && uv run ruff check scripts/harness/config.py tests/harness/test_config.py && uv run pyright scripts/harness/config.py tests/harness/test_config.py`

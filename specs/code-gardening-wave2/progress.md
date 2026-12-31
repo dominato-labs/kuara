@@ -1,6 +1,6 @@
 # Progresso: code-gardening-wave2
 
-- **Fase atual:** Gate 4 (Implement) — Fase 1 (`1.1..1.5`) concluída; executando tarefa `2.1` (`scripts/harness/config.py`)
+- **Fase atual:** Gate 4 (Implement) — `WAITING_HUMAN` na tarefa `2.2` (`check_tamper.py --update`); tarefas de agente `1.1..2.1` concluídas; executando sensores e revisões independentes (`code-reviewer` + `security-auditor`)
 - **Branch:** `feat/code-gardening-wave2`
 - **Issue:** `#12`
 
