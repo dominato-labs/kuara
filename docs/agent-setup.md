@@ -90,7 +90,7 @@ O uso de `/run-workflow` no kit é restrito a fan-out `read-only` (triagem, audi
 
 - `type_name="researcher"` (ou subagente somente leitura sem ferramentas de escrita/shell e com `commandExecutionPolicy: off`), vedado `type_name="self"`;
 - `workspace="inherit"`, saída estruturada em JSON Schema e modelo leve (`"flash"`/`"flash_lite"`);
-- `with_budget(fn, max_tokens=..., max_agents=..., max_seconds=...)` com callable e os 3 limites obrigatórios (sem engolir `BudgetExceeded` ou `asyncio.CancelledError`);
+- `with_budget(fn, max_tokens=..., max_agents=..., max_seconds=...)` com callable e os 3 limites obrigatórios (observando que `total_tokens` inclui `cache_read_tokens` e `max_tokens` só é verificado ao fim do turno; sem engolir `BudgetExceeded` ou `asyncio.CancelledError`);
 - manutenção da vedação à escrita concorrente no mesmo módulo e a `/swarm` mutante.
 
 ## Recuperação de Integridade (`30s`)

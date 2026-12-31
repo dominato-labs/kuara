@@ -29,8 +29,8 @@ Regras do plano:
     - Demo: `uv run pytest tests/harness/test_dialect.py -q && uv run python scripts/harness/verify.py --fast`
     - _Requisitos: 2.1, 2.2, 2.3, 3.1_
     - _Depende de: 1.1_
-- [ ] 3. Checkpoint de sensores automatizados e revisão independente
-  - [ ] 3.1 Executar `verify.py --fast`, `uv run pytest`, `uv run pyright`, reler `git diff --stat` e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor` em contexto novo
+- [x] 3. Checkpoint de sensores automatizados e revisão independente
+  - [x] 3.1 Executar `verify.py --fast`, `uv run pytest`, `uv run pyright`, reler `git diff --stat` e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor` em contexto novo
     - Demo: `uv run python scripts/harness/verify.py --fast && uv run pytest && uv run pyright`
     - _Requisitos: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2_
     - _Depende de: 2.1_

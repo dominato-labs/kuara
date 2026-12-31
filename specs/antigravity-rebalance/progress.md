@@ -1,7 +1,7 @@
 # Progresso: Rebalanceamento de Primitivas Google Antigravity
 
 - **Feature:** `antigravity-rebalance` em `specs/antigravity-rebalance/`
-- **Fase atual:** Review
+- **Fase atual:** Review (aguardando fila da issue #12 e selagem humana `4.1`)
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo; detalhes históricos vivem em `design.md` e `docs/adr/0018-antigravity-primitives-rebalance.md`.
@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo; deta
 - **Wave:** P5 (issue #33)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Passo 0, Gate 1, Gate 2, Gate 3, tarefa `1.1`, tarefa `2.1`
-- **Em andamento:** tarefa `3.1` (suíte completa de testes/sensores + revisão independente `code-reviewer` e `security-auditor`)
-- **Bloqueios e anti-loop:** nenhum (`check_tamper.py` acusa apenas `scripts/harness/dialect.py`, esperado até tarefa `4.1` de executor humano; PR aguardando fila da issue #12)
-- **Próximo passo:** concluir revisão independente (`VEREDITO: PASS`), fazer push da branch `feat/antigravity-rebalance` e aguardar fila da issue #12 + selagem humana de `harness/baseline.json`
+- **Concluído:** Passo 0, Gate 1, Gate 2, Gate 3, tarefas `1.1`, `2.1`, `3.1` (`code-reviewer` PASS, `security-auditor` PASS)
+- **Em andamento:** tarefa `4.1` (`WAITING_HUMAN` — selagem de `harness/baseline.json`)
+- **Bloqueios e anti-loop:** aguardando merge da issue `#12` na fila de PRs + selagem humana de `harness/baseline.json` (`check_tamper.py --update`) + bump de versão/CHANGELOG/catálogo pós-#12
+- **Próximo passo:** após merge da `#12` e selagem humana (`4.1`), sincronizar com `origin/main`, aplicar bump `v0.18.0` e abrir PR
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`SPEC VALID` | human=`approved` — `requirements.md` validado pela sessão principal
 - [x] Gate 2 (Design): sensor=`SPEC VALID` | human=`approved` — parecer de revisão externa de conhecimento `APROVADO COM AJUSTES` incorporado integralmente
 - [x] Gate 3 (Tasks): sensor=`SPEC VALID` | human=`approved` — `tasks.md` validado pela sessão principal
-- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify --fast` + `pytest` + `pyright` verdes + `VEREDITO: PASS` independente
+- [ ] Gate 4 (Implement): sensor=`partial-waiting-human-baseline` | human=`pending` — `code-reviewer` PASS, `security-auditor` PASS; pendente apenas tarefa humana `4.1` (`harness/baseline.json`) e bump pós-#12
 
 ## Recall (Decisões Recentes)
 

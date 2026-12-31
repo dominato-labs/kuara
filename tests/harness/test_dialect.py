@@ -1760,8 +1760,8 @@ def test_ecosystem_audit_triage_recommends_readonly_run_workflow() -> None:
         "max_seconds",
         "BudgetExceeded",
         "asyncio.CancelledError",
+        "cache_read_tokens",
         "flash",
-        "flash_lite",
     ):
         assert token in text, f"{skill_path.name} missing required token: {token}"
 
