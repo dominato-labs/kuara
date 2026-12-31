@@ -114,8 +114,9 @@ def test_web_ui_pack_registers_sanity_gate() -> None:
     assert gate.group == "stack"
     assert gate.fast is True
     assert gate.timeout == 180
-    assert (
-        gate.requires_glob == "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*tokens*.json"
+    assert gate.requires_glob == (
+        "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, "
+        "**/*.svelte, **/*.astro, **/*tokens*.json"
     )
     assert gate.command == ("python", "harness/packs/web-ui/scripts/check_web_ui.py")
     assert any(
@@ -135,6 +136,9 @@ def test_web_ui_pack_registers_sanity_gate() -> None:
         ("src/components/Button.tsx", True),
         ("src/components/Card.jsx", True),
         ("src/views/Home.vue", True),
+        ("src/routes/Page.svelte", True),
+        ("src/pages/index.astro", True),
+        ("scripts/tool.py", False),
     ],
 )
 def test_web_ui_sanity_skip_reason_follows_requires_glob(

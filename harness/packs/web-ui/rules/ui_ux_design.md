@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue"
+globs: "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*tokens*.json"
 description: "Regras de UI/UX, acessibilidade WCAG 2.2 AA e performance para HTML, CSS e componentes."
 ---
 

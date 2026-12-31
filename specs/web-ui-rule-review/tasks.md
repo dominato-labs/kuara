@@ -6,7 +6,7 @@ Três fatias verticais em ordem: (1) paridade de globs regra x gate, (2) evoluç
 
 ## Tarefas
 
-- [ ] 1. Paridade de globs entre `ui_ux_design.md` e o gate `web-ui-sanity`
+- [x] 1. Paridade de globs entre `ui_ux_design.md` e o gate `web-ui-sanity`
   - Testes primeiro: adicionar `test_web_ui_rule_globs_match_sanity_gate_requires_glob` em `tests/harness/test_rule_content.py` (listas comparadas na ordem exata, sem `sorted`, 8 padrões sem duplicatas); atualizar a string exata em `tests/harness/test_pack_web_ui.py::test_web_ui_pack_registers_sanity_gate` e incluir `src/routes/Page.svelte` e `src/pages/index.astro` (devem rodar) e `scripts/tool.py` (deve pular) no parametrizado `test_web_ui_sanity_skip_reason_follows_requires_glob`; atualizar as 2 asserções exatas de `globs` em `tests/harness/test_profiles.py`. Ver falhar.
   - Implementar: frontmatter `globs` da regra e `requires_glob` em `harness/packs/web-ui/pack.toml` com `**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*tokens*.json`.
   - Verificação: `uv run pytest tests/harness/test_pack_web_ui.py tests/harness/test_profiles.py tests/harness/test_rule_content.py -q && uv run python scripts/harness/verify.py --fast`

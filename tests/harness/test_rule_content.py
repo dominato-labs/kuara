@@ -3381,3 +3381,32 @@ def test_core_rules_reduced_below_baseline_pt_br() -> None:
     assert total_lf_bytes < 24_000, (
         f"core rules total LF bytes {total_lf_bytes} must be < 24000 (baseline 24638)"
     )
+
+
+def test_web_ui_rule_globs_match_sanity_gate_requires_glob() -> None:
+    """Requisito 1.1: `ui_ux_design.md` `globs` matches `web-ui-sanity` `requires_glob`."""
+    expected_globs = [
+        "**/*.html",
+        "**/*.css",
+        "**/*.tsx",
+        "**/*.jsx",
+        "**/*.vue",
+        "**/*.svelte",
+        "**/*.astro",
+        "**/*tokens*.json",
+    ]
+    ui_rule_path = ROOT / "harness" / "packs" / "web-ui" / "rules" / "ui_ux_design.md"
+    meta = check_structure.parse_front_matter(ui_rule_path.read_text(encoding="utf-8"))
+    assert meta is not None, "ui_ux_design.md missing YAML front matter"
+
+    pack = config.load_pack(config.REPO_ROOT, "web-ui")
+    gate = next(g for g in pack.gates if g.name == "web-ui-sanity")
+
+    rule_globs = [item.strip() for item in meta.get("globs", "").split(",") if item.strip()]
+    gate_globs = [item.strip() for item in gate.requires_glob.split(",") if item.strip()]
+
+    assert len(rule_globs) == 8
+    assert len(set(rule_globs)) == 8
+    assert rule_globs == expected_globs
+    assert gate_globs == expected_globs
+    assert rule_globs == gate_globs
