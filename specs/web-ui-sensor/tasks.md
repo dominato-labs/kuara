@@ -15,7 +15,7 @@
   - Implementar as 6 regras Tier A em `harness/packs/web-ui/scripts/check_web_ui.py`, aplicando filtragem por waivers locais e preservando todas as regras pré-existentes sem ecoar conteúdo arbitrário nas mensagens.
   - **Verificação:** `uv run pytest tests/harness/test_pack_web_ui.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 3. Resolvedor W3C DTCG `2025.10` posicional e detecção de ciclos DFS (`dtcg-2025-resolver`)
+- [x] 3. Resolvedor W3C DTCG `2025.10` posicional e detecção de ciclos DFS (`dtcg-2025-resolver`)
   - _Requisitos: 3.1, 3.2, 3.3, 3.4_
   - _Depende de: 1_
   - Escrever testes determinísticos em `tests/harness/test_pack_web_ui.py` cobrindo: cores estruturadas W3C DTCG `2025.10` válidas (`colorSpace`, `components`, `alpha`, `hex`) e inválidas, grupo com `$root`, linha real exata em chaves repetidas em grupos distintos, chaves duplicadas no mesmo objeto, profundidade acima de `_MAX_JSON_DEPTH`, nó híbrido (`$value` + filhos), rejeição de `{{...}}`, alvo `{a.b.c}` inexistente e detecção de ciclos (`A -> B -> A` e auto-ciclo) via DFS.
