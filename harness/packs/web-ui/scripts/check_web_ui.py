@@ -18,6 +18,7 @@ Exit code: 0 when clean, 1 on violations or tool failures, 2 on CLI/IO errors.
 from __future__ import annotations
 
 import argparse
+import bisect
 import fnmatch
 import json
 import math
@@ -53,6 +54,7 @@ MARKUP_EXTENSIONS = frozenset({".html", ".tsx", ".jsx", ".vue", ".svelte", ".ast
 _CONFIG_MAX_BYTES = 1_048_576
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
 _MAX_JSON_DEPTH = 64
+_MAX_GRID_REPEAT_DEPTH = 16
 _ALLOWED_COLOR_KEYS = frozenset({"colorSpace", "components", "alpha", "hex"})
 _ALIAS_REF_RE = re.compile(r"\{([^{}]+)\}")
 _PRIMITIVE_INDEX_NAMES = frozenset({"index.ts", "index.tsx", "index.js"})
@@ -752,8 +754,10 @@ def _split_css_track_tokens(value: str) -> list[str]:
     return tokens
 
 
-def _count_rigid_grid_tracks(value: str) -> int:
+def _count_rigid_grid_tracks(value: str, _depth: int = 0) -> int:
     """Count explicit/rigid tracks in `grid-template-columns`, ignoring intrinsic/auto-fit."""
+    if _depth >= _MAX_GRID_REPEAT_DEPTH:
+        return 2
     low = value.lower()
     if "auto-fit" in low or "auto-fill" in low:
         return 0
@@ -773,9 +777,15 @@ def _count_rigid_grid_tracks(value: str) -> int:
             raw_count = repeat_match.group(1).strip()
             inner = repeat_match.group(2).strip()
             if raw_count.isdigit():
-                count = int(raw_count)
+                digits = raw_count.lstrip("0")
+                if not digits:
+                    count = 0
+                elif len(digits) > 6:
+                    count = 2
+                else:
+                    count = int(digits)
                 if count >= 2:
-                    total += count * _count_rigid_grid_tracks(inner)
+                    total += count * _count_rigid_grid_tracks(inner, _depth + 1)
             continue
         minmax_match = _CSS_MINMAX_RE.match(stripped)
         if minmax_match is not None:
@@ -894,10 +904,15 @@ def apply_tier_b_ratchet(
     return emitted
 
 
+def _offset_to_line(newline_offsets: list[int], offset: int) -> int:
+    """Convert a 0-based character offset to a 1-based line number."""
+    return bisect.bisect_right(newline_offsets, offset - 1) + 1
+
+
 def _check_css_declaration(
     decl: str,
     decl_start_offset: int,
-    cleaned: str,
+    newline_offsets: list[int],
     rel_path: str,
     block_stack: Sequence[str],
     findings: list[Finding],
@@ -907,7 +922,7 @@ def _check_css_declaration(
 ) -> None:
     vh_match = _RAW_100VH_RE.search(decl)
     if vh_match is not None and _DVH_SVH_RE.search(decl) is None:
-        lineno = cleaned[: decl_start_offset + vh_match.start()].count("\n") + 1
+        lineno = _offset_to_line(newline_offsets, decl_start_offset + vh_match.start())
         findings.append(
             Finding(
                 rel_path,
@@ -920,7 +935,7 @@ def _check_css_declaration(
     if not _has_focus_visible_context(block_stack):
         outline_match = _CSS_OUTLINE_NONE_RE.search(decl)
         if outline_match is not None:
-            lineno = cleaned[: decl_start_offset + outline_match.start()].count("\n") + 1
+            lineno = _offset_to_line(newline_offsets, decl_start_offset + outline_match.start())
             findings.append(
                 Finding(
                     rel_path,
@@ -936,7 +951,7 @@ def _check_css_declaration(
     masked_decl = _mask_css_strings_preserve_lines(decl)
     if not _has_reduced_motion_context(block_stack):
         for imp_match in _CSS_IMPORTANT_RE.finditer(masked_decl):
-            lineno = cleaned[: decl_start_offset + imp_match.start()].count("\n") + 1
+            lineno = _offset_to_line(newline_offsets, decl_start_offset + imp_match.start())
             tier_b_out.append(
                 Finding(
                     rel_path,
@@ -949,7 +964,7 @@ def _check_css_declaration(
     if not has_responsive_at_rule:
         for grid_match in _CSS_GRID_TEMPLATE_COLS_RE.finditer(masked_decl):
             if _count_rigid_grid_tracks(grid_match.group(1)) >= 2:
-                lineno = cleaned[: decl_start_offset + grid_match.start()].count("\n") + 1
+                lineno = _offset_to_line(newline_offsets, decl_start_offset + grid_match.start())
                 tier_b_out.append(
                     Finding(
                         rel_path,
@@ -969,6 +984,7 @@ def scan_css_text(
     """Check CSS text for Tier A rules (and optional Tier B candidates) with block tracking."""
     waivers = extract_line_waivers(text)
     cleaned = _strip_css_comments_preserve_lines(text)
+    newline_offsets = [idx for idx, ch in enumerate(cleaned) if ch == "\n"]
     findings: list[Finding] = []
     tier_b_out: list[Finding] | None = [] if tier_b_candidates is not None else None
     has_responsive_at_rule = False
@@ -1016,7 +1032,7 @@ def scan_css_text(
             _check_css_declaration(
                 decl,
                 decl_start_offset,
-                cleaned,
+                newline_offsets,
                 rel_path,
                 block_stack,
                 findings,
@@ -1344,7 +1360,7 @@ def _validate_dtcg_node(
                     rel_path,
                     type_line,
                     "dtcg-token-schema",
-                    f"invalid DTCG `$type` value {raw_type!r}",
+                    "invalid DTCG `$type` value",
                 )
             )
             return
