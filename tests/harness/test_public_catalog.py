@@ -518,7 +518,7 @@ def test_derives_version_counts_and_excludes_contrib_packs(tmp_path: Path) -> No
         "tiers": 3,
         "packs": 10,
         "tracks": 6,
-        "skills": 53,
+        "skills": 54,
     }
 
     playbook = _as_dict(payload["playbook"])

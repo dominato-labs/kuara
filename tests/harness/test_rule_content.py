@@ -154,6 +154,7 @@ SKILLS = (
     "product-video-tutorial",
     "explainer-video",
     "frontend-visual-craft",
+    "ux-ia-workspaces",
     "azure-terraform-waf",
     "anthropic-claude-api",
     "ecosystem-audit-triage",
@@ -1973,6 +1974,94 @@ def test_frontend_visual_craft_skill_structure_and_pillars() -> None:
         lowered = content.lower()
         found = [term for term in forbidden if term in lowered]
         assert found == [], f"{label} contains forbidden export terms: {found}"
+
+
+def test_ux_ia_workspaces_skill_structure_and_references() -> None:
+    """Requisitos 1.1-1.3: ux-ia-workspaces AAIF, <= 300B FM, espacial, responsivo e ASI09."""
+    skill_dir = PLUGIN / "skills" / "ux-ia-workspaces"
+    skill_path = skill_dir / "SKILL.md"
+    assert skill_path.is_file(), "missing plugin/skills/ux-ia-workspaces/SKILL.md"
+    assert list(skill_dir.rglob("*.py")) == []
+
+    skill_text = skill_path.read_text(encoding="utf-8")
+    skill_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(skill_lf) <= 5000, f"SKILL.md too large: {len(skill_lf)} bytes LF"
+    meta = check_structure.parse_front_matter(skill_text)
+    assert meta is not None, "missing YAML frontmatter in ux-ia-workspaces/SKILL.md"
+    assert check_structure.yaml_problems(skill_text) == []
+    fm_block = f"---\n{front_matter(skill_text)}\n---\n".encode()
+    assert len(fm_block) <= 300, f"frontmatter too large: {len(fm_block)} bytes LF"
+    assert meta.get("name") == "ux-ia-workspaces"
+    assert meta.get("license") == "MIT"
+    description = meta.get("description", "")
+    assert isinstance(description, str)
+    assert 30 <= len(description) <= 1024
+    assert "não use" in description.lower()
+    assert "## Quando NÃO usar" in skill_text
+
+    assert "./references/contrato-espacial-e-workspaces-densos.md" in skill_text
+    assert "./references/colapso-responsivo-e-formularios.md" in skill_text
+    bundle_text = _skill_bundle_text("ux-ia-workspaces")
+    assert "../" not in bundle_text
+    forbidden = ("antigravity", ".gemini", "send_message", "flash_lite")
+    lowered_bundle = bundle_text.lower()
+    found = [term for term in forbidden if term in lowered_bundle]
+    assert found == [], f"ux-ia-workspaces contains forbidden export terms: {found}"
+
+    spatial_ref = skill_dir / "references" / "contrato-espacial-e-workspaces-densos.md"
+    assert spatial_ref.is_file(), "missing references/contrato-espacial-e-workspaces-densos.md"
+    spatial_text = spatial_ref.read_text(encoding="utf-8")
+    assert (
+        missing_terms(
+            spatial_text,
+            (
+                "2 Passes",
+                "4 linhas",
+                "<= 3",
+                "Canvas",
+                "Tabela",
+                "Código",
+                "Tabs",
+                "primary",
+                "<= 4",
+                "controle segmentado",
+            ),
+        )
+        == []
+    ), "contrato-espacial-e-workspaces-densos.md missing required terms"
+
+    responsive_ref = skill_dir / "references" / "colapso-responsivo-e-formularios.md"
+    assert responsive_ref.is_file(), "missing references/colapso-responsivo-e-formularios.md"
+    responsive_text = responsive_ref.read_text(encoding="utf-8")
+    assert (
+        missing_terms(
+            responsive_text,
+            (
+                "1440px+",
+                "1024–1199px",
+                "768–1023px",
+                "< 768px",
+                "1200px",
+                "overlay",
+                "100vw",
+                "2 faixas",
+                "logout",
+                "display: none !important",
+                "ASI09",
+                "text-overflow: ellipsis",
+                "Inserir",
+                "StickySaveBar",
+                "list-first",
+                "paste",
+                "3.3.8",
+                "Undo",
+                "ETag",
+                "SHA-256",
+                "<details>",
+            ),
+        )
+        == []
+    ), "colapso-responsivo-e-formularios.md missing required terms"
 
 
 def test_pipeline_ci_cd_covers_finops_2026() -> None:

@@ -112,7 +112,7 @@ min_profile = 3
 composes_with = ["repo-map", "mcp-governance"]
 tags = ["agents", "specialist", "architecture"]
 
-# --- Constellation Skills (24) ---
+# --- Constellation Skills (26) ---
 
 [skills.dtcg-design-tokens]
 regime = "constellation"
@@ -135,10 +135,24 @@ group = "web-ui"
 composes_with = [
   "dtcg-design-tokens",
   "dataviz-accessibility-darkmode",
+  "ux-ia-workspaces",
   "verify-app",
   "playwright-edge-synthetic",
 ]
 tags = ["frontend", "ui-craft", "typography", "layout", "motion", "visual-qa"]
+
+[skills.ux-ia-workspaces]
+regime = "constellation"
+min_profile = 2
+group = "web-ui"
+composes_with = [
+  "frontend-visual-craft",
+  "dtcg-design-tokens",
+  "dataviz-accessibility-darkmode",
+  "playwright-edge-synthetic",
+  "verify-app",
+]
+tags = ["ux", "ia", "workspaces", "responsive", "forms", "hitl"]
 
 [skills.modular-monolith-bff]
 regime = "constellation"

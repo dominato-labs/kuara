@@ -501,6 +501,16 @@
       "expected_signals": ["terraform", "state remoto", ".terraform.lock.hcl", "ephemeral"],
       "negative_signals": ["azure avm/waf", "oidc entra/fabric", "azure-terraform-waf"]
     },
+    "ux-ia-workspaces": {
+      "positive_prompts": [
+        "Estruture a arquitetura de informação, contrato espacial, colapso responsivo e revisão humana ASI09 de um workspace denso com formulários B2B."
+      ],
+      "negative_prompts": [
+        "Desenvolva rotas de API backend, defina tokens DTCG em JSON ou escolha escalas cromáticas de gráficos."
+      ],
+      "expected_signals": ["arquitetura de informacao", "contrato espacial", "workspaces densos", "asi09"],
+      "negative_signals": ["apis backend", "tokens dtcg", "graficos"]
+    },
     "vault-graph-rag": {
       "positive_prompts": [
         "Navegue por grafo de conhecimento Markdown/Obsidian em camadas (catálogo -> hubs -> notas atômicas) preservando contexto."
