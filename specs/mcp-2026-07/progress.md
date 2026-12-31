@@ -5,7 +5,8 @@
 - **Feature:** `mcp-2026-07` (issue `dominato-labs/kuara#32`)
 - **Branch / Worktree:** `feat/mcp-2026-07` (`wt-mcp-2026-07`)
 - **Fase atual:** Fase 4 (`Implement`) — Todas as tarefas (1–4) concluídas, incluindo selagem humana de `harness/baseline.json` (`check_tamper.py --update`)
-- **Próximo passo:** executar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`), validação final dos revisores independentes e abertura do PR (`Closes #32`)
+- **Revisões independentes:** `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`)
+- **Próximo passo:** confirmar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`), validação final no SHA de release e abertura do PR (`Closes #32`)
 
 ## Decisões e Gates
 
