@@ -208,6 +208,8 @@ def _is_valid_https_uri(value: str) -> bool:
     parsed = urlsplit(value)
     if parsed.scheme != "https":
         return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
     return bool(parsed.netloc and parsed.hostname)
 
 
@@ -537,8 +539,14 @@ def _read_toml_safe(root_resolved: Path, rel_path: Path) -> dict[str, object]:
         raise CatalogInputError(f"missing required TOML file: {rel_path.as_posix()}")
     try:
         raw = safe_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        detail = exc.strerror or "I/O error"
+        raise CatalogInputError(f"failed to read {rel_path.as_posix()}: {detail}") from exc
+    except UnicodeDecodeError as exc:
+        raise CatalogInputError(f"failed to decode {rel_path.as_posix()}: {exc.reason}") from exc
+    try:
         data = tomllib.loads(raw)
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+    except tomllib.TOMLDecodeError as exc:
         raise CatalogInputError(f"failed to parse {rel_path.as_posix()}: {exc}") from exc
     return data
 
