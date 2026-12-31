@@ -3381,3 +3381,108 @@ def test_core_rules_reduced_below_baseline_pt_br() -> None:
     assert total_lf_bytes < 24_000, (
         f"core rules total LF bytes {total_lf_bytes} must be < 24000 (baseline 24638)"
     )
+
+
+def test_web_ui_rule_globs_match_sanity_gate_requires_glob() -> None:
+    """Requisito 1.1: `ui_ux_design.md` `globs` matches `web-ui-sanity` `requires_glob`."""
+    expected_globs = [
+        "**/*.html",
+        "**/*.css",
+        "**/*.tsx",
+        "**/*.jsx",
+        "**/*.vue",
+        "**/*.svelte",
+        "**/*.astro",
+        "**/*tokens*.json",
+    ]
+    ui_rule_path = ROOT / "harness" / "packs" / "web-ui" / "rules" / "ui_ux_design.md"
+    meta = check_structure.parse_front_matter(ui_rule_path.read_text(encoding="utf-8"))
+    assert meta is not None, "ui_ux_design.md missing YAML front matter"
+
+    pack = config.load_pack(config.REPO_ROOT, "web-ui")
+    gate = next(g for g in pack.gates if g.name == "web-ui-sanity")
+
+    rule_globs = [item.strip() for item in meta.get("globs", "").split(",") if item.strip()]
+    gate_globs = [item.strip() for item in gate.requires_glob.split(",") if item.strip()]
+
+    assert len(rule_globs) == 8
+    assert len(set(rule_globs)) == 8
+    assert rule_globs == expected_globs
+    assert gate_globs == expected_globs
+    assert rule_globs == gate_globs
+
+
+def test_web_ui_rule_covers_closed_primitives_theming_collapse_and_asi09() -> None:
+    """Requisitos 2.1-2.5: primitivos fechados, theming, colapso multi-painel e ASI09."""
+    ui_rule_path = ROOT / "harness" / "packs" / "web-ui" / "rules" / "ui_ux_design.md"
+    assert ui_rule_path.stat().st_size < 10_000, (
+        f"ui_ux_design.md has {ui_rule_path.stat().st_size} bytes (must be < 10000)"
+    )
+
+    text = ui_rule_path.read_text(encoding="utf-8")
+    assert "__Host-" not in text
+    lowered = text.lower()
+    forbidden = ("antigravity", ".gemini", "send_message", "flash_lite")
+    found_forbidden = [term for term in forbidden if term in lowered]
+    assert found_forbidden == [], f"ui_ux_design.md contains forbidden terms: {found_forbidden}"
+
+    required = (
+        "Reuse Before Create",
+        "Button",
+        "Tabs",
+        "Dialog",
+        "Input",
+        "Badge",
+        "src/ui/",
+        "line-height: 1",
+        "1.4.12",
+        "1.5",
+        'role="tablist"',
+        'role="tab"',
+        "@theme inline",
+        ".dark",
+        "color-scheme",
+        "<select>",
+        "100vw",
+        "768px",
+        "1199px",
+        "360px",
+        "1280x800",
+        "768x1024",
+        "390x844",
+        "ASI09",
+        "<details>",
+        "ETag",
+        "SHA-256",
+        "Undo",
+    )
+    assert missing_terms(text, required) == []
+
+
+def test_review_skill_has_inferential_ui_checklist() -> None:
+    """Requisitos 3.1-3.2: review/SKILL.md inclui checklist inferencial de UI em <= 5000 B LF."""
+    review_dir = PLUGIN / "skills" / "review"
+    skill_path = review_dir / "SKILL.md"
+    raw_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(raw_lf) <= 5_000, f"review/SKILL.md has {len(raw_lf)} LF bytes (must be <= 5000)"
+
+    files = {
+        path.relative_to(review_dir).as_posix() for path in review_dir.rglob("*") if path.is_file()
+    }
+    assert files == {"SKILL.md", "references/checklist-auditoria-owasp.md"}
+
+    text = raw_lf.decode("utf-8")
+    required = (
+        "## Revisão Inferencial de UI (PASS / REVISE)",
+        "PASS / REVISE",
+        "Contrato Espacial",
+        "2 passes",
+        "<= 3",
+        "<= 1",
+        "primary",
+        "exclusividade de representação",
+        "ui/",
+        "ETag",
+        "destrutiv",
+    )
+    assert missing_terms(text, required) == []

@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue"
+globs: "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*tokens*.json"
 description: "Regras de UI/UX, acessibilidade WCAG 2.2 AA e performance para HTML, CSS e componentes."
 ---
 
@@ -34,6 +34,13 @@ Vale para qualquer mudança visual ou estrutural de HTML, CSS ou componentes de 
 - Campos de formulário têm `label` associado e mensagens de erro ligadas ao campo
   (`aria-describedby`).
 - Respeite `prefers-reduced-motion`: animações não essenciais são desligadas ou reduzidas.
+
+## Primitivos Fechados (Reuse Before Create)
+
+- Antes de criar um controle, reutilize os primitivos `Button`, `Tabs`, `Dialog`, `Input` e `Badge`/`Tag` de `src/ui/` (quando existente), com alturas niveladas entre controles vizinhos.
+- `line-height: 1` vale apenas para controles compactos de linha única (`Button`, `Tabs`, `Badge`/`Tag`), para nivelamento óptico; texto corrido e labels multilinha suportam `line-height` de pelo menos `1.5` sem clipping (WCAG 2.2 SC 1.4.12).
+- Proibido criar `<button>`, `<dialog>` ou `role="tablist"` paralelos dentro das features quando o primitivo existe.
+- Dentro de `role="tablist"` só entram elementos com `role="tab"`: botões de ação ficam fora da lista de abas.
 
 ## Tipografia fluida (CSS)
 
@@ -69,10 +76,18 @@ Vale para qualquer mudança visual ou estrutural de HTML, CSS ou componentes de 
   superfícies; parta de base escura controlada (ex.: `#121212`) e eleve gradualmente a luminância de
   cartões e modais.
 
-## Estilização (Tailwind v4) e Smoke Visual
+## Tailwind v4, Theming e Modo Claro Mobile
 
 - Em Tailwind v4, envolva classes utilitárias ou componentes CSS customizados em `@layer components` para preservar a cascata sobre utilitários sem conflito de especificidade.
-- Execute smoke visual ao menos nos viewports `1280x800` (desktop) e `390x844` (mobile), verificando ausência de clipping em textos/controles, `overflow` horizontal indesejado e comportamento estável de *Scroll Anchoring* durante atualizações dinâmicas.
+- Declare tokens semânticos dinâmicos em `:root` e `.dark` e exponha-os com `@theme inline`, para que os utilitários acompanhem a troca de tema em tempo de execução.
+- Sincronize `color-scheme` no `<html>` com o tema ativo e defina cores explícitas (fundo e texto) em `<select>` nativo e suas opções.
+- No tema claro, listas e sidebars que expandem para `100vw` abaixo de `768px` usam superfícies claras reais, sem herdar o fundo escuro da sidebar desktop.
+
+## Colapso Multi-Painel e Smoke em 3 Viewports
+
+- Layouts com `3+` colunas declaram o colapso intermediário em `<= 1199px` (inspetores e painéis laterais viram overlay ou aba), mantendo o palco central com pelo menos `360px` de largura.
+- Smoke visual obrigatório nos viewports `1280x800` (desktop), `768x1024` (tablet) e `390x844` (mobile), verificando ausência de clipping em textos/controles, `overflow` horizontal indesejado e comportamento estável de *Scroll Anchoring* durante atualizações dinâmicas.
+- Para orçamento espacial e colapso detalhado, consulte a skill `ux-ia-workspaces`.
 
 ## Acabamento visual e higiene de interface
 
@@ -80,4 +95,10 @@ Vale para qualquer mudança visual ou estrutural de HTML, CSS ou componentes de 
 - Proibido `transition: all` e `transition-all`: nomeie propriedades CSS explícitas (`transform`, `opacity`) e respeite `prefers-reduced-motion`.
 - Proibidos ornamentos não-interativos (chips, badges ou tags decorativos, cards aninhados e *eyebrows* `ALL CAPS`).
 - Proibidos banners hero `100vh` em formatos de workspace ou conteúdo (dashboards, consoles analíticos, documentação, blogs e utilitários).
+
+## Higiene Operacional (ASI09)
+
+- Rascunhos gerados por IA sujeitos à aprovação humana aparecem integralmente, sem truncamento por reticências (`text-overflow: ellipsis`), antes da ação de aprovar ou inserir.
+- Internals técnicos (`ETag`, digests `SHA-256`, nomes de variáveis de ambiente) ficam recolhidos em `<details>`, fora da camada primária; nunca exiba valores de segredos.
+- Mutações destrutivas (excluir, revogar, sobrescrever) exigem confirmação explícita ou Undo.
 
