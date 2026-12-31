@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P5 (issue #31; aguarda merge da #34 antes de bump/PR)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas 1.1–1.2, 2.1–2.2, 3.1 (`ADR-0016` + sensores)
-- **Em andamento:** Tarefa 4.1 (revisão independente `code-reviewer` + `security-auditor`)
-- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana 5.1)
-- **Próximo passo:** concluir revisão independente (Tarefa 4.1), publicar branch e pausar em `WAITING_HUMAN` no nó `5.1`
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas `1.1–1.2`, `2.1–2.2`, `3.1` (`ADR-0016` + sensores), `4.1` (`code-reviewer` `PASS` + `security-auditor` `PASS` pós-hardening `f874261`)
+- **Em andamento:** `WAITING_HUMAN` no nó `5.1` (`- _Executor: humano_`: selagem de `harness/baseline.json`)
+- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` exclusivamente em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana `5.1`)
+- **Próximo passo:** aguardar liberação da fila de PRs, sincronizar com `origin/main`, executar selagem humana de `harness/baseline.json` (`5.1`), bump SemVer/CHANGELOG/catálogo e abrir PR
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID`
 - [x] Gate 2 (Design): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID` + revisão externa `APROVADO COM AJUSTES` incorporados (`PreCompact` + `SessionStart` `source=="compact"`, `O_NOFOLLOW`/teto pré-leitura, EchoLeak completo)
 - [x] Gate 3 (Tasks): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID` (dependências só para trás, sem ciclos, nó humano 5.1 isolado)
-- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — sensores verdes (com selagem humana de `harness/baseline.json` isolada) + `git diff --stat` relido + `VEREDITO: PASS` dos revisores independentes
+- [ ] Gate 4 (Implement): sensor=`waiting_human` | human=`pending` — 13 sensores estáticos/estruturais verdes + `code-reviewer` `VEREDITO: PASS` + `security-auditor` `VEREDITO: PASS`; pendente apenas selagem humana de `harness/baseline.json` (nó `5.1`) e `verify.py` completo pós-selagem
 
 ## Recall (Decisões Recentes)
 

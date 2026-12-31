@@ -42,8 +42,8 @@ Regras do plano:
     - _Requisitos: 5.1, 5.2, 5.3_
     - _Depende de: 2.2_
 
-- [ ] 4. Revisão independente de código e segurança
-  - [ ] 4.1 Executar `code-reviewer` e `security-auditor` em contexto independente sobre o diff completo
+- [x] 4. Revisão independente de código e segurança
+  - [x] 4.1 Executar `code-reviewer` e `security-auditor` em contexto independente sobre o diff completo
     - Releitura de `git diff --stat` confirmando que `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml`, `.agents/hooks.json` e `harness/baseline.json` permanecem intactos; obter `VEREDITO: PASS` de ambos os revisores.
     - _Requisitos: 5.1, 5.2, 5.3_
     - _Depende de: 3.1_
