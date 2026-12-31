@@ -20,7 +20,7 @@
     "scripts/harness/cli.py": "21b5eeb046d13a6527ba7e45a1633f510d2ef5ac72e6c673e2a2b4742c954727",
     "scripts/harness/config.py": "9ef1aa3f42b7f9457364485f1b457d3c657d58d408bfd356736d5284d5b1ad1d",
     "scripts/harness/dialect.py": "15f6fbc5c7d6dffc389a91e9e05ac284302d1dbecb0c492f6105e6a3ccd47301",
-    "scripts/harness/doctor.py": "068c4bf97b048380de1615ae0c968d4aaaf64ad24a7e8186177f343fe8dbcf01",
+    "scripts/harness/doctor.py": "6ace22298c90686351897f73980c38c63291ed4d12025c413be4238913663712",
     "scripts/harness/fleet.py": "48813d4b6b634304ff559b59d5c8d8cdce1ecd88688ca7c9e6aafc079907780a",
     "scripts/harness/guards.py": "1d7ae153ae561d3176dbe88416e59e2e1e580201e9d7e5f0fb454520174e3c73",
     "scripts/harness/health_metrics.py": "a4267b500a16400cb7194c75f47d97c765d250e5f9306ad82c89912ed3277e35",

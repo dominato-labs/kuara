@@ -11,7 +11,7 @@
 - [x] Gate 1 (`Specify`): `requirements.md` validado com `SPEC VALID`
 - [x] Gate 2 (`Design` + `## Segurança`): `design.md` validado com `SPEC VALID` + parecer Bibliotecário (`APROVADO COM AJUSTES`, ajustes incorporados) + aprovação humana explícita (`APROVO`)
 - [x] Gate 3 (`Tasks`): `tasks.md` validado com `SPEC VALID`
-- [-] Gate 4 (`Implement`): merge com `origin/main` (`a98274c`, `v0.9.0`), regeneração de `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`), bump sincronizado `0.9.0 -> 0.10.0` e `CHANGELOG.md` concluídos; `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`); único gate pendente: `check_tamper.py --update` para selar `scripts/harness/doctor.py` (`KIT_VERSION = "0.10.0"`) em `harness/baseline.json` (aguardando aprovação humana explícita) e abertura do PR.
+- [x] Gate 4 (`Implement`): merge com `origin/main` (`a98274c`, `v0.9.0`), regeneração de `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`), bump sincronizado `0.9.0 -> 0.10.0`, `CHANGELOG.md`, selagem de `harness/baseline.json` (`check_tamper.py --update` autorizado pelo dono), `verify.py` completo (`ALL GATES PASSED`), `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`).
 
 ## Decisões Registradas
 - Escopo 100% disjunto da `#10` em paralelo: zero edição em `contracts/`, `harness.toml`, `CHANGELOG.md`, `harness/baseline.json` e `scripts/harness/cli.py`.
