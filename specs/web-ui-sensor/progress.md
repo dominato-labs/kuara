@@ -1,7 +1,7 @@
 # Progresso: web-ui-sensor
 
 ## Estado Atual
-- **Fase:** Gate 4 (`Implement`) — todas as 4 tarefas concluídas e `verify.py` completo verde; em auditoria independente (`code-reviewer` + `security-auditor`)
+- **Fase:** Gate 4 (`Implement`) concluído — `VEREDITO: PASS` (`code-reviewer` + `security-auditor`)
 - **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-web-ui-sensor`
 - **Branch:** `feat/web-ui-sensor`
 - **Issue:** `dominato-labs/kuara#21`
@@ -10,7 +10,7 @@
 - [x] Gate 1 (`Specify`): `requirements.md` validado com `SPEC VALID`
 - [x] Gate 2 (`Design` + `## Segurança`): `design.md` validado com `SPEC VALID` + parecer do Bibliotecário (`APROVADO COM AJUSTES`, 4 ajustes incorporados) + aprovação direta pela sessão principal (governança permanente do dono)
 - [x] Gate 3 (`Tasks`): `tasks.md` validado com `SPEC VALID`
-- [ ] Gate 4 (`Implement`): `verify.py` completo (`ALL GATES PASSED`) + `code-reviewer` (`PASS`) + `security-auditor` (`PASS`) + PR aberto e encaminhado ao GitHub (Revisor)
+- [x] Gate 4 (`Implement`): todas as 4 tarefas concluídas, `code-reviewer` (`VEREDITO: PASS`), `security-auditor` (`VEREDITO: PASS` após correção cirúrgica em `485de08`) e `verify.py` completo (`ALL GATES PASSED`).
 
 ## Decisões Registradas
 - Escopo estritamente isolado da onda paralela `#20`: tocar apenas `specs/web-ui-sensor/**`, `harness/packs/web-ui/scripts/check_web_ui.py` e `tests/harness/test_pack_web_ui.py`.
