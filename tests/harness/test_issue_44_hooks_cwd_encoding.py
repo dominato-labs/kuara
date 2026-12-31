@@ -156,9 +156,12 @@ def test_hook_main_cp1252_session_start_with_unicode_notice(
     orig_handle = hook.handle_session_start
 
     def _fake_handle(
-        event: hook.Event, _notice: hook.NoticeFn = hook.default_config_notice
+        event: hook.Event,
+        _notice: hook.NoticeFn = hook.default_config_notice,
+        *,
+        compact_context: str = "",
     ) -> hook.Response:
-        return orig_handle(event, lambda: "aviso \u2713")
+        return orig_handle(event, lambda: "aviso \u2713", compact_context=compact_context)
 
     monkeypatch.setattr(hook, "handle_session_start", _fake_handle)
 
