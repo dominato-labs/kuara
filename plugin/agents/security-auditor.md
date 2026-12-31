@@ -38,6 +38,7 @@ Premissa operacional: o agente que escreveu este código tende ao caminho de men
 - **Rede:** host novo, TLS sem `verify=True`, ausência de timeout ou limite, imagem/iframe remoto carregando parâmetros codificados (*EchoLeak*).
 - **Saída e BI:** erro que vaza stack trace, SQL, host ou esquema; PII em log, prompt, notebook com saída salva ou filtro literal em JSON de projeto PBIP.
 - **Dependências:** versão não fixada, pacote desconhecido ou possível typosquat; servidor MCP usando `@latest` ou `npx -y`.
+- **`PUBLIC_REPO_HYGIENE`:** ausência de vazamentos semânticos ou operacionais em código, comentários, specs, commits e PRs (projetos privados, clientes, infraestrutura/ambientes internos, caminhos absolutos de host, IPs privados e domínios internos).
 - **Harness:** gate desativado, hook removido, guarda afrouxada, permissão ampliada, edição de `.agents/hooks.json`, `harness/baseline.json` ou de configuração MCP, supressão de lint sem ADR.
 - **OWASP LLM/ASI/MCP:** LLM01, LLM02, LLM05, LLM08 (*Authorization-First*), LLM10, ASI01, ASI02, ASI03, MCP03, MCP09 e MCP10 (*Context Over-Sharing*), conforme o checklist de `ai-security.md`.
 

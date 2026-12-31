@@ -4,7 +4,7 @@
   "project": {
     "name": "kuara",
     "display_name": "Kûara",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "license": "MIT",
     "repository_url": "https://github.com/dominato-labs/kuara",
     "providers": [
@@ -428,7 +428,7 @@
         "init_flag": "--packs github",
         "activates": {
           "rules_count": 1,
-          "gates_count": 1,
+          "gates_count": 2,
           "hooks_count": 0,
           "highlights": [
             "Exige SHA-40 em actions externas de terceiros",

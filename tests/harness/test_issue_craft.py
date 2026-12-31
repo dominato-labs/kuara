@@ -124,7 +124,7 @@ def test_skill_titles_forbid_manual_ids_and_use_native_tracker_id() -> None:
             f"{label} must allow epic/wave grouping via Labels/Milestones"
         )
 
-    assert "[KUA-UI-01]" in templates_text or "[SAU-062]" in templates_text
+    assert "[KUA-UI-01]" in templates_text and "[APP-042]" in templates_text
     assert "Onda P4" in templates_text
 
 

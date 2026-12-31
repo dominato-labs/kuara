@@ -21,6 +21,7 @@ Regras específicas do projeto para edição de arquivos em `.github/workflows/`
 - **Escolha de runner:** use `ubuntu-slim` para checks leves/API (`<= 15 min`, sem Docker), `ubuntu-24.04` para builds/testes/Docker/Playwright (evite `ubuntu-latest` mutável) e `ubuntu-24.04-arm` apenas para testes puros sem emulação `linux/amd64`.
 - **Anti-bypass de ruleset:** não use `on.pull_request.paths` ou `paths-ignore` em workflows que fornecem `required_checks`, e evite duplicar `ci.yml` em `push/main` quando o repositório usa fluxo exclusivo via PR.
 - Valide localmente com o gate `github-workflows-lint` (`harness/packs/github/scripts/check_github_workflows.py`).
+- Para repositórios públicos, ative o gate opt-in `oss-hygiene` (`harness/packs/github/scripts/check_oss_hygiene.py`) criando `<repo>/.harness/oss-hygiene.toml` ou `oss-hygiene.toml` (guia de adoção em `<kuara>/docs/oss-hygiene.md`).
 
 ### Release automática (opt-in)
 

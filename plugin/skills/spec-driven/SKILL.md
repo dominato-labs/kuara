@@ -36,4 +36,4 @@ Consulte as referências detalhadas:
 ## Validador e Memória
 
 - **Validador:** `python scripts/harness/validate_spec.py specs/<feature>` (ou `../../scripts/validate_spec.py` sem kit local) -> `SPEC VALID`.
-- **Memória:** mantenha `specs/<feature>/progress.md` enxuto no topo e leia-o primeiro ao retomar.
+- **Memória:** mantenha `specs/<feature>/progress.md` enxuto no topo e leia-o primeiro ao retomar; são proibidos caminhos absolutos de host em `specs/*/progress.md` (use apenas caminhos relativos ou nomes de branch/worktree).

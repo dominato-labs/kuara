@@ -13,3 +13,12 @@ group = "stack"
 fast = true
 timeout = 120
 requires_glob = ".github/workflows/*.y*ml"
+
+[[gates]]
+name = "oss-hygiene"
+command = ["python", "harness/packs/github/scripts/check_oss_hygiene.py"]
+hint = "Remove host-specific paths, RFC 1918 IPs, internal domains, personal emails, or private denylist matches. Use neutral placeholders or exempt legitimate files in oss-hygiene.toml; keep .harness/oss-denylist.local untracked."
+group = "stack"
+fast = true
+timeout = 120
+requires_glob = ".harness/oss-hygiene.toml, oss-hygiene.toml"

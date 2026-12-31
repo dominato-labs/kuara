@@ -109,6 +109,14 @@ fast = true
 timeout = 60
 
 [[gates]]
+name = "repo-oss-hygiene"
+command = ["python", "harness/packs/github/scripts/check_oss_hygiene.py"]
+hint = "Remova caminhos absolutos de host, IPs privados RFC 1918, dominios internos, e-mails pessoais ou termos da denylist privada (ou adicione isencao estrita justificada em `oss-hygiene.toml`)."
+group = "harness"
+fast = true
+timeout = 120
+
+[[gates]]
 name = "spec-board-mcp"
 command = ["node", "packages/spec-board-mcp/scripts/verify.mjs"]
 hint = "Corrija erros de tipagem, build, seguranca ou smoke em `packages/spec-board-mcp/`."

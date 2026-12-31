@@ -58,7 +58,7 @@ EXPECTED_GATES = {
     "terraform": ("terraform-sanity",),
     "azure-cloud": (),
     "ai-agents": ("ai-agents-sanity",),
-    "github": ("github-workflows-lint",),
+    "github": ("github-workflows-lint", "oss-hygiene"),
 }
 POLICY_GATES = {
     "research": (),
@@ -85,6 +85,7 @@ FAST_GATES = {
     "terraform-sanity",
     "ai-agents-sanity",
     "github-workflows-lint",
+    "oss-hygiene",
     "changelog-sanity",
 }
 PT_PT_WORDS = re.compile(
@@ -818,5 +819,5 @@ def test_api_contracts_and_github_packs_preserved() -> None:
     )
 
     github = load("github")
-    assert tuple(g.name for g in github.gates) == ("github-workflows-lint",)
+    assert tuple(g.name for g in github.gates) == ("github-workflows-lint", "oss-hygiene")
     assert github.skills == ("pipeline-ci-cd", "issue-craft")

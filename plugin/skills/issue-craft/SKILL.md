@@ -13,7 +13,7 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
 
 ### 1. Título e Normalização na Triagem
 
-- **Padrão único (sem IDs manuais):** use `<tipo>(<escopo>): <descrição objetiva>` (ou `fix(<escopo>): <resumo objetivo>` para bugs), **sem prefixos/IDs manuais** (como `[KUA-UI-01]` ou `[SAU-062]`), adotando o `#N` nativo do tracker como único identificador.
+- **Padrão único (sem IDs manuais):** use `<tipo>(<escopo>): <descrição objetiva>` (ou `fix(<escopo>): <resumo objetivo>` para bugs), **sem prefixos/IDs manuais** (como `[KUA-UI-01]` ou `[APP-042]`), adotando o `#N` nativo do tracker como único identificador.
 - **Agrupamento de épico/onda:** registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones (ex.: `Onda P4`), nunca no título.
 - **Issues externas fora do padrão:** não rejeite uma issue externa apenas pelo título; normalize o título durante a triagem.
 
@@ -40,7 +40,7 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
 
 ### 5. Higiene OSS e Fonte Única da Verdade
 
-- Antes de criar ou comentar em uma issue, faça **sanitização prévia** de caminhos locais absolutos, tokens, segredos, hosts internos e dados pessoais (PII).
+- Antes de criar ou comentar em uma issue, faça **sanitização prévia (`PUBLIC_REPO_HYGIENE`)** de caminhos locais absolutos, tokens, segredos, hosts internos e dados pessoais (PII).
 - Antes de abrir nova issue, execute **busca e deduplicação** nas issues abertas e recentes.
 - Mantenha o GitHub como **fonte única da verdade** do backlog e registre notas técnicas em comentários na própria issue.
 
