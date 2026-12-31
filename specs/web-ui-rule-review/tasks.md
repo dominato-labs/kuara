@@ -12,7 +12,7 @@ Três fatias verticais em ordem: (1) paridade de globs regra x gate, (2) evoluç
   - Verificação: `uv run pytest tests/harness/test_pack_web_ui.py tests/harness/test_profiles.py tests/harness/test_rule_content.py -q && uv run python scripts/harness/verify.py --fast`
   - _Requisitos: 1.1, 1.2_
 
-- [ ] 2. Evoluir o conteúdo de `harness/packs/web-ui/rules/ui_ux_design.md`
+- [x] 2. Evoluir o conteúdo de `harness/packs/web-ui/rules/ui_ux_design.md`
   - Testes primeiro: adicionar `test_web_ui_rule_covers_closed_primitives_theming_collapse_and_asi09` em `tests/harness/test_rule_content.py` exigindo `< 10.000 B`, ausência de `__Host-` e dos termos proibidos, e os termos dos critérios 2.2 a 2.5 (`Reuse Before Create`, `Button`, `Tabs`, `Dialog`, `Input`, `Badge`, `src/ui/`, `line-height: 1`, `1.4.12`, `1.5`, `role="tablist"`, `role="tab"`, `@theme inline`, `.dark`, `color-scheme`, `<select>`, `100vw`, `768px`, `1199px`, `360px`, `1280x800`, `768x1024`, `390x844`, `ASI09`, `<details>`, `ETag`, `SHA-256`, `Undo`). Ver falhar.
   - Implementar as 4 seções do design (Primitivos Fechados; Tailwind v4, Theming e Modo Claro Mobile; Colapso Multi-Painel e Smoke em 3 Viewports; Higiene Operacional `ASI09`) preservando todos os termos já exigidos pelos testes existentes.
   - Verificação: `uv run pytest tests/harness/test_rule_content.py tests/harness/test_profiles.py -q && uv run python scripts/harness/verify.py --fast`

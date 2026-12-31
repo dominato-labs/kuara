@@ -3410,3 +3410,50 @@ def test_web_ui_rule_globs_match_sanity_gate_requires_glob() -> None:
     assert rule_globs == expected_globs
     assert gate_globs == expected_globs
     assert rule_globs == gate_globs
+
+
+def test_web_ui_rule_covers_closed_primitives_theming_collapse_and_asi09() -> None:
+    """Requisitos 2.1-2.5: primitivos fechados, theming, colapso multi-painel e ASI09."""
+    ui_rule_path = ROOT / "harness" / "packs" / "web-ui" / "rules" / "ui_ux_design.md"
+    assert ui_rule_path.stat().st_size < 10_000, (
+        f"ui_ux_design.md has {ui_rule_path.stat().st_size} bytes (must be < 10000)"
+    )
+
+    text = ui_rule_path.read_text(encoding="utf-8")
+    assert "__Host-" not in text
+    lowered = text.lower()
+    forbidden = ("antigravity", ".gemini", "send_message", "flash_lite")
+    found_forbidden = [term for term in forbidden if term in lowered]
+    assert found_forbidden == [], f"ui_ux_design.md contains forbidden terms: {found_forbidden}"
+
+    required = (
+        "Reuse Before Create",
+        "Button",
+        "Tabs",
+        "Dialog",
+        "Input",
+        "Badge",
+        "src/ui/",
+        "line-height: 1",
+        "1.4.12",
+        "1.5",
+        'role="tablist"',
+        'role="tab"',
+        "@theme inline",
+        ".dark",
+        "color-scheme",
+        "<select>",
+        "100vw",
+        "768px",
+        "1199px",
+        "360px",
+        "1280x800",
+        "768x1024",
+        "390x844",
+        "ASI09",
+        "<details>",
+        "ETag",
+        "SHA-256",
+        "Undo",
+    )
+    assert missing_terms(text, required) == []
