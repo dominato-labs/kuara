@@ -1572,6 +1572,34 @@ def _write_claude_hooks_dotdir(
                 ]
             }
         ],
+        "PreCompact": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": (
+                            'python "${CLAUDE_PROJECT_DIR}/.harness/runtime/cli.py" '
+                            "hook pre-compact --agent claude"
+                        ),
+                        "timeout": 30,
+                    }
+                ]
+            }
+        ],
+        "InstructionsLoaded": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": (
+                            'python "${CLAUDE_PROJECT_DIR}/.harness/runtime/cli.py" '
+                            "hook instructions-loaded --agent claude"
+                        ),
+                        "timeout": 15,
+                    }
+                ]
+            }
+        ],
     }
     if extra_hooks:
         hooks.update(extra_hooks)
@@ -2004,7 +2032,7 @@ def _has_mcp_servers_key(obj: object) -> bool:
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
     expected_url = "https://github.com/dominato-labs/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.15.0"
+    expected_version = "0.16.0"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
@@ -2236,6 +2264,28 @@ def test_check_hooks_accepts_thin_repo_vendored_and_plugin_root(tmp_path: Path) 
                             "type": "command",
                             "command": cmd_tpl.replace("{cli_event}", "stop"),
                             "timeout": 300,
+                        }
+                    ]
+                }
+            ],
+            "PreCompact": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "pre-compact"),
+                            "timeout": 30,
+                        }
+                    ]
+                }
+            ],
+            "InstructionsLoaded": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": cmd_tpl.replace("{cli_event}", "instructions-loaded"),
+                            "timeout": 15,
                         }
                     ]
                 }

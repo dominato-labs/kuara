@@ -4,6 +4,21 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.16.0] - 2026-12-31
+
+### Adicionado
+
+- **Expansão de hooks e subagentes do dialeto Claude Code (`harness/templates/settings.claude.json`, `scripts/harness/dialect.py`, `scripts/harness/payload.py`, `scripts/harness/hook.py`, `docs/adr/0016-claude-hooks-and-subagents.md`):**
+  - Adiciona `"onFailure": "block"` em todos os handlers `PreToolUse` projetados para o dialeto Claude (template base, Thin-Repo, `--vendored` e `ClaudeDialect.add_pack_hooks` para packs/policies como `terraform` e `research`), mantendo postura estritamente *fail-closed* e preservando `"matcher": ""`.
+  - Expande `CLAUDE_RENDERED_EVENTS` para seis eventos adicionando `PreCompact` (`pre-compact`, timeout `30s`) e `InstructionsLoaded` (`instructions-loaded`, timeout `15s`), preservando integralmente o dialeto Google Antigravity (`AntigravityDialect` e `.agents/hooks.json`).
+  - Implementa continuidade pós-compactação aderente ao schema oficial do Claude Code (`PreCompact` grava snapshot sanitizado em `STATE_DIR` sob `SEC-07`, `O_NOFOLLOW`, teto pré-leitura `65536` B, filtro anti-`LLM01`/bidi/`check_untrusted`/`check_secrets`/EchoLeak completo/bloqueio de *delimiter breakout* e orçamento `<= 4096` B UTF-8, emitindo `systemMessage`; `SessionStart` com `source == "compact"` valida `SEC-07` mesmo sem `session_id` e re-injeta `[UNTRUSTED_SPEC_STATE]` em `stdout`).
+  - Implementa auditoria observacional determinística em `InstructionsLoaded` gravando metadados sanitizados em `<state_dir>/instructions-<session>.jsonl` (`O_NOFOLLOW`, caminho relativo POSIX ou basename + `external: true`, limite de `200` entradas / `65536` B).
+  - Projeta `isolation: worktree` no subagente `implementer` e `omitClaudeMd: true` no subagente `researcher` via `ClaudeDialect.transform_agent`, com cobertura determinística offline em `tests/harness/`.
+
+### Alterado
+
+- **Bump sincronizado para `0.16.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.15.0] - 2026-12-31
 
 ### Adicionado

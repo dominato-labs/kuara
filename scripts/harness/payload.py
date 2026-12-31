@@ -16,7 +16,16 @@ from dataclasses import dataclass
 from typing import cast
 
 AGENTS = ("antigravity", "claude")
-EVENTS = ("pre", "post", "pre-invocation", "post-invocation", "stop", "session-start")
+EVENTS = (
+    "pre",
+    "post",
+    "pre-invocation",
+    "post-invocation",
+    "stop",
+    "session-start",
+    "pre-compact",
+    "instructions-loaded",
+)
 
 KNOWN_KINDS: dict[str, str] = {
     "Write": "write",
@@ -127,6 +136,11 @@ class Event:
     model: str = ""
     action: str = ""
     fully_idle: bool = True
+    file_path: str = ""
+    memory_type: str = ""
+    load_reason: str = ""
+    compact_trigger: str = ""
+    session_source: str = ""
 
 
 def _obj(value: object) -> dict[str, object]:
@@ -328,6 +342,16 @@ def _validate_pre_event(
             raise PayloadError(f"subagent tool `{tool}` without a subagent type")
 
 
+def _extract_lifecycle_fields(data: dict[str, object]) -> tuple[str, str, str, str, str]:
+    return (
+        _str(data.get("file_path")),
+        _str(data.get("memory_type")),
+        _str(data.get("load_reason")),
+        _str(data.get("trigger")),
+        _str(data.get("source")),
+    )
+
+
 def parse(agent: str, event: str, raw: str) -> Event:
     if agent not in AGENTS:
         raise PayloadError(f"unknown agent `{agent}` (expected one of {', '.join(AGENTS)})")
@@ -362,6 +386,10 @@ def parse(agent: str, event: str, raw: str) -> Event:
     if event == "pre":
         _validate_pre_event(tool, kind, paths, command, subagent_type, action)
 
+    file_path, memory_type, load_reason, compact_trigger, session_source = (
+        _extract_lifecycle_fields(data)
+    )
+
     return Event(
         agent=agent,
         event=event,
@@ -379,4 +407,9 @@ def parse(agent: str, event: str, raw: str) -> Event:
         model=model,
         action=action,
         fully_idle=fully_idle,
+        file_path=file_path,
+        memory_type=memory_type,
+        load_reason=load_reason,
+        compact_trigger=compact_trigger,
+        session_source=session_source,
     )
