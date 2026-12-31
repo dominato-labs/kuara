@@ -4,6 +4,17 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.14.0] - 2026-12-31
+
+### Adicionado
+
+- **Governança MCP aditiva para a especificação `2026-07-28` (`scripts/harness/mcp_catalog.py`, `docs/adr/0014-mcp-2026-07-additive-governance.md`):** adiciona suporte `100%` offline e `stdlib-only` aos campos opcionais `discovery_method` (`initialize`, `server/discover`), `client_registration` (`none`, `pre-registered`, `cimd`, `dcr`), `dcr_authorized`, `mrtr_max_rounds` (`1..10`) e `require_explicit_consent` no catálogo declarativo, validação estática anti-SSRF para URLs CIMD (`_is_valid_cimd_url`), detecção de DCR não autorizado sem falso positivo em `pre-registered` e a nova função `audit_mcp_metadata` (escaneando `instructions` de `server/discover` via `check_untrusted.scan_text` e verificando pinning TOFU `SHA-256`), preservando integralmente as revisões `2025-03-26` e `2025-11-25` com cobertura determinística em `tests/harness/test_mcp_catalog.py`.
+
+### Alterado
+
+- **Regras e skill de governança MCP (`plugin/rules/ai-security.md`, `plugin/skills/mcp-governance/`):** incorpora aditivamente `server/discover` (`SEP-2575`), preferência por CIMD (`SEP-991`) sobre DCR (`RFC 7591`) e salvaguardas de MRTR `input_required` (`SEP-2322`: teto `1..10` rodadas anti-`LLM10` e consentimento humano explícito `ASI02`), preservando `100%` dos invariantes de `2025-11-25` (`URL Mode Elicitation` `SEP-1036`, `-32042`, proibição de *Form Mode* para credenciais/pagamentos e TOFU `SHA-256` sobre "tools/list") e os tetos de bytes vigentes, coberto por `tests/harness/test_rule_content.py`.
+- **Bump sincronizado para `0.14.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e `tests/harness/test_public_catalog.py`.
+
 ## [0.13.0] - 2026-12-31
 
 ### Adicionado
