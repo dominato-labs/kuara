@@ -14,7 +14,7 @@
     "scripts/harness/check_code_risks.py": "0b6aa5560d857ea69720fb8c065b8976686c564e5b4d09af4bd4bfc23f7cd019",
     "scripts/harness/check_controls.py": "768f4c83d9725804923e19abc0c169b1441244aa0c6fa052272c76d665d9984f",
     "scripts/harness/check_secrets.py": "94f316fd62e568d6665afd6f5f5e39a82e39c2283a91ddbc5a41e5cb6572d5db",
-    "scripts/harness/check_structure.py": "dfd98e63f27631f33f7c31faf183543defe4bcff2b833452d54e3a49616c94b3",
+    "scripts/harness/check_structure.py": "3c8ed85faa6ea30d57e108cf20b0a869c04f1c41626aa38d6428f9bbb2de2d64",
     "scripts/harness/check_tamper.py": "6ee5b895e485392928d3bafe2f017bdd308ca93c660997e237c056d77cceb00f",
     "scripts/harness/check_untrusted.py": "cc2a3a1044de5f0d31c51e9db0c152c441750e40d8f8604245f47fc4b7ad9d7b",
     "scripts/harness/cli.py": "21b5eeb046d13a6527ba7e45a1633f510d2ef5ac72e6c673e2a2b4742c954727",
