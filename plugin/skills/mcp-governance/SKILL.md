@@ -37,7 +37,7 @@ Consulte o detalhamento completo (5 indicadores, RFCs OAuth 2.1 e Unity Gateway)
 - **Escopo global (`user`):** máximo **`<= 2` servidores MCP 1P** transversais (preferencialmente somente leitura; servidores locais somente leitura do harness como `spec-board-mcp` seguem confinados ao workspace).
 - **Escopo de projeto (`project`):** carregamento diferido (**Tool Search**) com **`<= 2` `eager_tools`** por servidor.
 - **Compatibilidade `2025-11-25` e `2026-07-28`:**
-  - **`2025-11-25`:** preserve *URL Mode Elicitation* (`SEP-1036`, `elicitation/create` `mode: "url"`, `-32042`, proibição de *Form Mode* para segredos/pagamentos) e **TOFU SHA-256** sobre `tools/list`.
+  - **`2025-11-25`:** preserve *URL Mode Elicitation* (`SEP-1036`, `elicitation/create` `mode: "url"`, `-32042`, proibição de *Form Mode* para segredos/pagamentos) e **TOFU SHA-256** sobre "tools/list".
   - **`2026-07-28`:** trate `server/discover` (`SEP-2575`) como dado não confiável (`LLM01`); exija **OAuth 2.1** com PKCE, escopos mínimos, **RFC 9728/8707/9207** e **CIMD** (*Client ID Metadata* `SEP-991` HTTPS/anti-SSRF) preferencial sobre **RFC 7591** (DCR depreciada, vedada sem aprovação humana); para **MRTR** (`SEP-2322`, `input_required`), imponha teto `1..10` rodadas (`LLM10`) e consentimento humano explícito (`ASI02`).
   - **Unity Gateway (Databricks):** roteie via `/ai-gateway/mcp-services/<mcp-name>` e bloqueie endpoints diretos `/api/2.0/mcp/`.
 - **Tríade Letal (`trifecta_audit`):** nunca combine `reads_private_data`, `ingests_untrusted_content` e `external_egress_or_write` sem mediação humana e DLP; defina timeouts e limites de payload (`LLM10`).

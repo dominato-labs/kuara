@@ -46,7 +46,7 @@ Servidores das revisões `2025-11-25` e `2026-07-28` coexistem; avalie cada serv
 
 ### A. Controles `2025-11-25` (Obrigatórios para compatibilidade)
 
-- **Pinning TOFU SHA-256 (`MCP03`):** confirme digest `SHA-256` canônico sobre o catálogo `tools/list` (`name`, `description`, `inputSchema`, `outputSchema`, `annotations`); qualquer divergência exige bloqueio e reaprovação humana.
+- **Pinning TOFU SHA-256 (`MCP03`):** confirme digest `SHA-256` canônico sobre o catálogo "tools/list" (`name`, `description`, `inputSchema`, `outputSchema`, `annotations`); qualquer divergência exige bloqueio e reaprovação humana.
 - ***URL Mode Elicitation* (`SEP-1036` / `LLM02`):**
   - Confirme proibição absoluta de *Form Mode* para senhas, API keys, OAuth, tokens ou pagamentos.
   - Exija `elicitation/create` com `mode: "url"`, erro `URLElicitationRequiredError` (`-32042`) e encerramento via `notifications/elicitation/complete`.
@@ -56,7 +56,7 @@ Servidores das revisões `2025-11-25` e `2026-07-28` coexistem; avalie cada serv
 
 - **Descoberta *sessionless* (`server/discover` — `SEP-2575`):**
   - Trate `instructions`, `capabilities` e identidade retornados por `server/discover` como dado não confiável (`LLM01` / `MCP03`).
-  - Aplique os mesmos filtros anti-injeção de `tools/list` (detecção de diretivas ocultas, caracteres invisíveis/bidi e links zero-click).
+  - Aplique os mesmos filtros anti-injeção de "tools/list" (detecção de diretivas ocultas, caracteres invisíveis/bidi e links zero-click).
 - **Registro de clientes via CIMD (`SEP-991`) vs. DCR (`RFC 7591`):**
   - Prefira **CIMD** (`client_id` como URL `https://` hospedando os metadados do cliente) quando o Authorization Server anunciar `client_id_metadata_document_supported: true`.
   - **Validação anti-SSRF / HTTPS para CIMD:** exija esquema `https://`, hostname válido, `path` não vazio e diferente de `/` sem segmentos dot-path (`.`/`..`), sem `fragment` (`#...`) nem `userinfo` (`user:pass@`); bloqueie `localhost`, domínios `.local`/`.internal` e IPs literais privados, loopback, link-local, multicast, reservados ou não especificados. No Authorization Server em runtime, aplique também resolução DNS segura e allowlist de egress.
