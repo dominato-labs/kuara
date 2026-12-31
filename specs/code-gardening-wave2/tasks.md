@@ -16,7 +16,7 @@ Regras do plano:
 
 ## Tarefas
 
-- [ ] 1. Motores estruturais `N0..N6` (`stdlib-only`), evolução da skill `code-gardening` e ADR `0017`
+- [x] 1. Motores estruturais `N0..N6` (`stdlib-only`), evolução da skill `code-gardening` e ADR `0017`
   - [x] 1.1 Implementar `harness/packs/python/scripts/gardening_entropy.py` (Nó N0 — Zona 0) com testes TDD
     - **TDD (Red):** criar `tests/harness/test_gardening_entropy.py` com testes determinísticos offline em `tmp_path` (falhando inicialmente) cobrindo: imports `stdlib-only`; CoCo com penalidade de aninhamento em *closures* de *factories* e detecção de *Bumpy Roads* (`>= 2` blocos com profundidade `>= 2`); grafo duplo `G_top`/`G_full`, Tarjan SCC, Instabilidade de Martin `I = Ce / (Ca + Ce)` (`0.0` quando `Ca + Ce == 0`) e sinalização `SM_MASKED_SCC_EDGE`; clones AST Type-2 normalizados (`>= 25` nós vs. subárvores menores ignoradas); contagem de `Any`/`cast`/`# type: ignore`/`# type-escape:` e `hotspot_score = entropia * churn_180d` (incluindo fallback offline `git_history_available = false` sem `.git`); schema JSON `v2.0` fechado sem texto livre de commits/comentários/docstrings, rejeição de caminhos fora de `git -c core.quotePath=false ls-files -z` / `..`, rejeição (exit `2`) de Unicode `Cc`/`Cf`, leitura anti-TOCTOU (`O_NOFOLLOW` + `stat.S_ISREG` + `<= 1_048_576` B + `object_pairs_hook` sem chaves duplicadas); interoperabilidade real de `--emit-sensor-report` com `scripts/harness/health_metrics.py --sensor-report` e validação de `--ingest-sensor-report` (incluindo rejeição `> 1 MiB` com exit `2`).
     - **TDD (Green):** implementar `harness/packs/python/scripts/gardening_entropy.py` em Python `>= 3.11` `stdlib-only`, com escrita atômica JSON e tipagem estrita (`pyright --strict`).
@@ -40,7 +40,7 @@ Regras do plano:
     - Demo: `uv run pytest tests/harness/test_code_gardening_skill.py -q && uv run python scripts/harness/check_structure.py && uv run python scripts/harness/verify.py --fast`
     - _Requisitos: 4.6, 5.1, 5.2, 5.3_
     - _Depende de: 1.1, 1.2, 1.3_
-  - [ ] 1.5 Redigir `docs/adr/0017-code-gardening-wave2-structural-engine.md`
+  - [x] 1.5 Redigir `docs/adr/0017-code-gardening-wave2-structural-engine.md`
     - Registrar formalmente a arquitetura `N0..N6` `stdlib-only`, os códigos de saída dedicados `10` (`EXIT_TEST_TAMPERING`) e `11` (`EXIT_CONTRACT_DRIFT`) com `allow_self_heal: false`, a extensão controlada de `scripts/harness/config.py` (`[gardening.cross_repo]` e `[gardening.runtime_snapshot]`), o impacto sobre controles do harness e o isolamento da selagem de `harness/baseline.json` em executor humano.
     - Demo: `uv run python scripts/harness/check_structure.py && uv run python scripts/harness/verify.py --fast`
     - _Requisitos: 6.1_

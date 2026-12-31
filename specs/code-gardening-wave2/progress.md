@@ -1,6 +1,6 @@
 # Progresso: code-gardening-wave2
 
-- **Fase atual:** Gate 4 (Implement) — tarefas `1.1..1.4` concluídas; executando tarefa `1.5` (`ADR-0017`)
+- **Fase atual:** Gate 4 (Implement) — Fase 1 (`1.1..1.5`) concluída; executando tarefa `2.1` (`scripts/harness/config.py`)
 - **Branch:** `feat/code-gardening-wave2`
 - **Issue:** `#12`
 
