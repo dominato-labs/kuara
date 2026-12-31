@@ -6,7 +6,7 @@
   - Verificação: `uv run pytest tests/harness/test_rule_content.py -k frontend_visual_craft && uv run pytest tests/skill_evals/test_skill_triggers.py -k frontend-visual-craft && uv run python scripts/harness/verify.py --fast`
   - _Requisitos: 2.1, 2.2, 2.3_
 
-- [ ] 2. Evoluir `dtcg-design-tokens`, `dataviz-accessibility-darkmode` e `playwright-edge-synthetic` com testes determinísticos
+- [x] 2. Evoluir `dtcg-design-tokens`, `dataviz-accessibility-darkmode` e `playwright-edge-synthetic` com testes determinísticos
   - Adicionar testes determinísticos em `tests/harness/test_rule_content.py` (Red -> Green) cobrindo: DTCG `2025.10` (`colorSpace`/`components`), proibição de nó misto, gamut sRGB/WCAG, Tailwind v4 (`@theme inline`, `@custom-variant dark`, `@source`), white-label seguro `var(--brand-override, oklch(...))` + CSP `style-src-attr 'none'` e blindagem HITL; `color-scheme: dark`, `<meta name="theme-color">`, `<select>` nativo no dark mode e modo claro mobile `100vw`; frontmatter de `playwright-edge-synthetic` `<= 360` bytes LF (`~340 B`) e 3 viewports (`1280x800`, `768x1024`, `390x844`), `scrollWidth <= innerWidth`, `>= 360px`, `24x24px` (WCAG 2.2 SC 2.5.8), foco não obstruído (SC 2.4.11), `bypassCSP: false` e `prefers-reduced-motion: reduce` sem `opacity: 0`.
   - Atualizar `plugin/skills/dtcg-design-tokens/SKILL.md`, `plugin/skills/dataviz-accessibility-darkmode/SKILL.md` e `plugin/skills/playwright-edge-synthetic/SKILL.md` mantendo todos `<= 5.000` bytes LF e preservando polaridade negativa e sinais de trigger.
   - Verificação: `uv run pytest tests/harness/test_rule_content.py -k "dtcg or dataviz or playwright" && uv run pytest tests/skill_evals/test_skill_triggers.py && uv run python scripts/harness/verify.py --fast`

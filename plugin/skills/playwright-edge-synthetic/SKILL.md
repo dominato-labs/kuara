@@ -1,8 +1,8 @@
 ---
 name: playwright-edge-synthetic
 license: MIT
-compatibility: "Requer Node.js e @playwright/test (Chromium) para execução E2E e sintética."
-description: "Testes E2E de borda e monitoramento sintético com Playwright: bypassCSP: false com armadilha de CSP, page.clock determinístico para AbortController sem waitForTimeout, tsconfig.e2e.json isolado, APIRequestContext para cookies/CSRF/OAuth e cron sintético @smoke fora de pico. Não use para testes unitários ou gravação de vídeo."
+compatibility: "Requer Node.js e @playwright/test (Chromium)."
+description: "E2E e sintético Playwright: bypassCSP: false, page.clock para AbortController, tsconfig.e2e.json, APIRequestContext e cron @smoke. Não use para testes unitários ou gravação de vídeo."
 ---
 
 # Playwright de Borda, CSP Estrita e Monitoramento Sintético
@@ -33,7 +33,8 @@ Use esta skill para configurar testes E2E determinísticos, inspeção HTTP de f
 
 ## 4. Smoke Visual, CI Otimizado e Sintético `@smoke`
 
-- Execute smoke visual ao menos nos viewports `1280x800` (desktop) e `390x844` (mobile), validando ausência de clipping em elementos interativos, `overflow` horizontal indevido e estabilidade de *Scroll Anchoring* após mutações dinâmicas do DOM.
+- Execute smoke visual contra o build real com `bypassCSP: false` nos **3 viewports obrigatórios**: `1280x800` (desktop), `768x1024` (tablet) e `390x844` (mobile).
+- Em cada viewport, valide: `scrollWidth <= innerWidth` (sem `overflow` horizontal indevido), largura mínima do palco central `>= 360px`, ausência de clipping em elementos interativos, alvos interativos `>= 24x24px` (WCAG 2.2 SC `2.5.8`), foco visível não obstruído (WCAG 2.2 SC `2.4.11`), estabilidade de *Scroll Anchoring* após mutações dinâmicas do DOM e nenhum elemento preso em `opacity: 0` sob `prefers-reduced-motion: reduce`.
 - No CI, instale apenas o Chromium (`npx playwright install --with-deps chromium`) sem cache de binários do navegador.
 - Configure `retries: process.env.CI ? 1 : 0` e `trace: "retain-on-failure"` (ou passe `--trace=retain-on-failure` no CLI), condicionando `actions/upload-artifact` a `if: failure()` com `retention-days: 7`.
 - Agende o workflow sintético `@smoke` somente leitura em minuto primo/ímpar fora de pico (`23 */6 * * *`) acompanhado de `workflow_dispatch`.
