@@ -119,6 +119,45 @@ _TRANSITION_ALL_RE = re.compile(r"\btransition\s*:\s*all\b", re.IGNORECASE)
 _RAW_100VH_RE = re.compile(r"\b100vh\b", re.IGNORECASE)
 _DVH_SVH_RE = re.compile(r"\b\d*(?:\.\d+)?(?:dvh|svh)\b", re.IGNORECASE)
 _ATTR_NAME_RE = re.compile(r"[A-Za-z_:@][A-Za-z0-9_.:-]*")
+INTERACTIVE_ROLES = frozenset(
+    {
+        "button",
+        "link",
+        "menuitem",
+        "tab",
+        "checkbox",
+        "radio",
+        "switch",
+        "option",
+        "treeitem",
+        "gridcell",
+        "combobox",
+        "slider",
+        "spinbutton",
+        "textbox",
+    }
+)
+_CLICK_ATTRS = frozenset({"onclick", "@click", "v-on:click"})
+_CLICK_MODIFIER_PREFIXES = ("@click.", "v-on:click.")
+_KEYBOARD_ATTRS = frozenset(
+    {"onkeydown", "onkeyup", "@keydown", "@keyup", "v-on:keydown", "v-on:keyup"}
+)
+_KEYBOARD_MODIFIER_PREFIXES = ("@keydown.", "@keyup.", "v-on:keydown.", "v-on:keyup.")
+_TW_CLASS_ATTRS = ("class", "classname", ":class", "v-bind:class")
+_OUTLINE_CLASS_ATTRS = ("class", "classname")
+_TW_TRANSITION_ALL_RE = re.compile(r"\btransition-all\b")
+_TW_OUTLINE_NONE_RE = re.compile(r"\boutline-none\b")
+_ZOOM_LOCK_RE = re.compile(
+    r"\b(?:user-scalable\s*=\s*(?:no|0)|maximum-scale\s*=\s*(?:1(?:\.0+)?|0(?:\.\d+)?))"
+    r"(?=[\s,;]|$)",
+    re.IGNORECASE,
+)
+_CSS_OUTLINE_NONE_RE = re.compile(r"\boutline\s*:\s*(?:none|0(?:px)?)(?=$|[\s;!}])", re.IGNORECASE)
+_SECRET_NAME_RE = re.compile(
+    r"(?:api[_-]?key|secret|password|passwd|access[_-]?token|private[_-]?key)",
+    re.IGNORECASE,
+)
+_SEARCH_FILTER_RE = re.compile(r"(?:search|filter)", re.IGNORECASE)
 
 BIOME_TIMEOUT = 60
 STYLELINT_TIMEOUT = 60
@@ -613,8 +652,46 @@ def _strip_css_comments_preserve_lines(text: str) -> str:
     return "".join(out)
 
 
+def _has_focus_visible_context(block_stack: Sequence[str]) -> bool:
+    return any(":focus-visible" in selector.lower() for selector in block_stack)
+
+
+def _check_css_declaration(
+    decl: str,
+    decl_start_offset: int,
+    cleaned: str,
+    rel_path: str,
+    block_stack: Sequence[str],
+    findings: list[Finding],
+) -> None:
+    vh_match = _RAW_100VH_RE.search(decl)
+    if vh_match is not None and _DVH_SVH_RE.search(decl) is None:
+        lineno = cleaned[: decl_start_offset + vh_match.start()].count("\n") + 1
+        findings.append(
+            Finding(
+                rel_path,
+                lineno,
+                "css-no-raw-100vh",
+                "avoid raw `100vh` without `dvh` or `svh` in the same declaration",
+            )
+        )
+
+    if not _has_focus_visible_context(block_stack):
+        outline_match = _CSS_OUTLINE_NONE_RE.search(decl)
+        if outline_match is not None:
+            lineno = cleaned[: decl_start_offset + outline_match.start()].count("\n") + 1
+            findings.append(
+                Finding(
+                    rel_path,
+                    lineno,
+                    "a11y-no-outline-none-naked",
+                    "avoid removing focus outline without a matching :focus-visible selector",
+                )
+            )
+
+
 def scan_css_text(text: str, rel_path: str) -> list[Finding]:
-    """Check CSS text for `transition: all` and raw `100vh` without `dvh`/`svh`."""
+    """Check CSS text for Tier A rules while tracking nested `{ ... }` selector blocks."""
     waivers = extract_line_waivers(text)
     cleaned = _strip_css_comments_preserve_lines(text)
     findings: list[Finding] = []
@@ -630,7 +707,8 @@ def scan_css_text(text: str, rel_path: str) -> list[Finding]:
                 )
             )
 
-    # Split into declarations separated by `;`, `{`, or `}` while tracking line offsets.
+    # Track selector/block nesting `{ ... }` and split declarations while ignoring strings.
+    block_stack: list[str] = []
     decl_start_offset = 0
     in_quote: str | None = None
     i = 0
@@ -649,19 +727,16 @@ def scan_css_text(text: str, rel_path: str) -> list[Finding]:
             in_quote = ch
             i += 1
             continue
-        if ch in (";", "{", "}") or i == n:
+        if ch == "{":
+            block_stack.append(cleaned[decl_start_offset:i].strip())
+            decl_start_offset = i + 1
+        elif ch in (";", "}") or i == n:
             decl = cleaned[decl_start_offset:i]
-            match = _RAW_100VH_RE.search(decl)
-            if match is not None and _DVH_SVH_RE.search(decl) is None:
-                lineno = cleaned[: decl_start_offset + match.start()].count("\n") + 1
-                findings.append(
-                    Finding(
-                        rel_path,
-                        lineno,
-                        "css-no-raw-100vh",
-                        "avoid raw `100vh` without `dvh` or `svh` in the same declaration",
-                    )
-                )
+            _check_css_declaration(
+                decl, decl_start_offset, cleaned, rel_path, block_stack, findings
+            )
+            if ch == "}" and block_stack:
+                block_stack.pop()
             decl_start_offset = i + 1
         i += 1
 
@@ -921,6 +996,132 @@ def _has_nonempty_attr(attrs: dict[str, str], *names: str) -> bool:
     return False
 
 
+def _extract_static_attr(attrs: dict[str, str], name: str) -> str:
+    """Return stripped attribute value, unwrapping simple JSX string literals `{'x'}`."""
+    raw = attrs.get(name, "").strip()
+    if len(raw) >= 4 and raw[0] == "{" and raw[-1] == "}":
+        inner = raw[1:-1].strip()
+        if len(inner) >= 2 and inner[0] in ('"', "'") and inner[-1] == inner[0]:
+            return inner[1:-1].strip()
+    return raw
+
+
+def _has_click_handler(attrs: dict[str, str]) -> bool:
+    return any(key in _CLICK_ATTRS or key.startswith(_CLICK_MODIFIER_PREFIXES) for key in attrs)
+
+
+def _has_keyboard_handler(attrs: dict[str, str]) -> bool:
+    return any(
+        key in _KEYBOARD_ATTRS or key.startswith(_KEYBOARD_MODIFIER_PREFIXES) for key in attrs
+    )
+
+
+def _is_static_text_input(attrs: dict[str, str]) -> bool:
+    """Return True when `<input>` omits `type` or declares static `type="text"`."""
+    if "type" not in attrs:
+        return ":type" not in attrs and "v-bind:type" not in attrs
+    raw_type = attrs["type"].strip()
+    if raw_type.startswith("{"):
+        return False
+    return raw_type.lower() in ("", "text")
+
+
+def _check_markup_tag_tier_a(
+    tag: str,
+    tag_line: int,
+    attrs: dict[str, str],
+    rel_path: str,
+    in_tablist: bool,
+    findings: list[Finding],
+) -> None:
+    """Evaluate Tier A fail-closed rules on a single opening markup tag."""
+    for attr_name in _TW_CLASS_ATTRS:
+        attr_val = attrs.get(attr_name)
+        if attr_val and _TW_TRANSITION_ALL_RE.search(attr_val) is not None:
+            findings.append(
+                Finding(
+                    rel_path,
+                    tag_line,
+                    "tw-no-transition-all",
+                    "avoid Tailwind `transition-all`; specify explicit transition properties",
+                )
+            )
+            break
+
+    for attr_name in _OUTLINE_CLASS_ATTRS:
+        attr_val = attrs.get(attr_name)
+        if (
+            attr_val
+            and _TW_OUTLINE_NONE_RE.search(attr_val) is not None
+            and "focus-visible:" not in attr_val
+        ):
+            findings.append(
+                Finding(
+                    rel_path,
+                    tag_line,
+                    "a11y-no-outline-none-naked",
+                    "avoid `outline-none` without a `focus-visible:` class in the same attribute",
+                )
+            )
+            break
+
+    if tag == "button" and in_tablist:
+        role_val = _extract_static_attr(attrs, "role").lower()
+        if _has_attr(attrs, "aria-pressed") or role_val != "tab":
+            findings.append(
+                Finding(
+                    rel_path,
+                    tag_line,
+                    "a11y-tablist-children",
+                    '<button> inside role="tablist" must declare role="tab" without aria-pressed',
+                )
+            )
+
+    if tag in ("div", "span") and _has_click_handler(attrs):
+        role_val = _extract_static_attr(attrs, "role").lower()
+        if role_val not in INTERACTIVE_ROLES or not _has_keyboard_handler(attrs):
+            findings.append(
+                Finding(
+                    rel_path,
+                    tag_line,
+                    "a11y-no-static-onclick",
+                    "static element with click handler must declare an interactive role "
+                    "and keyboard handler",
+                )
+            )
+
+    if tag == "meta" and _extract_static_attr(attrs, "name").lower() == "viewport":
+        content_val = attrs.get("content", "")
+        if content_val and _ZOOM_LOCK_RE.search(content_val) is not None:
+            findings.append(
+                Finding(
+                    rel_path,
+                    tag_line,
+                    "a11y-no-zoom-lock",
+                    "viewport meta tag must not disable zoom "
+                    "(user-scalable=no/0 or maximum-scale<=1)",
+                )
+            )
+
+    if tag == "input" and _is_static_text_input(attrs):
+        for attr_name in ("name", "id"):
+            attr_val = attrs.get(attr_name, "")
+            if (
+                attr_val
+                and _SECRET_NAME_RE.search(attr_val) is not None
+                and _SEARCH_FILTER_RE.search(attr_val) is None
+            ):
+                findings.append(
+                    Finding(
+                        rel_path,
+                        tag_line,
+                        "ux-no-raw-secret-input",
+                        'secret-like <input> must not use plaintext type="text" or omit type',
+                    )
+                )
+                break
+
+
 @dataclass
 class _InteractiveEntry:
     tag: str
@@ -937,6 +1138,8 @@ def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
     label_for_ids: set[str] = set()
     recorded_inputs: list[tuple[int, dict[str, str], bool]] = []
     interactive_stack: list[_InteractiveEntry] = []
+    open_tag_stack: list[tuple[str, bool]] = []
+    tablist_depth = 0
 
     i = 0
     n = len(text)
@@ -975,6 +1178,13 @@ def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
                     continue
 
                 if is_closing:
+                    if any(open_tag == tag for open_tag, _ in open_tag_stack):
+                        while open_tag_stack:
+                            open_tag, was_tablist = open_tag_stack.pop()
+                            if was_tablist:
+                                tablist_depth = max(0, tablist_depth - 1)
+                            if open_tag == tag:
+                                break
                     if tag == "label":
                         label_depth = max(0, label_depth - 1)
                     elif tag in ("button", "a") and any(
@@ -996,6 +1206,19 @@ def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
                                 break
                 else:
                     is_void = self_closing or tag in VOID_TAGS
+                    _check_markup_tag_tier_a(
+                        tag,
+                        tag_line,
+                        attrs,
+                        rel_path,
+                        tablist_depth > 0,
+                        findings,
+                    )
+                    if not is_void:
+                        is_tablist = _extract_static_attr(attrs, "role").lower() == "tablist"
+                        open_tag_stack.append((tag, is_tablist))
+                        if is_tablist:
+                            tablist_depth += 1
                     if tag == "img":
                         if not _has_attr(attrs, "alt"):
                             findings.append(

@@ -1,7 +1,7 @@
 # Progresso: web-ui-sensor
 
 ## Estado Atual
-- **Fase:** Gate 4 (`Implement`) — Tarefa 1 concluída; Tarefa 2 em andamento
+- **Fase:** Gate 4 (`Implement`) — Tarefas 1–2 concluídas; Tarefa 3 em andamento
 - **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-web-ui-sensor`
 - **Branch:** `feat/web-ui-sensor`
 - **Issue:** `dominato-labs/kuara#21`

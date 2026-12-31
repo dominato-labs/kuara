@@ -8,7 +8,7 @@
   - Implementar em `harness/packs/web-ui/scripts/check_web_ui.py` os dataclasses `WebUiBaseline` e `WebUiConfig`, `ConfigError`, `load_web_ui_config` (com checagem de symlinks intermediários, `os.O_NOFOLLOW`, `os.fstat`/`S_ISREG`, limite `1 MiB`), `_read_bounded_text` (`2 MiB`), `detect_primitives_dir`, `extract_line_waivers` / `is_waived` e inclusão de `.svelte`/`.astro` em `MARKUP_EXTENSIONS`.
   - **Verificação:** `uv run pytest tests/harness/test_pack_web_ui.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 2. Regras universais Tier A (*fail-closed*) em Markup e CSS
+- [x] 2. Regras universais Tier A (*fail-closed*) em Markup e CSS
   - _Requisitos: 1.3, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
   - _Depende de: 1_
   - Escrever testes determinísticos em `tests/harness/test_pack_web_ui.py` cobrindo casos positivos, prevenção de falsos positivos e waivers para: `tw-no-transition-all`, `a11y-tablist-children`, `a11y-no-static-onclick`, `a11y-no-zoom-lock` (incluindo `1.5`/`10` válidos vs `1`/`1.0`/`no`/`0` inválidos), `a11y-no-outline-none-naked` (markup + CSS com Nesting e strings com chaves) e `ux-no-raw-secret-input` (incluindo isenção de `type={...}` dinâmico, `type="password"`, `search`/`filter` e `placeholder`).
