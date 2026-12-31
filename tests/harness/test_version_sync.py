@@ -12,7 +12,7 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.15.0"
+EXPECTED_VERSION = "0.16.0"
 BOOTSTRAP_VERSION = "0.1.0"
 
 

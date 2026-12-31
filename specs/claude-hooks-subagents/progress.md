@@ -10,13 +10,13 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 
 - **Correlation ID:** n/a
 - **Sync Mode:** none
-- **Wave:** P5 (issue #31; aguarda merge da #34 antes de bump/PR)
+- **Wave:** P5 (issue #31; sincronizada com `origin/main` pós-PR #42 `v0.15.0`, bump `0.16.0` aplicado)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas `1.1–1.2`, `2.1–2.2`, `3.1` (`ADR-0016` + sensores), `4.1` (`code-reviewer` `PASS` + `security-auditor` `PASS` pós-hardening `f874261`)
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas `1.1–1.2`, `2.1–2.2`, `3.1` (`ADR-0016` + sensores), `4.1` (`code-reviewer` `PASS` + `security-auditor` `PASS`), sync com `origin/main` e bump `0.16.0` (`CHANGELOG.md`, manifestos, `uv.lock`, catálogo público)
 - **Em andamento:** `WAITING_HUMAN` no nó `5.1` (`- _Executor: humano_`: selagem de `harness/baseline.json`)
 - **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` exclusivamente em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana `5.1`)
-- **Próximo passo:** aguardar liberação da fila de PRs, sincronizar com `origin/main`, executar selagem humana de `harness/baseline.json` (`5.1`), bump SemVer/CHANGELOG/catálogo e abrir PR
+- **Próximo passo:** aguardar selagem humana de `harness/baseline.json` (`uv run python scripts/harness/check_tamper.py --update`), rodar `verify.py` completo (`ALL GATES PASSED`) e abrir PR (`Closes #31`)
 
 ## Gates
 
