@@ -28,7 +28,25 @@ class _RunnerProto(Protocol):
     ) -> subprocess.CompletedProcess[str]: ...
 
 
+class _WebUiBaselineProto(Protocol):
+    max_raw_primitives: int
+    max_css_file_lines: int
+    max_css_important: int
+    max_unresponsive_grids: int
+
+
+class _WebUiConfigProto(Protocol):
+    strict_csp: bool
+    primitives_dir: str | None
+    primitive_exempt_globs: tuple[str, ...]
+    baseline: _WebUiBaselineProto
+
+
 class _WebUiModule(Protocol):
+    ConfigError: type[Exception]
+    UI_EXTENSIONS: frozenset[str]
+    MARKUP_EXTENSIONS: frozenset[str]
+
     def resolve_node_binary(
         self,
         name: str,
@@ -43,6 +61,14 @@ class _WebUiModule(Protocol):
         root: Path,
         explicit_paths: Sequence[str] = (),
     ) -> tuple[list[Path], list[Path], list[Path]]: ...
+
+    def load_web_ui_config(self, root: Path) -> _WebUiConfigProto: ...
+
+    def detect_primitives_dir(self, root: Path) -> str | None: ...
+
+    def extract_line_waivers(self, text: str) -> dict[int, set[str]]: ...
+
+    def is_waived(self, waivers: dict[int, set[str]], line: int, rule: str) -> bool: ...
 
     def main(
         self,
@@ -642,3 +668,321 @@ def test_main_ignores_test_and_docs_false_positives_and_catches_prod_violations(
     assert rc_bad == 1
     assert "[a11y-img-alt]" in out_bad
     assert "src/App.tsx" in out_bad
+
+
+# ---------------------------------------------------------------------------
+# Task 1: [web_ui] config loader, bounded reads, primitives auto-detection,
+#         local waivers, and .svelte / .astro discovery.
+# ---------------------------------------------------------------------------
+
+
+def test_load_web_ui_config_defaults_when_absent(tmp_path: Path) -> None:
+    mod = _load_module()
+    cfg = mod.load_web_ui_config(tmp_path)
+
+    assert cfg.strict_csp is False
+    assert cfg.primitives_dir is None
+    assert cfg.primitive_exempt_globs == ()
+    assert cfg.baseline.max_raw_primitives == 0
+    assert cfg.baseline.max_css_file_lines == 800
+    assert cfg.baseline.max_css_important == 0
+    assert cfg.baseline.max_unresponsive_grids == 0
+
+
+def test_load_web_ui_config_precedence_and_values(tmp_path: Path) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "harness.toml",
+        "[web_ui]\n"
+        "strict_csp = false\n"
+        'primitives_dir = "src/legacy-ui"\n'
+        'primitive_exempt_globs = ["src/vendor/**"]\n'
+        "[web_ui.baseline]\n"
+        "max_raw_primitives = 50\n"
+        "max_css_file_lines = 1200\n"
+        "max_css_important = 20\n"
+        "max_unresponsive_grids = 10\n",
+    )
+
+    cfg_root = mod.load_web_ui_config(tmp_path)
+    assert cfg_root.strict_csp is False
+    assert cfg_root.primitives_dir == "src/legacy-ui"
+    assert cfg_root.primitive_exempt_globs == ("src/vendor/**",)
+    assert cfg_root.baseline.max_raw_primitives == 50
+    assert cfg_root.baseline.max_css_file_lines == 1200
+    assert cfg_root.baseline.max_css_important == 20
+    assert cfg_root.baseline.max_unresponsive_grids == 10
+
+    _write(
+        tmp_path / ".harness" / "config.toml",
+        "[web_ui]\n"
+        "strict_csp = true\n"
+        'primitives_dir = "src/components/ui"\n'
+        'primitive_exempt_globs = ["src/pages/admin/**", "src/embed/*.tsx"]\n'
+        "[web_ui.baseline]\n"
+        "max_raw_primitives = 5\n"
+        "max_css_file_lines = 600\n"
+        "max_css_important = 2\n"
+        "max_unresponsive_grids = 1\n",
+    )
+
+    cfg_harness = mod.load_web_ui_config(tmp_path)
+    assert cfg_harness.strict_csp is True
+    assert cfg_harness.primitives_dir == "src/components/ui"
+    assert cfg_harness.primitive_exempt_globs == ("src/pages/admin/**", "src/embed/*.tsx")
+    assert cfg_harness.baseline.max_raw_primitives == 5
+    assert cfg_harness.baseline.max_css_file_lines == 600
+    assert cfg_harness.baseline.max_css_important == 2
+    assert cfg_harness.baseline.max_unresponsive_grids == 1
+
+
+@pytest.mark.parametrize(
+    "toml_text",
+    [
+        "[web_ui\nbroken = true\n",
+        "[web_ui.baseline]\nmax_raw_primitives = true\n",
+        "[web_ui.baseline]\nmax_css_important = -1\n",
+        "[web_ui.baseline]\nmax_css_file_lines = -10\n",
+        "[web_ui.baseline]\nmax_unresponsive_grids = false\n",
+        '[web_ui]\nstrict_csp = "true"\n',
+        '[web_ui]\nprimitives_dir = "../outside"\n',
+        '[web_ui]\nprimitives_dir = "/etc/passwd"\n',
+        '[web_ui]\nprimitive_exempt_globs = ["../escape/*.tsx"]\n',
+        '[web_ui]\nprimitive_exempt_globs = ["/abs/path/*.tsx"]\n',
+    ],
+)
+def test_load_web_ui_config_rejects_invalid_toml_and_types(
+    tmp_path: Path,
+    toml_text: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "harness.toml", toml_text)
+
+    with pytest.raises(mod.ConfigError):
+        mod.load_web_ui_config(tmp_path)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "[web-ui-sanity] ERROR:" in err
+
+
+def test_load_web_ui_config_rejects_symlink_in_intermediate_dir(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    project = tmp_path / "project"
+    project.mkdir()
+    outside_dir = tmp_path / "outside_harness"
+    _write(outside_dir / "config.toml", "[web_ui]\nstrict_csp = true\n")
+    os.symlink(outside_dir, project / ".harness", target_is_directory=True)
+
+    with pytest.raises(mod.ConfigError):
+        mod.load_web_ui_config(project)
+
+    rc = mod.main(["--root", str(project)], which=_no_which)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "symlink" in err.lower()
+
+
+def test_load_web_ui_config_rejects_escaping_file_symlink(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    project = tmp_path / "project"
+    project.mkdir()
+    outside_cfg = tmp_path / "outside.toml"
+    outside_cfg.write_text("[web_ui]\nstrict_csp = true\n", encoding="utf-8")
+    os.symlink(outside_cfg, project / "harness.toml")
+
+    with pytest.raises(mod.ConfigError):
+        mod.load_web_ui_config(project)
+
+    rc = mod.main(["--root", str(project)], which=_no_which)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "symlink" in err.lower()
+
+
+def test_load_web_ui_config_rejects_oversized_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    config_max_bytes = cast(int, vars(mod)["_CONFIG_MAX_BYTES"])
+    oversized = "# " + ("a" * config_max_bytes) + "\n"
+    _write(tmp_path / "harness.toml", oversized)
+
+    with pytest.raises(mod.ConfigError):
+        mod.load_web_ui_config(tmp_path)
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "[web-ui-sanity] ERROR:" in err
+
+
+def test_read_bounded_text_enforces_max_bytes_and_main_returns_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    ns = vars(mod)
+    max_source_bytes = cast(int, ns["_MAX_SOURCE_BYTES"])
+    read_bounded = cast(Callable[[Path, int], str], ns["_read_bounded_text"])
+    assert max_source_bytes == 2 * 1024 * 1024
+
+    target = _write(tmp_path / "sample.css", "body { color: #111; }\n")
+    assert read_bounded(target, 64) == "body { color: #111; }\n"
+
+    with pytest.raises(ValueError):
+        read_bounded(target, 8)
+
+    monkeypatch.setattr(mod, "_MAX_SOURCE_BYTES", 8)
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "[web-ui-sanity] ERROR:" in err
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "content", "expected"),
+    [
+        ("src/components/ui/index.ts", "export { Button } from './button';\n", "src/components/ui"),
+        (
+            "packages/design/ui/index.tsx",
+            "export function Dialog() { return null; }\n",
+            "packages/design/ui",
+        ),
+        (
+            "app/ui/index.js",
+            "export const TabList = () => null;\n",
+            "app/ui",
+        ),
+        (
+            "src/ui/index.ts",
+            "export { Tabs, Tab } from './tabs';\n",
+            "src/ui",
+        ),
+        (
+            "src/ui/index.ts",
+            "export { Card, Badge } from './card';\n",
+            None,
+        ),
+        (
+            "src/other/index.ts",
+            "export { Button } from './button';\n",
+            None,
+        ),
+    ],
+)
+def test_detect_primitives_dir(
+    tmp_path: Path,
+    rel_path: str,
+    content: str,
+    expected: str | None,
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / rel_path, content)
+
+    assert mod.detect_primitives_dir(tmp_path) == expected
+
+
+def test_detect_primitives_dir_returns_none_when_absent(tmp_path: Path) -> None:
+    mod = _load_module()
+    assert mod.detect_primitives_dir(tmp_path) is None
+
+
+def test_extract_line_waivers_and_is_waived() -> None:
+    mod = _load_module()
+    text = (
+        "/* web-ui-sanity: allow css-no-transition-all */\n"
+        ".a { transition: all 1s; }\n"
+        "// web-ui-sanity: allow a11y-img-alt\n"
+        "<!-- web-ui-sanity: allow css-no-raw-100vh -->\n"
+        "/* web-ui-sanity: allow * */\n"
+        "// web-ui-sanity: allow tw-no-transition-all*\n"
+    )
+    waivers = mod.extract_line_waivers(text)
+
+    assert mod.is_waived(waivers, 1, "css-no-transition-all") is True
+    assert mod.is_waived(waivers, 2, "css-no-transition-all") is True
+    assert mod.is_waived(waivers, 3, "css-no-transition-all") is False
+    assert mod.is_waived(waivers, 2, "css-no-raw-100vh") is False
+    assert mod.is_waived(waivers, 3, "a11y-img-alt") is True
+    assert mod.is_waived(waivers, 4, "a11y-img-alt") is True
+    assert mod.is_waived(waivers, 4, "css-no-raw-100vh") is True
+    assert mod.is_waived(waivers, 5, "css-no-raw-100vh") is True
+    assert mod.is_waived(waivers, 5, "css-no-transition-all") is False
+    assert mod.is_waived(waivers, 6, "tw-no-transition-all") is False
+
+
+def test_waivers_suppress_matching_css_and_markup_rules_only(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "ok.css",
+        ".a { transition: all 1s; } /* web-ui-sanity: allow css-no-transition-all */\n"
+        "/* web-ui-sanity: allow css-no-raw-100vh */\n"
+        ".b { min-height: 100vh; }\n",
+    )
+    _write(
+        tmp_path / "ok.html",
+        '<html lang="pt-BR"><body>\n'
+        "<!-- web-ui-sanity: allow a11y-img-alt -->\n"
+        '<img src="hero.png">\n'
+        "</body></html>\n",
+    )
+    _write(
+        tmp_path / "ok.tsx",
+        "export const X = () => (\n"
+        "  // web-ui-sanity: allow a11y-img-alt\n"
+        '  <img src="card.png" />\n'
+        ");\n",
+    )
+
+    rc_clean = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_clean = capsys.readouterr().out
+    assert rc_clean == 0, out_clean
+
+    _write(
+        tmp_path / "bad_mismatch.css",
+        "/* web-ui-sanity: allow css-no-raw-100vh */\n"
+        ".c { transition: all 1s; }\n"
+        "/* web-ui-sanity: allow * */\n"
+        ".d { min-height: 100vh; }\n",
+    )
+    rc_bad = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_bad = capsys.readouterr().out
+    assert rc_bad == 1
+    assert "bad_mismatch.css:2: [css-no-transition-all]" in out_bad
+    assert "bad_mismatch.css:4: [css-no-raw-100vh]" in out_bad
+
+
+def test_collect_target_files_includes_svelte_and_astro_with_exclusions(tmp_path: Path) -> None:
+    mod = _load_module()
+    assert ".svelte" in mod.MARKUP_EXTENSIONS
+    assert ".astro" in mod.MARKUP_EXTENSIONS
+    assert ".svelte" in mod.UI_EXTENSIONS
+    assert ".astro" in mod.UI_EXTENSIONS
+
+    svelte_file = _write(tmp_path / "src" / "Card.svelte", '<img src="a.png" alt="ok" />\n')
+    astro_file = _write(
+        tmp_path / "src" / "pages" / "index.astro", '<img src="b.png" alt="ok" />\n'
+    )
+    _write(tmp_path / "src" / "test" / "Hidden.svelte", '<img src="x.png" />\n')
+    _write(tmp_path / "docs" / "Guide.astro", '<img src="y.png" />\n')
+    _write(tmp_path / "src" / "Card.test.svelte", '<img src="z.png" />\n')
+
+    ui_files, token_files, axe_specs = mod.collect_target_files(tmp_path)
+
+    assert set(ui_files) == {svelte_file.resolve(), astro_file.resolve()}
+    assert token_files == []
+    assert axe_specs == []
