@@ -25,6 +25,7 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
    - **Bugs externos OSS:** exija passos de reprodução, comportamento atual versus esperado e versão/ambiente; `main @ <sha>` e `arquivo:linha` são opcionais.
 3. `## Critérios de Aceite`: objetivos, testáveis e determinísticos offline, com campo opcional `Fora de Escopo`.
 4. `## Encaixe no Roadmap` (opcional): ID estável, fase/dependências, prioridade e risco declarado integrável a políticas de risco de release quando existentes.
+5. `## Planejamento de Onda` (opcional, recomendado para backlogs paralelizáveis): dependências (`Bloqueada por` / `Desbloqueia`), superfície e arquivos-ímã estimados, sinalização de `critical_paths` (recomende no máximo `1 PR` crítico por onda) e elegibilidade para onda paralela (`Sim`/`Não` + restrições).
 
 ### 3. Taxonomia de Labels e Issue Types
 
