@@ -4,6 +4,18 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.9.0] - 2026-12-31
+
+### Adicionado
+
+- **Contrato público v1 do catálogo (`contracts/`):** adiciona o esquema JSON Schema Draft 2020-12 `contracts/catalog.v1.schema.json` (`additionalProperties: false` nos objetos diretos e `unevaluatedProperties: false` nos subtipos `*Item` via `allOf`), o artefato determinístico `contracts/catalog.pt-BR.json` (`6` gates, `10` guardas, `5` regras, `5` subagentes, `3` Tiers, `10` Core Packs, `6` trilhas e `53` skills) e os sidecars LF-normalized SHA-256 `contracts/catalog.v1.schema.sha256` e `contracts/catalog.pt-BR.sha256` compatíveis com `harness/packs/api-contracts/scripts/check_contract_hashes.py`.
+- **Gerador e validador Draft 2020-12 `stdlib-only` em `tools/`:** adiciona `tools/public_catalog.py` (`--check` / `--write`, `--root`, `--locale`, `--json`) fora de `scripts/harness/`, com separação entre fontes canônicas dinâmicas e camada editorial curada `tools/public_catalog_editorial.pt-BR.toml` (checagem bidirecional *fail-closed*), salvaguardas de paridade Python vs. ECMA-262/Ajv2020 (`bool` vs `int`, âncora `$`, `$ref` local estrito e `format: "uri"` restrito a `https://`), contenção anti-symlink e escrita atômica.
+- **Gate rápido `public-catalog`, testes determinísticos e `ADR-0010`:** registra o gate `public-catalog` em `harness.toml` (`fast = true`, `timeout = 60`), a suíte offline `tests/harness/test_public_catalog.py` e o documento `docs/adr/0010-public-catalog-contract.md` (incluindo a regra explícita de evolução assimétrica produtor-consumidor cross-repo).
+
+### Alterado
+
+- **Bump sincronizado para `0.9.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md` (incluindo `ADR-0010` na tabela de ADRs), `contracts/catalog.pt-BR.json` (com sidecar `.sha256`) e constantes de versão nos testes (`tests/harness/test_check_structure.py`, `tests/harness/test_doctor.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_public_catalog.py`, `tests/harness/test_version_sync.py`).
+
 ## [0.8.0] - 2026-12-30
 
 ### Adicionado

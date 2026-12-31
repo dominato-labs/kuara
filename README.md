@@ -8,7 +8,7 @@
 
 # Kûara (`kuara`)
 
-Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.8.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
+Harness de engenharia de software open source multi-provedor para **Google Antigravity** e **Claude Code**, versão **0.9.0** ([CHANGELOG](CHANGELOG.md), licença [MIT](LICENSE)).
 
 O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e verificável para agentes: regras universais em PT-BR, `53 skills` sob demanda, `5 subagentes` nativos, hooks de ciclo de vida, `10` guardas de segurança em tempo real e gates determinísticos — extraído do núcleo limpo do `ai-harness v0.27.0` ([ADR-0001](docs/adr/0001-kuara-bootstrap-and-tamper-baseline.md), [ADR-0002](docs/adr/0002-multi-provider-unified-runtime-and-packaging.md)).
 
@@ -163,6 +163,7 @@ Obrigatórias via `required_guards` em `harness/core.toml`:
 | [ADR-0007](docs/adr/0007-packs-3layers-policies-and-mcp-tofu.md) | Packs em 3 camadas, policies declarativas, desacoplamento `MCP-03` e pinning TOFU `MCP-02` (Onda P2-A) |
 | [ADR-0008](docs/adr/0008-prefer-binary-fallback-stdlib.md) | Padrão *Prefer Binary, Fallback `stdlib`* nos 9 domínios de gates (`TOOL-01..09`, Onda P2-B) |
 | [ADR-0009](docs/adr/0009-wave-p3-context-aaif-evals.md) | Orçamento agregado de contexto (`CTX-01..05`), conformidade AAIF, Delta Specs e `tests/skill_evals/` (Onda P3) |
+| [ADR-0010](docs/adr/0010-public-catalog-contract.md) | Contrato v1 do catálogo público (`catalog.v1`), validador Draft 2020-12 `stdlib-only`, gate `public-catalog` e evolução assimétrica cross-repo |
 
 ---
 
