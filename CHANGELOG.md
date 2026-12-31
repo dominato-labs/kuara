@@ -4,6 +4,19 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.17.0] - 2026-12-31
+
+### Adicionado
+
+- **Motor estrutural neuro-simbólico de Code Gardening — Fase 2A com blindagem cross-repo (`harness/packs/python/scripts/gardening_entropy.py`, `gardening_planner.py`, `gardening_equivalence.py`, `scripts/harness/config.py`, `docs/adr/0017-code-gardening-wave2-structural-engine.md`):**
+  - Adiciona 3 motores `100% stdlib-only` (`Python >= 3.11`, `US$ 0,00`, leitura anti-TOCTOU `O_NOFOLLOW` + `stat.S_ISREG` + teto `1 MiB` + `object_pairs_hook` sem chaves duplicadas e saída JSON `LLM01`-safe sem texto livre): `gardening_entropy.py` (N0: CoCo com penalidade de *closures*/*factories*, *Bumpy Roads*, grafo duplo `G_top`/`G_full` + Tarjan SCC + Instabilidade de Martin + `SM_MASKED_SCC_EDGE`, clones AST Type-2 `>= 25` nós, *type escapes*, hotspots Git 180d com fallback offline e interoperabilidade `--emit-sensor-report` / `--ingest-sensor-report` com `health_metrics.py`), `gardening_planner.py` (N1: DAG Mikado `.gardening/debt_ledger.json`, quarentena em `attempts == 2`, radar anti-conflito com `cooling_off_hours`/14d/mutex/disjuntor `< 5` Draft PRs, *AST Mock-Target Scanner*, veto `symtable` para `nonlocal`/closure mutável, corte ótimo de SCC, recusa `BLOCKED_CROSS_REPO` e emissão de `SurgicalTaskContract.json`) e `gardening_equivalence.py` (N2/N4/N6: manifestos SHA-256 `EXIT_TEST_TAMPERING = 10` e `EXIT_CONTRACT_DRIFT = 11` com `allow_self_heal: false`, cobertura `>= 85%` dual-backend `sys.monitoring` PEP 669 / `sys.settrace`, Orçamento Dual com cores fixas em `git diff --color-moved=blocks` + prova AST normalizada, diff OpenAPI/JSON Schema canônico, paridade AST de superfície pública Python e snapshot de runtime opt-in desacoplado de frameworks).
+  - Estende `scripts/harness/config.py` com validação *fail-closed* de `[gardening.cross_repo]` (`frozen_paths`, `public_export_modules`, `wire_snapshot_cmd`) e `[gardening.runtime_snapshot]` (`enabled`, `command`, `timeout_seconds`), registrado em `docs/adr/0017-code-gardening-wave2-structural-engine.md` com cobertura determinística offline em `tests/harness/`.
+
+### Alterado
+
+- **Evolução da skill `code-gardening` (`plugin/skills/code-gardening/SKILL.md`, `plugin/skills/code-gardening/references/phase2-structural-blueprint.md`):** adiciona ponteiro enxuto em `SKILL.md` preservando `<= 5.000` bytes LF, frontmatter AAIF e `0` `.py`, e documenta o blueprint `N0..N8`, Orçamento Dual, movimentos `M1`/`M2`/`M4`, 6 invariantes cross-repo, integração determinística da Fase 2B e os 7 critérios binários céticos de N7 (`CROSS_REPO_CONTRACT_PARITY`).
+- **Bump sincronizado para `0.17.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.16.0] - 2026-12-31
 
 ### Adicionado

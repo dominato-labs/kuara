@@ -5,14 +5,14 @@
     "url": "https://github.com/MatheusR0drigues"
   },
   "metadata": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "description": "Kûara: harness open source de engenharia proporcional e segura (regras PT-BR, 54 skills, 16 packs, 10 guardas fail-closed e 5 subagentes)."
   },
   "plugins": [
     {
       "name": "kuara",
       "source": "./",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "description": "Regras universais em PT-BR, 54 skills sob demanda, 5 subagentes nativos com auditoria baseada em evidências e runtime stdlib-only fail-closed.",
       "license": "MIT",
       "repository": "https://github.com/dominato-labs/kuara"

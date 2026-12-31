@@ -2187,6 +2187,199 @@ def test_default_prod_exclude_includes_monorepo_test_dirs() -> None:
     assert "**/test/**" in config.DEFAULT_PROD_EXCLUDE
 
 
+# [gardening.cross_repo] and [gardening.runtime_snapshot] (code-gardening-wave2, req 4.1).
+
+
+def test_gardening_cross_repo_and_runtime_snapshot_defaults() -> None:
+    expected_frozen = (
+        "contracts/**",
+        "schemas/**",
+        "openapi*.json",
+        "openapi*.yaml",
+        "proto/**",
+        "*.schema.json",
+        "*.sha256",
+    )
+    assert config.DEFAULT_FROZEN_PATHS == (
+        "contracts/**",
+        "schemas/**",
+        "openapi*.json",
+        "openapi*.yaml",
+        "proto/**",
+        "*.schema.json",
+        "*.sha256",
+    )
+
+    cfg = config.parse({})
+    assert cfg.gardening.cross_repo == config.GardeningCrossRepoSettings()
+    assert cfg.gardening.cross_repo.frozen_paths == expected_frozen
+    assert cfg.gardening.cross_repo.public_export_modules == ()
+    assert cfg.gardening.cross_repo.wire_snapshot_cmd == ()
+
+    assert cfg.gardening.runtime_snapshot == config.GardeningRuntimeSnapshotSettings()
+    assert cfg.gardening.runtime_snapshot.enabled is False
+    assert cfg.gardening.runtime_snapshot.command == ()
+    assert cfg.gardening.runtime_snapshot.timeout_seconds == 30
+
+    empty_cfg = config.parse({"gardening": {"cross_repo": {}, "runtime_snapshot": {}}})
+    assert empty_cfg.gardening.cross_repo == config.GardeningCrossRepoSettings()
+    assert empty_cfg.gardening.runtime_snapshot == config.GardeningRuntimeSnapshotSettings()
+
+
+def test_gardening_cross_repo_and_runtime_snapshot_valid_parsing(tmp_path: Path) -> None:
+    text = """
+[project]
+name = "demo"
+
+[gardening.cross_repo]
+frozen_paths = ["contracts/**", "api/openapi.json", "contracts/**"]
+public_export_modules = ["pkg", "pkg.sub_mod", "pkg._internal_api", "pkg"]
+wire_snapshot_cmd = ["python", "-m", "pkg.dump_openapi"]
+
+[gardening.runtime_snapshot]
+enabled = true
+command = ["python", "-m", "pkg.runtime_snapshot"]
+timeout_seconds = 60
+"""
+    cfg = config.load(write(tmp_path, text))
+
+    assert cfg.gardening.cross_repo == config.GardeningCrossRepoSettings(
+        frozen_paths=("contracts/**", "api/openapi.json"),
+        public_export_modules=("pkg", "pkg.sub_mod", "pkg._internal_api"),
+        wire_snapshot_cmd=("python", "-m", "pkg.dump_openapi"),
+    )
+    assert cfg.gardening.runtime_snapshot == config.GardeningRuntimeSnapshotSettings(
+        enabled=True,
+        command=("python", "-m", "pkg.runtime_snapshot"),
+        timeout_seconds=60,
+    )
+
+
+@pytest.mark.parametrize("timeout_seconds", [1, 300])
+def test_gardening_runtime_snapshot_accepts_boundary_timeouts_and_disabled_empty_cmd(
+    timeout_seconds: int,
+) -> None:
+    cfg = config.parse(
+        {
+            "gardening": {
+                "runtime_snapshot": {
+                    "enabled": False,
+                    "command": [],
+                    "timeout_seconds": timeout_seconds,
+                }
+            }
+        }
+    )
+    assert cfg.gardening.runtime_snapshot.enabled is False
+    assert cfg.gardening.runtime_snapshot.command == ()
+    assert cfg.gardening.runtime_snapshot.timeout_seconds == timeout_seconds
+
+
+@pytest.mark.parametrize(
+    ("payload", "field_hint"),
+    [
+        # Unknown keys and non-table sections
+        ({"gardening": {"cross_repo": {"unknown": True}}}, "unknown"),
+        ({"gardening": {"runtime_snapshot": {"unknown": True}}}, "unknown"),
+        ({"gardening": {"cross_repo": "not-a-table"}}, "cross_repo"),
+        ({"gardening": {"runtime_snapshot": []}}, "runtime_snapshot"),
+        # Invalid frozen_paths globs
+        ({"gardening": {"cross_repo": {"frozen_paths": "contracts/**"}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": [""]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": [123]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["../escape/**"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["contracts/../x.json"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["/abs/**"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["C:/abs/**"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["contracts\\x.json"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["contracts/\x00x.json"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["contracts/\nx.json"]}}}, "frozen_paths"),
+        ({"gardening": {"cross_repo": {"frozen_paths": ["contracts/\x7fx.json"]}}}, "frozen_paths"),
+        # Invalid public_export_modules
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": "pkg.mod"}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": [""]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": [123]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": ["123bad"]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": ["pkg..mod"]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": ["pkg/mod"]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": ["pkg-mod"]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": [".pkg"]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": ["pkg."]}}},
+            "public_export_modules",
+        ),
+        (
+            {"gardening": {"cross_repo": {"public_export_modules": ["pkg\nmod"]}}},
+            "public_export_modules",
+        ),
+        # Invalid wire_snapshot_cmd
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": "python"}}}, "wire_snapshot_cmd"),
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": [""]}}}, "wire_snapshot_cmd"),
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": ["   "]}}}, "wire_snapshot_cmd"),
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": [42]}}}, "wire_snapshot_cmd"),
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": ["cmd\x00"]}}}, "wire_snapshot_cmd"),
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": ["cmd\n"]}}}, "wire_snapshot_cmd"),
+        ({"gardening": {"cross_repo": {"wire_snapshot_cmd": ["cmd\x7f"]}}}, "wire_snapshot_cmd"),
+        # Invalid runtime_snapshot.enabled
+        ({"gardening": {"runtime_snapshot": {"enabled": "true"}}}, "enabled"),
+        ({"gardening": {"runtime_snapshot": {"enabled": 1}}}, "enabled"),
+        ({"gardening": {"runtime_snapshot": {"enabled": 0}}}, "enabled"),
+        # runtime_snapshot.enabled = true without valid command
+        ({"gardening": {"runtime_snapshot": {"enabled": True}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"enabled": True, "command": []}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": "python"}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": [""]}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": ["   "]}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": [42]}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": ["cmd\x00"]}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": ["cmd\n"]}}}, "command"),
+        ({"gardening": {"runtime_snapshot": {"command": ["cmd\x7f"]}}}, "command"),
+        # Invalid runtime_snapshot.timeout_seconds
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": 0}}}, "timeout_seconds"),
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": -5}}}, "timeout_seconds"),
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": 301}}}, "timeout_seconds"),
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": True}}}, "timeout_seconds"),
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": False}}}, "timeout_seconds"),
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": "30"}}}, "timeout_seconds"),
+        ({"gardening": {"runtime_snapshot": {"timeout_seconds": 30.0}}}, "timeout_seconds"),
+    ],
+)
+def test_gardening_cross_repo_and_runtime_snapshot_reject_invalid_values(
+    payload: dict[str, object],
+    field_hint: str,
+) -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        config.parse(payload)
+
+    message = str(excinfo.value)
+    assert "unknown key `gardening`" not in message
+    assert field_hint in message
+
+
 # [project].providers (unified-multi-provider, req 3.1).
 
 
