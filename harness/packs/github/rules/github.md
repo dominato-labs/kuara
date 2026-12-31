@@ -25,3 +25,4 @@ Regras específicas do projeto para edição de arquivos em `.github/workflows/`
 ## Skills Relacionadas
 
 - Carregue `pipeline-ci-cd` ao criar, refatorar ou auditar workflows `.github/workflows/*.yml`, `.github/actions/**/action.yml`, ambientes GitHub, GitHub App tokens cross-repo ou orçamento FinOps 2026.
+- Carregue `issue-craft` ao criar, revisar, triar ou encerrar issues no GitHub com título/corpo padronizados, guarda `LLM01`, higiene OSS e rastreabilidade `Issue <-> Spec <-> PR`.

@@ -68,9 +68,9 @@ def test_rule_obedience_markers_against_disk(case_id: str) -> None:
         assert forbidden not in content, f"{case.case_id}: found forbidden marker {forbidden!r}"
 
 
-def test_all_52_skills_and_4_core_rules_preserve_ptbr() -> None:
+def test_all_53_skills_and_4_core_rules_preserve_ptbr() -> None:
     skill_files = sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skill_files) == 52
+    assert len(skill_files) == 53
     for skill_file in skill_files:
         text = skill_file.read_text(encoding="utf-8")
         assert PT_BR_MARKER_RE.search(text), f"{skill_file.parent.name}: missing PT-BR markers"

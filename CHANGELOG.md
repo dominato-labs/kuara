@@ -4,6 +4,18 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.8.0] - 2026-12-30
+
+### Adicionado
+
+- **Skill universal `issue-craft` (`plugin/skills/issue-craft/`):** adiciona a skill de padronização de issues (Conventional Commits no título, corpo em 4 seções, evidência verificável para issues internos, taxonomia de labels/GitHub Issue Types, triagem humana anti-`LLM01`, higiene OSS, deduplicação prévia e rastreabilidade `Issue <-> Spec <-> PR`) com `SKILL.md` enxuto (`<= 5.000 B` LF, PT-BR, polaridade negativa AAIF) e referências em `references/issue-templates.md` e `references/triage-and-lifecycle.md`.
+- **Scaffolding opt-in de GitHub Issue Forms no pack `github`:** adiciona os 3 templates YAML em `harness/packs/github/templates/ISSUE_TEMPLATE/` (`config.yml`, `bug_report.yml`, `feature_request.yml`) e o script `stdlib-only` `harness/packs/github/scripts/scaffold_issue_templates.py` (com `--target`, `--repo`, `--dry-run`, `--json`, política *no-overwrite* e contenção anti-symlink), além de testes determinísticos offline em `tests/harness/test_issue_craft.py`.
+
+### Alterado
+
+- **Catálogo, pack `github`, evals e manifestos (`52 -> 53` skills):** registra `issue-craft` em `harness/catalog.toml`, `harness/packs/github/pack.toml`, `harness/packs/github/rules/github.md`, `docs/CATALOG.md`, `CONTRIBUTING.md`, `README.md`, manifestos de plugin/marketplace e suíte `tests/skill_evals/` (casos positivos e negativos determinísticos).
+- **Bump sincronizado para `0.8.0`:** atualiza `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `uv.lock` e constantes de versão nos testes (`tests/harness/test_version_sync.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_check_structure.py`).
+
 ## [0.7.3] - 2026-12-30
 
 ### Alterado
