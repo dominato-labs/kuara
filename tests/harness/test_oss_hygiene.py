@@ -11,7 +11,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol, cast
 
+import config
 import pytest
+import verify
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "harness" / "packs" / "github" / "scripts" / "check_oss_hygiene.py"
@@ -548,3 +550,68 @@ def test_gitignore_excludes_local_denylist_patterns() -> None:
     lines = {line.strip() for line in content.splitlines()}
     assert ".harness/oss-denylist.local" in lines
     assert "*.oss-denylist.local" in lines
+
+
+def test_github_pack_registers_oss_hygiene_gate() -> None:
+    pack = config.load_pack(REPO_ROOT, "github")
+    gates = {gate.name: gate for gate in pack.gates}
+    assert "oss-hygiene" in gates
+
+    gate = gates["oss-hygiene"]
+    assert gate.fast is True
+    assert gate.group == "stack"
+    assert gate.timeout == 120
+    assert gate.requires_glob == ".harness/oss-hygiene.toml, oss-hygiene.toml"
+    assert gate.command == ("python", "harness/packs/github/scripts/check_oss_hygiene.py")
+    assert gate.hint.strip() != ""
+
+
+@pytest.mark.parametrize(
+    ("manifest_rel", "expect_skip"),
+    [
+        (None, True),
+        ("oss-hygiene.toml", False),
+        (".harness/oss-hygiene.toml", False),
+    ],
+)
+def test_oss_hygiene_gate_opt_in_skip_reason(
+    tmp_path: Path,
+    manifest_rel: str | None,
+    expect_skip: bool,
+) -> None:
+    pack = config.load_pack(REPO_ROOT, "github")
+    gate = next(g for g in pack.gates if g.name == "oss-hygiene")
+
+    if manifest_rel is not None:
+        manifest = tmp_path / manifest_rel
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text("[oss_hygiene]\n", encoding="utf-8")
+
+    reason = verify.skip_reason(gate, tmp_path)
+    if expect_skip:
+        assert reason is not None
+        assert "requires_glob" in reason
+    else:
+        assert reason is None
+
+
+def test_oss_hygiene_docs_and_github_rule_reference() -> None:
+    doc_path = REPO_ROOT / "docs" / "oss-hygiene.md"
+    assert doc_path.is_file(), f"missing doc: {doc_path}"
+    doc = doc_path.read_text(encoding="utf-8")
+
+    for required in (
+        ".harness/oss-hygiene.toml",
+        ".harness/oss-denylist.local",
+        ".gitignore",
+        "KUARA_OSS_DENYLIST",
+        "oss-hygiene: allow",
+    ):
+        assert required in doc, f"docs/oss-hygiene.md missing `{required}`"
+    lowered = doc.lower()
+    assert "zero eco" in lowered or "nunca imprime" in lowered or "não ecoa" in lowered
+
+    rule_path = REPO_ROOT / "harness" / "packs" / "github" / "rules" / "github.md"
+    rule = rule_path.read_text(encoding="utf-8")
+    assert "docs/oss-hygiene.md" in rule
+    assert "oss-hygiene" in rule

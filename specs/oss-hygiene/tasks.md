@@ -12,7 +12,7 @@
   - Implementar `harness/packs/github/scripts/check_oss_hygiene.py` seguindo integralmente o design (cross-OS `getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)` + `is_symlink()`, `re.escape`, `shell=False` + `timeout=30`) e adicionar `.harness/oss-denylist.local` e `*.oss-denylist.local` em `.gitignore`.
   - **Verificação:** `uv run pytest tests/harness/test_oss_hygiene.py tests/harness/test_security_fitness.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 2. Empacotar `oss-hygiene` como gate opt-in no pack `github`, documentar adoção e sincronizar catálogo público
+- [x] 2. Empacotar `oss-hygiene` como gate opt-in no pack `github`, documentar adoção e sincronizar catálogo público
   - _Requisitos: 3.1, 3.3_
   - _Depende de: 1_
   - Adicionar testes em `tests/harness/test_oss_hygiene.py` validando registro do gate `oss-hygiene` em `harness/packs/github/pack.toml` (`fast = true`, `group = "stack"`, `requires_glob = ".harness/oss-hygiene.toml, oss-hygiene.toml"`), comportamento `SKIPPED` quando sem manifesto e ativação quando o manifesto existe.

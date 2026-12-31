@@ -428,7 +428,7 @@
         "init_flag": "--packs github",
         "activates": {
           "rules_count": 1,
-          "gates_count": 1,
+          "gates_count": 2,
           "hooks_count": 0,
           "highlights": [
             "Exige SHA-40 em actions externas de terceiros",
