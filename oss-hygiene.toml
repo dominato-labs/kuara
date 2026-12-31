@@ -8,12 +8,12 @@ exempt_paths = [
     "tests/fixtures/",
     # Proprio sensor: declara as faixas CIDR RFC 1918 e exemplos em docstring.
     "harness/packs/github/scripts/check_oss_hygiene.py",
-    # Normalizador Win32/Git Bash: documenta conversao `/c/Users/x` -> `C:/Users/x`.
+    # Normalizador Win32/Git Bash: documenta conversao de caminhos de drive Windows.
     "scripts/harness/_guards_paths.py",
     # Validador de handoff: regex anti-caminho absoluto `HANDOFF_ABS_PATH_RE`.
     "scripts/harness/validate_spec.py",
     # Spec do proprio sensor: documenta as redes RFC 1918 cobertas (`10/8`, `172.16/12`, `192.168/16`)
-    # e exemplo UNC sintetico (`\\host\share`). `progress.md` NAO e isentado.
+    # e exemplo UNC sintetico (`\\<host>\<share>`). `progress.md` NAO e isentado.
     "specs/oss-hygiene/requirements.md",
     "specs/oss-hygiene/design.md",
     "specs/oss-hygiene/tasks.md",
