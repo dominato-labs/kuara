@@ -1,0 +1,35 @@
+# Progresso: Expansão de Hooks e Subagentes do Claude Code
+
+- **Feature:** `claude-hooks-subagents` em `specs/claude-hooks-subagents/`
+- **Fase atual:** Implement
+- **Última atualização:** 2026-12-31
+
+Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`. É proibido registrar caminhos absolutos de host em `specs/*/progress.md`: use exclusivamente caminhos relativos ou nomes de branch/worktree.
+
+## Core State (Estado Ativo)
+
+- **Correlation ID:** n/a
+- **Sync Mode:** none
+- **Wave:** P5 (issue #31; aguarda merge da #34 antes de bump/PR)
+- **Handoff Origem:** n/a
+- **Spec Par:** n/a
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas 1.1 e 1.2 (projeção `settings.claude.json` + `dialect.py` + fixtures)
+- **Em andamento:** nenhuma
+- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` apenas em `scripts/harness/dialect.py` até a tarefa humana 5.1)
+- **Próximo passo:** Fatia 2 — Tarefas 2.1 e 2.2 (`payload.py` + `hook.py`)
+
+## Gates
+
+- [x] Gate 1 (Specify): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID`
+- [x] Gate 2 (Design): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID` + revisão externa `APROVADO COM AJUSTES` incorporados (`PreCompact` + `SessionStart` `source=="compact"`, `O_NOFOLLOW`/teto pré-leitura, EchoLeak completo)
+- [x] Gate 3 (Tasks): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID` (dependências só para trás, sem ciclos, nó humano 5.1 isolado)
+- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — sensores verdes (com selagem humana de `harness/baseline.json` isolada) + `git diff --stat` relido + `VEREDITO: PASS` dos revisores independentes
+
+## Recall (Decisões Recentes)
+
+- 2026-12-31 - Escopo confirmado na documentação oficial do Claude Code (`PreCompact` com `hookSpecificOutput.additionalContext`, `InstructionsLoaded` observacional com `file_path`/`memory_type`/`load_reason`, `"onFailure": "block"` em hooks de guarda `PreToolUse`, `isolation: worktree` no `implementer` e `omitClaudeMd: true` no `researcher`).
+- 2026-12-31 - Arquivos protegidos tocados limitados estritamente a `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py`, documentados em `docs/adr/0016-claude-hooks-and-subagents.md`; selagem de `harness/baseline.json` isolada como tarefa humana.
+
+## Archival (Referências Frias)
+
+- Decisões arquiteturais consolidadas e alternativas descartadas vivem em `design.md` e `docs/adr/0016-claude-hooks-and-subagents.md`.
