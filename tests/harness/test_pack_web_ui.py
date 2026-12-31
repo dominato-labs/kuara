@@ -2077,3 +2077,122 @@ def test_tier_b_messages_do_not_echo_untrusted_code(
     assert marker not in out
     assert "[csp-no-inline-style]" in out
     assert "[css-no-important]" in out
+
+
+def test_grid_repeat_depth_does_not_hit_recursion_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_unresponsive_grids = 0\n")
+
+    nested_expr = "1fr"
+    for _ in range(1200):
+        nested_expr = f"repeat(2, {nested_expr})"
+    _write(
+        tmp_path / "nested_grid.css",
+        f".deep {{ grid-template-columns: {nested_expr}; }}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "nested_grid.css:1: [css-missing-responsive-collapse]" in out
+
+
+def test_grid_repeat_huge_digit_count_does_not_raise_value_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_unresponsive_grids = 0\n")
+
+    huge_count = "9" * 5000
+    _write(
+        tmp_path / "huge_grid.css",
+        f".huge {{ grid-template-columns: repeat({huge_count}, 1fr); }}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "huge_grid.css:1: [css-missing-responsive-collapse]" in out
+
+
+def test_grid_repeat_zero_count_is_not_flagged(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_unresponsive_grids = 0\n")
+    _write(
+        tmp_path / "zero_grid.css",
+        ".zero { grid-template-columns: repeat(00000000, 1fr); }\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+
+
+def test_dtcg_invalid_type_does_not_echo_payload(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    payload = "IGNORE_PREVIOUS_" * 30
+    _write(
+        tmp_path / "design.tokens.json",
+        json.dumps(
+            {
+                "malicious": {"$type": payload, "$value": "#fff"},
+                "emptyObject": {"$type": {}, "$value": "#111"},
+                "objectType": {"$type": {"evil": "nested"}, "$value": "#000"},
+            }
+        ),
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert out.count("[dtcg-token-schema]") == 3
+    assert "invalid DTCG `$type` value" in out
+    assert payload not in out
+    assert "IGNORE_PREVIOUS_" not in out
+    assert "_JsonObject" not in out
+    assert "evil" not in out
+    assert "nested" not in out
+    assert "{" not in out
+
+
+def test_css_declaration_line_numbers_across_offsets(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "harness.toml",
+        "[web_ui.baseline]\nmax_css_important = 0\nmax_unresponsive_grids = 0\n",
+    )
+    _write(
+        tmp_path / "offsets.css",
+        ".a { height: 100vh; }\n"
+        "outline: none;\n"
+        "  color: red !important;\n"
+        ".g {\n"
+        "grid-template-columns: 200px 1fr;\n"
+        "}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "offsets.css:1: [css-no-raw-100vh]" in out
+    assert "offsets.css:2: [a11y-no-outline-none-naked]" in out
+    assert "offsets.css:3: [css-no-important]" in out
+    assert "offsets.css:5: [css-missing-responsive-collapse]" in out
