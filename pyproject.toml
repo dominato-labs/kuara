@@ -5,7 +5,7 @@ backend-path = ["src"]
 
 [project]
 name = "kuara"
-version = "0.18.0"
+version = "0.18.1"
 description = "Kûara: open-source multi-provider engineering harness, standalone local kit, and plugin bundle."
 readme = "README.md"
 license = "MIT"

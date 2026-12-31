@@ -11,22 +11,26 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-EXCLUDED_DIRS = frozenset(
-    {
-        ".git",
-        ".venv",
-        "venv",
-        "node_modules",
-        "__pycache__",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".mypy_cache",
-        ".harness",
-        "dist",
-        "build",
-        ".next",
-        "coverage",
-    }
+TEST_EXCLUDED_DIRS = frozenset({"tests", "test", "__tests__"})
+EXCLUDED_DIRS = (
+    frozenset(
+        {
+            ".git",
+            ".venv",
+            "venv",
+            "node_modules",
+            "__pycache__",
+            ".pytest_cache",
+            ".ruff_cache",
+            ".mypy_cache",
+            ".harness",
+            "dist",
+            "build",
+            ".next",
+            "coverage",
+        }
+    )
+    | TEST_EXCLUDED_DIRS
 )
 PYTHON_EXTS = frozenset({".py"})
 WEB_EXTS = frozenset({".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"})
@@ -73,8 +77,19 @@ def _is_sensitive_storage_key(key: str) -> bool:
     return bool(_JWT_STORAGE_KEY_RE.search(key))
 
 
-def _is_fixtures_path(parts: tuple[str, ...]) -> bool:
-    return len(parts) >= 2 and parts[0] == "tests" and parts[1] == "fixtures"
+def _is_test_path(parts: tuple[str, ...]) -> bool:
+    if not parts:
+        return False
+    if any(part in TEST_EXCLUDED_DIRS for part in parts[:-1]):
+        return True
+    name_lower = parts[-1].lower()
+    if name_lower.endswith(".py"):
+        return (
+            name_lower.startswith("test_")
+            or name_lower.endswith("_test.py")
+            or name_lower == "conftest.py"
+        )
+    return ".test." in name_lower or ".spec." in name_lower
 
 
 def _relative_display(path: Path, root: Path) -> str:
@@ -103,7 +118,7 @@ def _iter_source_files(root: Path) -> list[Path]:
             if not resolved.is_relative_to(root_resolved):
                 continue
             rel_parts = resolved.relative_to(root_resolved).parts
-            if _is_fixtures_path(rel_parts):
+            if _is_test_path(rel_parts):
                 continue
             files.append(resolved)
     return files
@@ -123,13 +138,13 @@ def _collect_targets(root: Path, raw_paths: Sequence[Path]) -> list[Path]:
         if not resolved.is_relative_to(root_resolved):
             continue
         rel_parts = resolved.relative_to(root_resolved).parts
-        if any(part in EXCLUDED_DIRS for part in rel_parts) or _is_fixtures_path(rel_parts):
+        if any(part in EXCLUDED_DIRS for part in rel_parts) or _is_test_path(rel_parts):
             continue
         if resolved.is_file() and resolved.suffix.lower() in PYTHON_EXTS | WEB_EXTS:
             collected.append(resolved)
         elif resolved.is_dir():
             for sub in _iter_source_files(resolved):
-                if not _is_fixtures_path(sub.relative_to(root_resolved).parts):
+                if not _is_test_path(sub.relative_to(root_resolved).parts):
                     collected.append(sub)
     return collected
 

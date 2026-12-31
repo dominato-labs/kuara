@@ -4,6 +4,17 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.18.1] - 2026-12-31
+
+### Corrigido
+
+- **Aceitação da seção `[web_ui]` no esquema de configuração (`scripts/harness/config.py`):** adiciona `"web_ui"` a `TOP_LEVEL_KEYS` e valida que a seção seja uma tabela TOML em `parse()`, corrigindo falhas de `doctor.py` e `verify.py` em consumidores Perfil 3 que declaram `[web_ui]` e `[web_ui.baseline]` em `.harness/config.toml` ou `harness.toml`.
+- **Exclusão de diretórios e arquivos de teste no gate BFF (`harness/packs/web-bff/scripts/check_bff_security.py`):** ignora diretórios de teste (`tests/`, `test/`, `__tests__/`) e arquivos de teste (`test_*.py`, `*_test.py`, `conftest.py`, `*.test.*`, `*.spec.*`) durante a varredura estática, eliminando falsos positivos em `TestClient.cookies.set(...)` e mocks de teste sem afrouxar nenhuma verificação em código de produção.
+
+### Alterado
+
+- **Bump sincronizado para `0.18.1`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.18.0] - 2026-12-31
 
 ### Adicionado
