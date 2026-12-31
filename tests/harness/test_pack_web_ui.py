@@ -1748,3 +1748,332 @@ def test_dtcg_legacy_schema_reports_real_line_on_repeated_keys(
     assert rc == 1
     assert "tokens.json:7: [dtcg-token-schema]" in out
     assert "tokens.json:4:" not in out
+
+
+# ---------------------------------------------------------------------------
+# Task 4: Tier B architectural rules, waivers, and [web_ui.baseline] ratchet.
+# ---------------------------------------------------------------------------
+
+
+def test_tier_b_ui_no_raw_primitive_inactive_without_primitives_dir(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "src" / "pages" / "Home.tsx",
+        "export function Home() {\n"
+        "  return (\n"
+        '    <div role="tablist">\n'
+        '      <button type="button" role="tab">Aba</button>\n'
+        "      <dialog open>Modal</dialog>\n"
+        "    </div>\n"
+        "  );\n"
+        "}\n",
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 0, out
+    assert "ui-no-raw-primitive" not in out
+
+
+def test_tier_b_ui_no_raw_primitive_explicit_dir_exempt_globs_waiver_and_ratchet(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "src" / "components" / "ui" / "Button.tsx",
+        'export const Button = () => <button type="button">OK</button>;\n',
+    )
+    _write(
+        tmp_path / "src" / "components" / "ui-extra" / "Extra.tsx",
+        'export const Extra = () => <button type="button">Extra</button>;\n',
+    )
+    _write(
+        tmp_path / "src" / "vendor" / "sub" / "Vendor.tsx",
+        'export const Vendor = () => <button type="button">Vendor</button>;\n',
+    )
+    _write(
+        tmp_path / "src" / "pages" / "Home.tsx",
+        "export function Home() {\n"
+        "  return (\n"
+        '    <div role="tablist">\n'
+        '      <button type="button" role="tab">Aba</button>\n'
+        "      // web-ui-sanity: allow ui-no-raw-primitive\n"
+        "      <dialog open>Waived</dialog>\n"
+        "      <dialog open>Raw</dialog>\n"
+        "    </div>\n"
+        "  );\n"
+        "}\n",
+    )
+    # Unwaived outside primitives_dir & exempt globs:
+    # - ui-extra/Extra.tsx:1 (<button>)
+    # - Home.tsx:3 (role="tablist")
+    # - Home.tsx:4 (<button>)
+    # - Home.tsx:7 (<dialog>)
+    # Total = 4.
+    _write(
+        tmp_path / "harness.toml",
+        "[web_ui]\n"
+        'primitives_dir = "src/components/ui"\n'
+        'primitive_exempt_globs = ["src/vendor/**"]\n'
+        "[web_ui.baseline]\n"
+        "max_raw_primitives = 4\n",
+    )
+
+    rc_ok = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_ok = capsys.readouterr().out
+    assert rc_ok == 0, out_ok
+
+    _write(
+        tmp_path / "harness.toml",
+        "[web_ui]\n"
+        'primitives_dir = "src/components/ui"\n'
+        'primitive_exempt_globs = ["src/vendor/**"]\n'
+        "[web_ui.baseline]\n"
+        "max_raw_primitives = 3\n",
+    )
+    rc_fail = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_fail = capsys.readouterr().out
+    assert rc_fail == 1
+    assert "src/components/ui-extra/Extra.tsx:1: [ui-no-raw-primitive]" in out_fail
+    assert "src/pages/Home.tsx:3: [ui-no-raw-primitive]" in out_fail
+    assert "src/pages/Home.tsx:4: [ui-no-raw-primitive]" in out_fail
+    assert "src/pages/Home.tsx:7: [ui-no-raw-primitive]" in out_fail
+    assert "src/pages/Home.tsx:6:" not in out_fail
+    assert "src/components/ui/Button.tsx" not in out_fail
+    assert "src/vendor/sub/Vendor.tsx" not in out_fail
+
+
+def test_tier_b_ui_no_raw_primitive_autodetects_primitives_dir(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "src" / "components" / "ui" / "index.tsx",
+        'export const Button = () => <button type="button">Base</button>;\n'
+        "export const Dialog = () => <dialog open>Base</dialog>;\n",
+    )
+    _write(
+        tmp_path / "src" / "App.tsx",
+        'export const App = () => <button type="button">Raw</button>;\n',
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "src/App.tsx:1: [ui-no-raw-primitive]" in out
+    assert "src/components/ui/index.tsx" not in out
+
+
+def test_tier_b_css_no_important_exemption_waiver_and_ratchet(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "app.css",
+        ".a { color: red !important; }\n"
+        ".b { color: blue !important; /* web-ui-sanity: allow css-no-important */ }\n"
+        '.c { content: "!important"; }\n'
+        "@media (prefers-reduced-motion: reduce) {\n"
+        "  .anim {\n"
+        "    transition-duration: 0.01ms !important;\n"
+        "    animation-iteration-count: 1 !important;\n"
+        "  }\n"
+        "}\n"
+        "@media (prefers-reduced-motion: no-preference) {\n"
+        "  .anim2 { color: green !important; }\n"
+        "}\n",
+    )
+    # Unwaived outside reduced-motion: line 1 and line 11 -> total = 2.
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_css_important = 2\n")
+    rc_ok = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_ok = capsys.readouterr().out
+    assert rc_ok == 0, out_ok
+
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_css_important = 1\n")
+    rc_fail = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_fail = capsys.readouterr().out
+    assert rc_fail == 1
+    assert "app.css:1: [css-no-important]" in out_fail
+    assert "app.css:11: [css-no-important]" in out_fail
+    assert "app.css:2:" not in out_fail
+    assert "app.css:3:" not in out_fail
+    assert "app.css:6:" not in out_fail
+    assert "app.css:7:" not in out_fail
+
+
+def test_tier_b_css_parallel_budget_tokens_exemption_and_waiver(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / "design.tokens.css", ":root {\n" + ("  --c: #fff;\n" * 810) + "}\n")
+    _write(tmp_path / "ok.css", ".a { color: #000; }\n" * 5)
+
+    rc_ok = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_ok = capsys.readouterr().out
+    assert rc_ok == 0, out_ok
+
+    _write(tmp_path / "big.css", ".a { color: #000; }\n" * 801)
+    rc_default_fail = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_default_fail = capsys.readouterr().out
+    assert rc_default_fail == 1
+    assert "big.css:1: [css-parallel-budget]" in out_default_fail
+    assert "801" in out_default_fail
+    assert "800" in out_default_fail
+    assert "design.tokens.css" not in out_default_fail
+
+    (tmp_path / "big.css").unlink()
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_css_file_lines = 5\n")
+    _write(tmp_path / "six.css", ".a { color: #000; }\n" * 6)
+    rc_custom_fail = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_custom_fail = capsys.readouterr().out
+    assert rc_custom_fail == 1
+    assert "six.css:1: [css-parallel-budget]" in out_custom_fail
+
+    _write(
+        tmp_path / "six.css",
+        "/* web-ui-sanity: allow css-parallel-budget */\n" + (".a { color: #000; }\n" * 6),
+    )
+    rc_waived = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_waived = capsys.readouterr().out
+    assert rc_waived == 0, out_waived
+
+
+def test_tier_b_css_missing_responsive_collapse_rules_waiver_and_ratchet(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(
+        tmp_path / "bad_grids.css",
+        ".layout {\n"
+        "  display: grid;\n"
+        "  grid-template-columns: 240px 1fr;\n"
+        "}\n"
+        ".cards {\n"
+        "  grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr);\n"
+        "}\n"
+        ".triple {\n"
+        "  grid-template-columns: repeat(3, 1fr);\n"
+        "}\n"
+        ".waived {\n"
+        "  /* web-ui-sanity: allow css-missing-responsive-collapse */\n"
+        "  grid-template-columns: 200px 200px;\n"
+        "}\n"
+        ".icon-label {\n"
+        "  grid-template-columns: auto 1fr;\n"
+        "}\n"
+        ".intrinsic-repeat {\n"
+        "  grid-template-columns: repeat(3, auto);\n"
+        "}\n"
+        ".auto-fit-grid {\n"
+        "  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));\n"
+        "}\n"
+        ".auto-fill-grid {\n"
+        "  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));\n"
+        "}\n",
+    )
+    _write(
+        tmp_path / "with_media.css",
+        ".layout { grid-template-columns: 240px 1fr; }\n"
+        "@media (max-width: 768px) { .layout { grid-template-columns: 1fr; } }\n",
+    )
+    _write(
+        tmp_path / "with_container.css",
+        ".layout { grid-template-columns: 240px 1fr; }\n"
+        "@container (max-width: 500px) { .layout { grid-template-columns: 1fr; } }\n",
+    )
+    # Unwaived violations in bad_grids.css: lines 3, 6, 9 -> total = 3.
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_unresponsive_grids = 3\n")
+    rc_ok = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_ok = capsys.readouterr().out
+    assert rc_ok == 0, out_ok
+
+    _write(tmp_path / "harness.toml", "[web_ui.baseline]\nmax_unresponsive_grids = 2\n")
+    rc_fail = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_fail = capsys.readouterr().out
+    assert rc_fail == 1
+    assert "bad_grids.css:3: [css-missing-responsive-collapse]" in out_fail
+    assert "bad_grids.css:6: [css-missing-responsive-collapse]" in out_fail
+    assert "bad_grids.css:9: [css-missing-responsive-collapse]" in out_fail
+    assert "bad_grids.css:13:" not in out_fail
+    assert "bad_grids.css:16:" not in out_fail
+    assert "bad_grids.css:19:" not in out_fail
+    assert "bad_grids.css:22:" not in out_fail
+    assert "bad_grids.css:25:" not in out_fail
+    assert "with_media.css" not in out_fail
+    assert "with_container.css" not in out_fail
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("page.html", '<html lang="en"><body><p style="color: red">Hi</p></body></html>\n'),
+        ("Comp.tsx", 'export const C = () => <div style={{ color: "red" }}>Hi</div>;\n'),
+        ("Comp.jsx", "export const C = () => <div style={{ margin: 0 }}>Hi</div>;\n"),
+        ("Comp.vue", '<template><div style="color: red">Hi</div></template>\n'),
+        ("Comp.svelte", '<div style="color: red">Hi</div>\n'),
+        ("Comp.astro", '<div style="color: red">Hi</div>\n'),
+    ],
+)
+def test_tier_b_csp_no_inline_style_respects_strict_csp_and_waiver(
+    tmp_path: Path,
+    filename: str,
+    content: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    _write(tmp_path / filename, content)
+
+    rc_default = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_default = capsys.readouterr().out
+    assert rc_default == 0, out_default
+
+    _write(tmp_path / "harness.toml", "[web_ui]\nstrict_csp = true\n")
+    rc_strict = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_strict = capsys.readouterr().out
+    assert rc_strict == 1
+    assert f"{filename}:1: [csp-no-inline-style]" in out_strict
+
+    comment = (
+        "<!-- web-ui-sanity: allow csp-no-inline-style -->\n"
+        if filename.endswith((".html", ".vue", ".svelte", ".astro"))
+        else "// web-ui-sanity: allow csp-no-inline-style\n"
+    )
+    _write(tmp_path / filename, comment + content)
+    rc_waived = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out_waived = capsys.readouterr().out
+    assert rc_waived == 0, out_waived
+
+
+def test_tier_b_messages_do_not_echo_untrusted_code(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_module()
+    marker = "INJECT_PROMPT_MARKER_999"
+    _write(tmp_path / "harness.toml", "[web_ui]\nstrict_csp = true\n")
+    _write(
+        tmp_path / "Comp.tsx",
+        f'export const C = () => <div style={{{{ background: "{marker}" }}}}>Hi</div>;\n',
+    )
+    _write(
+        tmp_path / "bad.css",
+        f'.x {{ content: "{marker}"; color: red !important; /* {marker} */ }}\n',
+    )
+
+    rc = mod.main(["--root", str(tmp_path)], which=_no_which)
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert marker not in out
+    assert "[csp-no-inline-style]" in out
+    assert "[css-no-important]" in out

@@ -162,6 +162,23 @@ _SECRET_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 _SEARCH_FILTER_RE = re.compile(r"(?:search|filter)", re.IGNORECASE)
+_CSS_IMPORTANT_RE = re.compile(r"!\s*important\b", re.IGNORECASE)
+_CSS_MEDIA_RE = re.compile(r"@media\b", re.IGNORECASE)
+_CSS_REDUCED_MOTION_RE = re.compile(r"prefers-reduced-motion\s*:\s*reduce\b", re.IGNORECASE)
+_CSS_RESPONSIVE_AT_RE = re.compile(r"@(?:media|container)\b", re.IGNORECASE)
+_CSS_GRID_TEMPLATE_COLS_RE = re.compile(r"\bgrid-template-columns\s*:\s*([^;!}]+)", re.IGNORECASE)
+_CSS_REPEAT_RE = re.compile(r"^repeat\(\s*([^,]+)\s*,(.*)\)$", re.IGNORECASE | re.DOTALL)
+_CSS_MINMAX_RE = re.compile(r"^minmax\(\s*([^,]+)\s*,\s*([^)]+)\)$", re.IGNORECASE | re.DOTALL)
+_CSS_RIGID_TRACK_RE = re.compile(r"\d+(?:\.\d+)?(?:px|rem|em|ch|vw|%|fr)\b", re.IGNORECASE)
+_CSS_INTRINSIC_TRACK_WORDS = frozenset({"auto", "min-content", "max-content"})
+_CSS_GRID_GLOBAL_WORDS = frozenset(
+    {"none", "subgrid", "inherit", "initial", "unset", "revert", "revert-layer"}
+)
+_TIER_B_LIMIT_ATTR: dict[str, str] = {
+    "ui-no-raw-primitive": "max_raw_primitives",
+    "css-no-important": "max_css_important",
+    "css-missing-responsive-collapse": "max_unresponsive_grids",
+}
 
 BIOME_TIMEOUT = 60
 STYLELINT_TIMEOUT = 60
@@ -660,6 +677,223 @@ def _has_focus_visible_context(block_stack: Sequence[str]) -> bool:
     return any(":focus-visible" in selector.lower() for selector in block_stack)
 
 
+def _has_reduced_motion_context(block_stack: Sequence[str]) -> bool:
+    return any(
+        _CSS_MEDIA_RE.search(selector) is not None
+        and _CSS_REDUCED_MOTION_RE.search(selector) is not None
+        for selector in block_stack
+    )
+
+
+def _mask_css_strings_preserve_lines(text: str) -> str:
+    """Replace characters inside quoted CSS strings with spaces, preserving newlines."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if in_quote is not None:
+            if ch == "\\" and i + 1 < n:
+                out.append("\n" if text[i + 1] == "\n" else " ")
+                out.append(" ")
+                i += 2
+                continue
+            if ch == in_quote:
+                in_quote = None
+                out.append(ch)
+            else:
+                out.append("\n" if ch == "\n" else " ")
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _split_css_track_tokens(value: str) -> list[str]:
+    """Split CSS grid-template-columns value into top-level track tokens, skipping `[names]`."""
+    tokens: list[str] = []
+    buf: list[str] = []
+    paren_depth = 0
+    bracket_depth = 0
+    for ch in value:
+        if ch == "[":
+            if bracket_depth == 0 and paren_depth == 0:
+                tok = "".join(buf).strip()
+                if tok:
+                    tokens.append(tok)
+                    buf = []
+            bracket_depth += 1
+            continue
+        if ch == "]":
+            bracket_depth = max(0, bracket_depth - 1)
+            continue
+        if bracket_depth > 0:
+            continue
+        if ch == "(":
+            paren_depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            paren_depth = max(0, paren_depth - 1)
+            buf.append(ch)
+        elif ch.isspace() and paren_depth == 0:
+            tok = "".join(buf).strip()
+            if tok:
+                tokens.append(tok)
+                buf = []
+        else:
+            buf.append(ch)
+    tok = "".join(buf).strip()
+    if tok:
+        tokens.append(tok)
+    return tokens
+
+
+def _count_rigid_grid_tracks(value: str) -> int:
+    """Count explicit/rigid tracks in `grid-template-columns`, ignoring intrinsic/auto-fit."""
+    low = value.lower()
+    if "auto-fit" in low or "auto-fill" in low:
+        return 0
+    total = 0
+    for token in _split_css_track_tokens(value):
+        stripped = token.strip()
+        tok_low = stripped.lower()
+        if (
+            not tok_low
+            or tok_low in _CSS_GRID_GLOBAL_WORDS
+            or tok_low in _CSS_INTRINSIC_TRACK_WORDS
+            or tok_low.startswith("fit-content(")
+        ):
+            continue
+        repeat_match = _CSS_REPEAT_RE.match(stripped)
+        if repeat_match is not None:
+            raw_count = repeat_match.group(1).strip()
+            inner = repeat_match.group(2).strip()
+            if raw_count.isdigit():
+                count = int(raw_count)
+                if count >= 2:
+                    total += count * _count_rigid_grid_tracks(inner)
+            continue
+        minmax_match = _CSS_MINMAX_RE.match(stripped)
+        if minmax_match is not None:
+            arg1 = minmax_match.group(1).strip()
+            arg2 = minmax_match.group(2).strip()
+            if (
+                _CSS_RIGID_TRACK_RE.search(arg1) is not None
+                or _CSS_RIGID_TRACK_RE.search(arg2) is not None
+            ):
+                total += 1
+            continue
+        if _CSS_RIGID_TRACK_RE.search(tok_low) is not None:
+            total += 1
+    return total
+
+
+def _is_inside_dir(rel_path: str, directory: str) -> bool:
+    norm_rel = rel_path.replace("\\", "/")
+    while norm_rel.startswith("./"):
+        norm_rel = norm_rel[2:]
+    norm_dir = directory.replace("\\", "/").strip("/")
+    if not norm_dir or norm_dir == ".":
+        return True
+    return norm_rel == norm_dir or norm_rel.startswith(f"{norm_dir}/")
+
+
+def _match_glob_parts(rel_parts: Sequence[str], pat_parts: Sequence[str]) -> bool:
+    """Linear-space DP glob matcher supporting `**`, `*`, and `?` per path segment."""
+    m = len(rel_parts)
+    n = len(pat_parts)
+    dp = [False] * (n + 1)
+    dp[n] = True
+    for j in range(n - 1, -1, -1):
+        if pat_parts[j] == "**":
+            dp[j] = dp[j + 1]
+    for i in range(m - 1, -1, -1):
+        new_dp = [False] * (n + 1)
+        for j in range(n - 1, -1, -1):
+            pat = pat_parts[j]
+            if pat == "**":
+                new_dp[j] = new_dp[j + 1] or dp[j]
+            elif fnmatch.fnmatchcase(rel_parts[i], pat):
+                new_dp[j] = dp[j + 1]
+        dp = new_dp
+    return dp[0]
+
+
+def _is_primitive_exempt(
+    rel_path: str,
+    primitives_dir: str,
+    exempt_globs: Sequence[str],
+) -> bool:
+    if _is_inside_dir(rel_path, primitives_dir):
+        return True
+    norm_rel = rel_path.replace("\\", "/")
+    while norm_rel.startswith("./"):
+        norm_rel = norm_rel[2:]
+    rel_parts = tuple(p for p in norm_rel.split("/") if p)
+    if not rel_parts:
+        return False
+    for raw_glob in exempt_globs:
+        norm_pat = raw_glob.replace("\\", "/")
+        while norm_pat.startswith("./"):
+            norm_pat = norm_pat[2:]
+        pat_parts = tuple(p for p in norm_pat.split("/") if p)
+        if not pat_parts:
+            continue
+        if len(pat_parts) == 1 and pat_parts[0] != "**":
+            if fnmatch.fnmatchcase(rel_parts[-1], pat_parts[0]):
+                return True
+        elif _match_glob_parts(rel_parts, pat_parts):
+            return True
+    return False
+
+
+def _check_css_parallel_budget(
+    text: str,
+    rel_path: str,
+    file_name: str,
+    max_lines: int,
+) -> Finding | None:
+    if fnmatch.fnmatchcase(file_name.lower(), "*tokens*.css"):
+        return None
+    line_count = len(text.splitlines())
+    if line_count <= max_lines:
+        return None
+    waivers = extract_line_waivers(text)
+    if is_waived(waivers, 1, "css-parallel-budget"):
+        return None
+    return Finding(
+        rel_path,
+        1,
+        "css-parallel-budget",
+        f"CSS file has {line_count} lines, exceeding max_css_file_lines={max_lines}",
+    )
+
+
+def apply_tier_b_ratchet(
+    candidates: Sequence[Finding],
+    baseline: WebUiBaseline,
+) -> list[Finding]:
+    """Emit Tier B findings only for rules whose unwaived count exceeds `[web_ui.baseline]`."""
+    by_rule: dict[str, list[Finding]] = {}
+    for item in candidates:
+        by_rule.setdefault(item.rule, []).append(item)
+
+    emitted: list[Finding] = []
+    for rule, rule_findings in by_rule.items():
+        limit_attr = _TIER_B_LIMIT_ATTR.get(rule)
+        if limit_attr is None:
+            emitted.extend(rule_findings)
+            continue
+        limit = cast(int, getattr(baseline, limit_attr))
+        if len(rule_findings) > limit:
+            emitted.extend(rule_findings)
+    return emitted
+
+
 def _check_css_declaration(
     decl: str,
     decl_start_offset: int,
@@ -667,6 +901,9 @@ def _check_css_declaration(
     rel_path: str,
     block_stack: Sequence[str],
     findings: list[Finding],
+    *,
+    has_responsive_at_rule: bool = False,
+    tier_b_out: list[Finding] | None = None,
 ) -> None:
     vh_match = _RAW_100VH_RE.search(decl)
     if vh_match is not None and _DVH_SVH_RE.search(decl) is None:
@@ -693,12 +930,52 @@ def _check_css_declaration(
                 )
             )
 
+    if tier_b_out is None:
+        return
 
-def scan_css_text(text: str, rel_path: str) -> list[Finding]:
-    """Check CSS text for Tier A rules while tracking nested `{ ... }` selector blocks."""
+    masked_decl = _mask_css_strings_preserve_lines(decl)
+    if not _has_reduced_motion_context(block_stack):
+        for imp_match in _CSS_IMPORTANT_RE.finditer(masked_decl):
+            lineno = cleaned[: decl_start_offset + imp_match.start()].count("\n") + 1
+            tier_b_out.append(
+                Finding(
+                    rel_path,
+                    lineno,
+                    "css-no-important",
+                    "avoid `!important` outside `@media (prefers-reduced-motion: reduce)`",
+                )
+            )
+
+    if not has_responsive_at_rule:
+        for grid_match in _CSS_GRID_TEMPLATE_COLS_RE.finditer(masked_decl):
+            if _count_rigid_grid_tracks(grid_match.group(1)) >= 2:
+                lineno = cleaned[: decl_start_offset + grid_match.start()].count("\n") + 1
+                tier_b_out.append(
+                    Finding(
+                        rel_path,
+                        lineno,
+                        "css-missing-responsive-collapse",
+                        "multi-column `grid-template-columns` lacks `@media` or `@container` rule",
+                    )
+                )
+
+
+def scan_css_text(
+    text: str,
+    rel_path: str,
+    *,
+    tier_b_candidates: list[Finding] | None = None,
+) -> list[Finding]:
+    """Check CSS text for Tier A rules (and optional Tier B candidates) with block tracking."""
     waivers = extract_line_waivers(text)
     cleaned = _strip_css_comments_preserve_lines(text)
     findings: list[Finding] = []
+    tier_b_out: list[Finding] | None = [] if tier_b_candidates is not None else None
+    has_responsive_at_rule = False
+    if tier_b_out is not None:
+        has_responsive_at_rule = (
+            _CSS_RESPONSIVE_AT_RE.search(_mask_css_strings_preserve_lines(cleaned)) is not None
+        )
 
     for lineno, line in enumerate(cleaned.splitlines(), start=1):
         if _TRANSITION_ALL_RE.search(line):
@@ -737,12 +1014,22 @@ def scan_css_text(text: str, rel_path: str) -> list[Finding]:
         elif ch in (";", "}") or i == n:
             decl = cleaned[decl_start_offset:i]
             _check_css_declaration(
-                decl, decl_start_offset, cleaned, rel_path, block_stack, findings
+                decl,
+                decl_start_offset,
+                cleaned,
+                rel_path,
+                block_stack,
+                findings,
+                has_responsive_at_rule=has_responsive_at_rule,
+                tier_b_out=tier_b_out,
             )
             if ch == "}" and block_stack:
                 block_stack.pop()
             decl_start_offset = i + 1
         i += 1
+
+    if tier_b_candidates is not None and tier_b_out is not None:
+        tier_b_candidates.extend(f for f in tier_b_out if not is_waived(waivers, f.line, f.rule))
 
     return [f for f in findings if not is_waived(waivers, f.line, f.rule)]
 
@@ -1119,7 +1406,7 @@ def _validate_dtcg_node(
                 group_root_map[group_root_alias] = token_path
 
         if isinstance(value, str) and value.strip():
-            if "{{" in value or "}}" in value:
+            if ("{" * 2) in value or ("}" * 2) in value:
                 findings.append(
                     Finding(
                         rel_path,
@@ -1572,8 +1859,15 @@ class _InteractiveEntry:
     has_text: bool = False
 
 
-def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
-    """Check HTML/JSX/TSX/Vue/Svelte/Astro text for core WCAG accessibility defects."""
+def scan_markup_text(
+    text: str,
+    rel_path: str,
+    *,
+    strict_csp: bool = False,
+    check_primitives: bool = False,
+    tier_b_candidates: list[Finding] | None = None,
+) -> list[Finding]:
+    """Check HTML/JSX/TSX/Vue/Svelte/Astro text for WCAG and optional Tier B defects."""
     waivers = extract_line_waivers(text)
     findings: list[Finding] = []
     label_depth = 0
@@ -1656,6 +1950,33 @@ def scan_markup_text(text: str, rel_path: str) -> list[Finding]:
                         tablist_depth > 0,
                         findings,
                     )
+                    if strict_csp and "style" in attrs:
+                        findings.append(
+                            Finding(
+                                rel_path,
+                                tag_line,
+                                "csp-no-inline-style",
+                                "inline `style` attribute is disallowed when `strict_csp = true`",
+                            )
+                        )
+                    if (
+                        check_primitives
+                        and tier_b_candidates is not None
+                        and (
+                            tag in ("button", "dialog")
+                            or _extract_static_attr(attrs, "role").lower() == "tablist"
+                        )
+                        and not is_waived(waivers, tag_line, "ui-no-raw-primitive")
+                    ):
+                        tier_b_candidates.append(
+                            Finding(
+                                rel_path,
+                                tag_line,
+                                "ui-no-raw-primitive",
+                                "use shared UI primitive instead of raw `<button>`, `<dialog>`, "
+                                'or `role="tablist"`',
+                            )
+                        )
                     if not is_void:
                         is_tablist = _extract_static_attr(attrs, "role").lower() == "tablist"
                         open_tag_stack.append((tag, is_tablist))
@@ -1776,7 +2097,7 @@ def run_checks(
     """Run preferred UI binaries when available and always execute stdlib static checks."""
     resolved_root = root.resolve()
     try:
-        load_web_ui_config(resolved_root)
+        web_ui_config = load_web_ui_config(resolved_root)
     except ConfigError as exc:
         print(f"[web-ui-sanity] ERROR: {exc}", file=sys.stderr)
         return 2
@@ -1835,7 +2156,14 @@ def run_checks(
             for msg in err_lines:
                 print(msg, file=sys.stderr)
 
+    effective_primitives_dir: str | None = web_ui_config.primitives_dir
+    if effective_primitives_dir is None and any(
+        p.suffix.lower() in MARKUP_EXTENSIONS for p in ui_files
+    ):
+        effective_primitives_dir = detect_primitives_dir(resolved_root)
+
     findings: list[Finding] = []
+    tier_b_candidates: list[Finding] = []
     for path in ui_files:
         rel_path = path.relative_to(resolved_root).as_posix()
         try:
@@ -1845,9 +2173,30 @@ def run_checks(
             return 2
         suffix = path.suffix.lower()
         if suffix == ".css":
-            findings.extend(scan_css_text(text, rel_path))
+            findings.extend(scan_css_text(text, rel_path, tier_b_candidates=tier_b_candidates))
+            budget_finding = _check_css_parallel_budget(
+                text,
+                rel_path,
+                path.name,
+                web_ui_config.baseline.max_css_file_lines,
+            )
+            if budget_finding is not None:
+                findings.append(budget_finding)
         elif suffix in MARKUP_EXTENSIONS:
-            findings.extend(scan_markup_text(text, rel_path))
+            check_primitives = effective_primitives_dir is not None and not _is_primitive_exempt(
+                rel_path,
+                effective_primitives_dir,
+                web_ui_config.primitive_exempt_globs,
+            )
+            findings.extend(
+                scan_markup_text(
+                    text,
+                    rel_path,
+                    strict_csp=web_ui_config.strict_csp,
+                    check_primitives=check_primitives,
+                    tier_b_candidates=tier_b_candidates,
+                )
+            )
 
     for path in token_files:
         rel_path = path.relative_to(resolved_root).as_posix()
@@ -1857,6 +2206,8 @@ def run_checks(
             print(f"[web-ui-sanity] ERROR: cannot read {rel_path} ({exc})", file=sys.stderr)
             return 2
         findings.extend(scan_dtcg_text(text, rel_path))
+
+    findings.extend(apply_tier_b_ratchet(tier_b_candidates, web_ui_config.baseline))
 
     for finding in findings:
         print(finding.format())
