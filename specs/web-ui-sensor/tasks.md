@@ -22,7 +22,7 @@
   - Substituir `_find_json_key_line` por parser JSON posicional `stdlib-only` (`_MAX_JSON_DEPTH = 64`) e implementar validação DTCG `2025.10` + grafo/DFS em `scan_dtcg_text` de `harness/packs/web-ui/scripts/check_web_ui.py`, preservando `dtcg-token-schema` nas violações legadas.
   - **Verificação:** `uv run pytest tests/harness/test_pack_web_ui.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 4. Regras arquiteturais Tier B com ratchet `[web_ui.baseline]` e validação final
+- [x] 4. Regras arquiteturais Tier B com ratchet `[web_ui.baseline]` e validação final
   - _Requisitos: 1.1, 1.5, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 5.1, 5.2_
   - _Depende de: 2, 3_
   - Escrever testes determinísticos em `tests/harness/test_pack_web_ui.py` cobrindo todas as 5 regras Tier B (`ui-no-raw-primitive` com `primitives_dir` explícito/auto-detectado e `primitive_exempt_globs`, `css-no-important` com isenção `@media (prefers-reduced-motion: reduce)`, `css-parallel-budget` com isenção `*tokens*.css`, `css-missing-responsive-collapse` com tracks rígidas vs `auto 1fr` vs `@media`/`@container`/`auto-fit`, `csp-no-inline-style` com `strict_csp=true/false`), waivers em Tier B e comportamento ratchet (`<= baseline` passa, `> baseline` falha).

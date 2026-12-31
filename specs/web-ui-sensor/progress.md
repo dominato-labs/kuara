@@ -1,7 +1,7 @@
 # Progresso: web-ui-sensor
 
 ## Estado Atual
-- **Fase:** Gate 4 (`Implement`) — Tarefas 1–3 concluídas; Tarefa 4 em andamento
+- **Fase:** Gate 4 (`Implement`) — todas as 4 tarefas concluídas e `verify.py` completo verde; em auditoria independente (`code-reviewer` + `security-auditor`)
 - **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-web-ui-sensor`
 - **Branch:** `feat/web-ui-sensor`
 - **Issue:** `dominato-labs/kuara#21`
