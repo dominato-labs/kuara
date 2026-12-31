@@ -3486,3 +3486,117 @@ def test_review_skill_has_inferential_ui_checklist() -> None:
         "destrutiv",
     )
     assert missing_terms(text, required) == []
+
+
+def test_ai_security_mcp_2026_07_additive_governance() -> None:
+    """Requisitos 1.1-1.3 e 4.1: ai-security.md aditivo 2025-11-25 + 2026-07-28."""
+    path = PLUGIN / "rules" / "ai-security.md"
+    raw = path.read_bytes()
+    raw_lf = raw.replace(b"\r\n", b"\n")
+    assert len(raw) < 24_000, f"ai-security.md has {len(raw)} bytes (must be < 24000)"
+    assert len(raw_lf) < 24_000, f"ai-security.md has {len(raw_lf)} LF bytes (must be < 24000)"
+
+    text = raw_lf.decode("utf-8")
+    section = markdown_section(text, "MCP03 / MCP09 / MCP10")
+    assert section, "ai-security.md missing section `MCP03 / MCP09 / MCP10`"
+
+    required_2026 = (
+        "2026-07-28",
+        "server/discover",
+        "SEP-2575",
+        "SEP-991",
+        "CIMD",
+        "client_id_metadata_document_supported",
+        "RFC 7591",
+        "anti-SSRF",
+        "SEP-2322",
+        "input_required",
+        "requestState",
+        "inputResponses",
+        "1..10",
+        "LLM10",
+        "ASI02",
+    )
+    required_2025 = (
+        "2025-11-25",
+        "SEP-1036",
+        "elicitation/create",
+        'mode: "url"',
+        "-32042",
+        "notifications/elicitation/complete",
+        "tools/list",
+        "SHA-256",
+        "Form Mode",
+    )
+    assert missing_terms(section, required_2026) == []
+    assert missing_terms(section, required_2025) == []
+
+
+def test_mcp_governance_skill_dual_2025_11_and_2026_07() -> None:
+    """Requisitos 2.1-2.3 e 4.1: mcp-governance dual 2025-11-25 + 2026-07-28 em <= 5000 B LF."""
+    skill_dir = PLUGIN / "skills" / "mcp-governance"
+    skill_path = skill_dir / "SKILL.md"
+    ref_path = skill_dir / "references" / "controles-e-auditoria.md"
+
+    py_files = [p for p in skill_dir.rglob("*.py") if p.is_file()]
+    assert py_files == [], f"mcp-governance must ship 0 .py files, found: {py_files}"
+
+    raw_lf = skill_path.read_bytes().replace(b"\r\n", b"\n")
+    assert len(raw_lf) <= 5_000, (
+        f"mcp-governance/SKILL.md has {len(raw_lf)} LF bytes (must be <= 5000)"
+    )
+
+    skill_text = raw_lf.decode("utf-8")
+    ref_text = ref_path.read_text(encoding="utf-8")
+    bundle_text = _skill_bundle_text("mcp-governance")
+
+    skill_summary_required = (
+        "2025-11-25",
+        "SEP-1036",
+        "TOFU SHA-256",
+        "2026-07-28",
+        "server/discover",
+        "SEP-2575",
+        "CIMD",
+        "SEP-991",
+        "RFC 7591",
+        "MRTR",
+        "SEP-2322",
+        "input_required",
+        "ASI02",
+        "LLM10",
+    )
+    assert missing_terms(skill_text, skill_summary_required) == []
+
+    full_required_2026 = (
+        "2026-07-28",
+        "server/discover",
+        "SEP-2575",
+        "SEP-991",
+        "CIMD",
+        "client_id_metadata_document_supported",
+        "RFC 7591",
+        "anti-SSRF",
+        "SEP-2322",
+        "input_required",
+        "inputRequests",
+        "requestState",
+        "inputResponses",
+        "1..10",
+        "LLM10",
+        "ASI02",
+    )
+    full_required_2025 = (
+        "2025-11-25",
+        "SEP-1036",
+        "elicitation/create",
+        'mode: "url"',
+        "-32042",
+        "notifications/elicitation/complete",
+        "tools/list",
+        "TOFU SHA-256",
+        "Form Mode",
+    )
+    assert missing_terms(ref_text, full_required_2026) == []
+    assert missing_terms(ref_text, full_required_2025) == []
+    assert missing_terms(bundle_text, full_required_2026 + full_required_2025) == []
