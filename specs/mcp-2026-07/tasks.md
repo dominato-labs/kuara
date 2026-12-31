@@ -14,7 +14,7 @@
   - Documentar a absorção aditiva da revisão MCP `2026-07-28` preservando `2025-11-25`, a extensão offline de `scripts/harness/mcp_catalog.py` e a exigência de selagem humana de `harness/baseline.json` (`check_tamper.py --update`).
   - Verificação: `uv run python scripts/harness/verify.py --fast` retorna `0` (`ALL GATES PASSED`).
 
-- [ ] 3. Estender `scripts/harness/mcp_catalog.py` (offline, `stdlib-only`) e cobrir com testes determinísticos em `tests/harness/test_mcp_catalog.py`
+- [x] 3. Estender `scripts/harness/mcp_catalog.py` (offline, `stdlib-only`) e cobrir com testes determinísticos em `tests/harness/test_mcp_catalog.py`
   - _Requisitos: 3.1, 3.2, 3.3, 4.2_
   - _Depende de: 2_
   - Escrever primeiro os testes determinísticos offline (`tmp_path`, sem rede, sem relógio real, sem `sleep`, sem `skip`) em `tests/harness/test_mcp_catalog.py` cobrindo: retrocompatibilidade de `harness/mcp-catalog.toml` (`2025-03-26`) e configs `2025-11-25`; campos opcionais `2026-07-28` no catálogo; `_is_valid_cimd_url` (HTTPS, path não vazio, sem dot-path/fragment/userinfo, bloqueio anti-SSRF); rejeição de DCR não autorizado sem falso positivo para `pre-registered`; MRTR `mrtr_max_rounds` (`1..10`, rejeitando `bool`) e `require_explicit_consent`; `audit_mcp_metadata` escaneando `server/discover` `instructions` via `check_untrusted` e `require_tofu_pin=True`; e zero mutação em disco.

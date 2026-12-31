@@ -4,8 +4,8 @@
 
 - **Feature:** `mcp-2026-07` (issue `dominato-labs/kuara#32`)
 - **Branch / Worktree:** `feat/mcp-2026-07` (`wt-mcp-2026-07`)
-- **Fase atual:** Fase 4 (`Implement`) — Tarefas 1 e 2 concluídas (`verify.py --fast` verde)
-- **Próximo passo:** executar Tarefa 3 (`scripts/harness/mcp_catalog.py` + `tests/harness/test_mcp_catalog.py`) via `implementer`
+- **Fase atual:** Fase 4 (`Implement`) — Tarefas 1, 2 e 3 concluídas; aguardando nó humano da Tarefa 4 (`WAITING_HUMAN`: selagem de `harness/baseline.json` via `check_tamper.py --update`) e liberação da fila de PRs (`#23`)
+- **Próximo passo:** revisões independentes (`code-reviewer` + `security-auditor`), `git push -u origin feat/mcp-2026-07` e aguardar selagem humana + merge da `#23` para bump/changelog/catálogo e abertura de PR
 
 ## Decisões e Gates
 
