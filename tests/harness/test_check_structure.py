@@ -2004,7 +2004,7 @@ def _has_mcp_servers_key(obj: object) -> bool:
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
     expected_url = "https://github.com/dominato-labs/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.9.0"
+    expected_version = "0.10.0"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",

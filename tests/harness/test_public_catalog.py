@@ -663,7 +663,7 @@ def test_check_catalog_detects_drift_and_tampered_sidecars(
     public_catalog.write_catalog(repo_a, locale="pt-BR")
     cat_a = repo_a / "contracts" / "catalog.pt-BR.json"
     cat_a.write_text(
-        cat_a.read_text(encoding="utf-8").replace('"0.9.0"', '"0.9.9"', 1),
+        cat_a.read_text(encoding="utf-8").replace('"0.10.0"', '"0.9.9"', 1),
         encoding="utf-8",
     )
     assert public_catalog.main(["--check", "--root", str(repo_a)]) == 1

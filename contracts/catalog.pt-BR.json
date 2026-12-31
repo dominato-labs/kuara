@@ -4,7 +4,7 @@
   "project": {
     "name": "kuara",
     "display_name": "Kûara",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "license": "MIT",
     "repository_url": "https://github.com/dominato-labs/kuara",
     "providers": [
@@ -276,7 +276,7 @@
         "init_flag": "--packs python",
         "activates": {
           "rules_count": 1,
-          "gates_count": 9,
+          "gates_count": 10,
           "hooks_count": 0,
           "highlights": [
             "Ruff format/lint e pyright/mypy em modo estrito",
