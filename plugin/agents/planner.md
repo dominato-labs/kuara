@@ -4,6 +4,7 @@ description: "Planejador que converte um pedido abstrato em requirements EARS, d
 subagent: true
 mainAgent: false
 model: inherit
+commandExecutionPolicy: off
 tools: [read_file, search_web]
 ---
 

@@ -4,6 +4,7 @@ description: "Pesquisador somente leitura. Mapeia arquivos, contratos, dependên
 subagent: true
 mainAgent: false
 model: flash
+commandExecutionPolicy: off
 tools: [read_file]
 ---
 
