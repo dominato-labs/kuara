@@ -31,7 +31,7 @@
   - _Depende de: 1, 2, 3_
   - Demo: `uv run python scripts/harness/check_controls.py`
 
-- [-] 5. Sincronizar com `origin/main` após merge da fila de PRs, aplicar bump SemVer/`CHANGELOG.md` e validar `verify.py` completo
+- [x] 5. Sincronizar com `origin/main` após merge da fila de PRs, aplicar bump SemVer/`CHANGELOG.md` e validar `verify.py` completo
   - Executar `git merge origin/main`, conferir numeração do ADR, atualizar versão/manifestos/`CHANGELOG.md` e rodar `uv run python scripts/harness/verify.py` (`ALL GATES PASSED`).
   - _Requisitos: 5.4_
   - _Depende de: 4_

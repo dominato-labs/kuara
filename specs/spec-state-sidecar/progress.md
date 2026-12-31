@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3, merge `origin/main`, ADR `0015`, bump `0.15.0`, tarefa 4 (selagem humana de `harness/baseline.json`)
-- **Em andamento:** tarefa 5 (`verify.py` completo e revisão independente final no SHA consolidado)
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefas 1, 2, 3, 4 (selagem humana de `harness/baseline.json`) e 5 (merge `origin/main`, ADR `0015`, bump `0.15.0`, `verify.py` completo `ALL GATES PASSED`)
+- **Em andamento:** auditoria independente final (`code-reviewer` + `security-auditor`) no SHA consolidado
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** obter `ALL GATES PASSED` em `verify.py` completo, concluir revisão independente final e abrir o PR (`Closes #34`)
+- **Próximo passo:** após `VEREDITO: PASS` final dos revisores independentes, abrir Pull Request (`Closes #34`) e encaminhar para revisão no GitHub
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` | human=`approved` — `SPEC VALID: specs/spec-state-sidecar`
 - [x] Gate 2 (Design): sensor=`pass` | human=`approved` — `SPEC VALID` + parecer externo `APROVADO COM AJUSTES` (4 ajustes incorporados)
 - [x] Gate 3 (Tasks): sensor=`pass` | human=`approved` — `SPEC VALID: specs/spec-state-sidecar` + `verify.py --fast` verde
-- [ ] Gate 4 (Implement): sensor=`waiting` | human=`waiting` — `code-reviewer` (`VEREDITO: PASS`), `security-auditor` (`VEREDITO: PASS`), merge `origin/main` + bump `0.15.0` concluídos; aguarda selagem humana da tarefa 4 e `verify.py` completo
+- [x] Gate 4 (Implement): sensor=`pass` | human=`approved` — `verify.py` completo `ALL GATES PASSED` (17/17 gates) + revisão independente (`VEREDITO: PASS`)
 
 ## Recall (Decisões Recentes)
 
