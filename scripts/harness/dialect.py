@@ -104,6 +104,8 @@ CLAUDE_RENDERED_EVENTS: dict[str, str] = {
     "PostToolUse": "post",
     "SessionStart": "session-start",
     "Stop": "stop",
+    "PreCompact": "pre-compact",
+    "InstructionsLoaded": "instructions-loaded",
 }
 CLAUDE_KNOWN_EVENTS: frozenset[str] = frozenset(
     {
@@ -241,6 +243,8 @@ _CLAUDE_SUBAGENT_TOOLS: dict[str, tuple[str, ...]] = {
     "code-reviewer": ("Read", "Grep", "Glob", "Bash"),
     "security-auditor": ("Read", "Grep", "Glob", "Bash"),
 }
+_CLAUDE_SUBAGENT_ISOLATION: dict[str, str] = {"implementer": "worktree"}
+_CLAUDE_SUBAGENT_OMIT_CLAUDE_MD: dict[str, bool] = {"researcher": True}
 _CLAUDE_REGISTRY_FRONTMATTER = '---\npaths:\n  - ".claude/rules/project/anti-patterns.md"\n---\n\n'
 
 
@@ -1228,6 +1232,8 @@ class ClaudeDialect:
                     "command": command,
                     "timeout": hook.timeout,
                 }
+                if hook.event == "PreToolUse":
+                    handler["onFailure"] = "block"
                 target: dict[str, object] | None = None
                 if hook.event in self.tool_events:
                     for group in groups:
@@ -1358,16 +1364,19 @@ class ClaudeDialect:
         body = _apply_translation_rules(body, _CLAUDE_COMMON_MODEL_RULES)
         body = _adapt_claude_tools(_adapt_claude_paths(body))
         body = _apply_translation_rules(body, _CLAUDE_SEND_MESSAGE_RULES)
-        frontmatter = "\n".join(
-            [
-                "---",
-                f"name: {name}",
-                f"description: {desc_yaml}",
-                f"model: {model}",
-                f"tools: {tools}",
-                "---",
-            ]
-        )
+        frontmatter_lines = [
+            "---",
+            f"name: {name}",
+            f"description: {desc_yaml}",
+            f"model: {model}",
+            f"tools: {tools}",
+        ]
+        if name in _CLAUDE_SUBAGENT_ISOLATION:
+            frontmatter_lines.append(f"isolation: {_CLAUDE_SUBAGENT_ISOLATION[name]}")
+        if _CLAUDE_SUBAGENT_OMIT_CLAUDE_MD.get(name):
+            frontmatter_lines.append("omitClaudeMd: true")
+        frontmatter_lines.append("---")
+        frontmatter = "\n".join(frontmatter_lines)
         return frontmatter + "\n\n" + body.lstrip().strip() + "\n"
 
     def transform_skill_markdown(self, text: str, rel_dest: str) -> str:

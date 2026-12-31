@@ -720,7 +720,7 @@ CLAUDE_SOURCE_KIT_PRE = (
     'python "${CLAUDE_PROJECT_DIR}/scripts/harness/cli.py" hook pre --agent claude'
 )
 CLAUDE_LEGACY_PRE = "python scripts/harness/cli.py hook pre --agent claude"
-CLAUDE_KIT_EVENTS = ("pre", "post", "session-start", "stop")
+CLAUDE_KIT_EVENTS = ("pre", "post", "session-start", "stop", "pre-compact", "instructions-loaded")
 CLAUDE_RESEARCH_GUARD = (
     'python "${CLAUDE_PROJECT_DIR}/.harness/policies/research/scripts/research_guard.py"'
     " --agent claude"
@@ -915,7 +915,7 @@ def test_claude_known_events_and_handler_types_match_documented_list() -> None:
     rendered_hooks = cast(dict[str, object], rendered["hooks"])
 
     assert set(dialect.CLAUDE_KNOWN_EVENTS) == CLAUDE_DOCUMENTED_EVENTS
-    assert dialect.CLAUDE_RENDERED_EVENTS == DOCUMENTED_EVENTS
+    assert dialect.CLAUDE_RENDERED_EVENTS == CLAUDE_SIX_EVENTS
     assert list(dialect.CLAUDE_RENDERED_EVENTS) == list(rendered_hooks)
     assert set(dialect.CLAUDE_RENDERED_EVENTS) <= set(dialect.CLAUDE_KNOWN_EVENTS)
     assert set(dialect.CLAUDE_HANDLER_TYPES) == {"command", "http", "mcp_tool", "prompt", "agent"}
@@ -1082,7 +1082,7 @@ def test_claude_hooks_dotdir_anchored_in_project_dir() -> None:
         for event, groups in hooks.items()
     }
 
-    assert set(commands_by_event) == {"PreToolUse", "PostToolUse", "SessionStart", "Stop"}
+    assert set(commands_by_event) == set(CLAUDE_SIX_EVENTS)
     for event, cli_event in dialect.CLAUDE_RENDERED_EVENTS.items():
         assert commands_by_event[event] == [
             f'python "${{CLAUDE_PROJECT_DIR}}/.harness/runtime/cli.py" hook '
@@ -1393,3 +1393,212 @@ def test_claude_translation_covers_all_known_antigravity_symbols() -> None:
         assert ".agents/" not in adapted, (
             f"Residual `.agents/` after _adapt_claude_paths on {md_file.relative_to(REPO_ROOT)}"
         )
+
+
+# --- Claude Code hooks & subagents expansion (claude-hooks-subagents, reqs 1.1-1.4, 4.1-4.4) ---
+
+CLAUDE_SIX_EVENTS: dict[str, str] = {
+    "PreToolUse": "pre",
+    "PostToolUse": "post",
+    "SessionStart": "session-start",
+    "Stop": "stop",
+    "PreCompact": "pre-compact",
+    "InstructionsLoaded": "instructions-loaded",
+}
+
+
+def test_claude_rendered_events_include_pre_compact_and_instructions_loaded() -> None:
+    rendered = _claude_template_doc()
+    rendered_hooks = cast(dict[str, object], rendered["hooks"])
+
+    assert dialect.CLAUDE_RENDERED_EVENTS == CLAUDE_SIX_EVENTS
+    assert list(rendered_hooks) == list(CLAUDE_SIX_EVENTS)
+
+    pre_compact_groups = cast(list[dict[str, object]], rendered_hooks["PreCompact"])
+    pre_compact_handlers = cast(list[dict[str, object]], pre_compact_groups[0]["hooks"])
+    assert len(pre_compact_handlers) == 1
+    assert pre_compact_handlers[0]["timeout"] == 30
+    assert (
+        str(pre_compact_handlers[0]["command"])
+        == 'python "${CLAUDE_PROJECT_DIR}/scripts/harness/cli.py" hook pre-compact --agent claude'
+    )
+
+    instructions_groups = cast(list[dict[str, object]], rendered_hooks["InstructionsLoaded"])
+    instructions_handlers = cast(list[dict[str, object]], instructions_groups[0]["hooks"])
+    assert len(instructions_handlers) == 1
+    assert instructions_handlers[0]["timeout"] == 15
+    assert (
+        str(instructions_handlers[0]["command"])
+        == 'python "${CLAUDE_PROJECT_DIR}/scripts/harness/cli.py" '
+        "hook instructions-loaded --agent claude"
+    )
+
+
+def test_claude_template_and_pack_hooks_declare_on_failure_block(tmp_path: Path) -> None:
+    cl = dialect.get_dialect("claude")
+    rendered = _claude_template_doc()
+    rendered_hooks = cast(dict[str, object], rendered["hooks"])
+
+    for event, raw_groups in rendered_hooks.items():
+        for group in cast(list[dict[str, object]], raw_groups):
+            for handler in cast(list[dict[str, object]], group["hooks"]):
+                if event == "PreToolUse":
+                    assert handler.get("onFailure") == "block"
+                else:
+                    assert "onFailure" not in handler
+
+    # Verify projected Thin-Repo and --vendored settings.json both preserve onFailure: "block"
+    # on every PreToolUse handler and omit it on non-guard events.
+    for mode, extra_args in (("thin", ()), ("vendored", ("--vendored",))):
+        target = tmp_path / mode
+        target.mkdir()
+        assert (
+            init.main(
+                ["--target", str(target), "--agent", "claude", "--packs", "terraform", *extra_args],
+                source=REPO_ROOT,
+                cwd=tmp_path,
+            )
+            == 0
+        )
+        settings = cast(
+            dict[str, object],
+            json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8")),
+        )
+        settings_hooks = cast(dict[str, object], settings["hooks"])
+        assert set(settings_hooks) == set(CLAUDE_SIX_EVENTS)
+        for event, raw_groups in settings_hooks.items():
+            for group in cast(list[dict[str, object]], raw_groups):
+                for handler in cast(list[dict[str, object]], group["hooks"]):
+                    if event == "PreToolUse":
+                        assert handler.get("onFailure") == "block", (mode, event, handler)
+                    else:
+                        assert "onFailure" not in handler, (mode, event, handler)
+
+    # Verify ClaudeDialect.add_pack_hooks directly for research and terraform packs.
+    packs = [
+        config.load_policy(REPO_ROOT, "research"),
+        config.load_pack(REPO_ROOT, "terraform"),
+    ]
+    pack_doc: dict[str, object] = {}
+    cl.add_pack_hooks(pack_doc, packs, layout=config.DOTDIR_LAYOUT)
+    entries, errors = cl.walk(pack_doc)
+    assert errors == []
+    assert len(entries) == 2
+    for entry in entries:
+        handler_raw = cast(dict[str, object], entry.raw)
+        assert entry.event == "PreToolUse"
+        assert handler_raw.get("onFailure") == "block"
+
+
+def test_antigravity_dialect_unchanged_by_claude_hook_expansion() -> None:
+    ag = dialect.get_dialect("antigravity")
+    ag_template = template_doc()
+
+    assert dict(ag.rendered_events) == DOCUMENTED_EVENTS
+    assert "PreCompact" not in ag.rendered_events
+    assert "InstructionsLoaded" not in ag.rendered_events
+    assert "PreCompact" not in ag.known_events
+    assert "InstructionsLoaded" not in ag.known_events
+    assert "PreCompact" not in ag_template
+    assert "InstructionsLoaded" not in ag_template
+    assert "onFailure" not in json.dumps(ag_template)
+
+    packs = [
+        config.load_policy(REPO_ROOT, "research"),
+        config.load_pack(REPO_ROOT, "terraform"),
+    ]
+    ag_pack_doc: dict[str, object] = {}
+    ag.add_pack_hooks(ag_pack_doc, packs, layout=config.DOTDIR_LAYOUT)
+    assert "onFailure" not in json.dumps(ag_pack_doc)
+
+
+def test_claude_merge_preserves_third_party_hooks_with_six_kit_events() -> None:
+    cl = dialect.get_dialect("claude")
+    rendered = _claude_template_doc()
+    existing: dict[str, object] = {
+        "permissions": CLAUDE_PERMISSIONS,
+        "env": CLAUDE_ENV,
+        "hooks": {
+            "PreToolUse": [CLAUDE_BASH_GROUP],
+            "UserPromptSubmit": CLAUDE_PROMPT_GROUPS,
+            "PreCompact": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": 'python "${CLAUDE_PROJECT_DIR}/.claude/hooks/custom_pc.py"',
+                            "timeout": 10,
+                        }
+                    ]
+                }
+            ],
+        },
+    }
+
+    merged = _claude_merge(cl, cl.load(json.dumps(existing).encode("utf-8")), rendered)
+    merged_hooks = cast(dict[str, object], merged["hooks"])
+
+    assert merged["permissions"] == CLAUDE_PERMISSIONS
+    assert merged["env"] == CLAUDE_ENV
+    assert set(merged_hooks) >= set(CLAUDE_SIX_EVENTS)
+    assert merged_hooks["UserPromptSubmit"] == CLAUDE_PROMPT_GROUPS
+    assert _claude_groups_with_matcher("PreToolUse", "Bash")(merged) == [CLAUDE_BASH_GROUP]
+    pre_compact_cmds = [
+        str(h["command"])
+        for g in cast(list[dict[str, object]], merged_hooks["PreCompact"])
+        for h in cast(list[dict[str, object]], g["hooks"])
+    ]
+    assert 'python "${CLAUDE_PROJECT_DIR}/.claude/hooks/custom_pc.py"' in pre_compact_cmds
+    assert (
+        'python "${CLAUDE_PROJECT_DIR}/scripts/harness/cli.py" hook pre-compact --agent claude'
+        in pre_compact_cmds
+    )
+
+
+def test_claude_transform_agent_isolation_and_omit_claude_md() -> None:
+    cl = dialect.get_dialect("claude")
+    expected_frontmatter: dict[str, tuple[str | None, bool | None]] = {
+        "implementer": ("worktree", None),
+        "researcher": (None, True),
+        "planner": (None, None),
+        "code-reviewer": (None, None),
+        "security-auditor": (None, None),
+    }
+
+    for agent_name, (isolation, omit_claude_md) in expected_frontmatter.items():
+        raw_agent = (REPO_ROOT / "plugin" / "agents" / f"{agent_name}.md").read_text(
+            encoding="utf-8"
+        )
+        projected = cl.transform_agent(agent_name, raw_agent)
+        frontmatter = check_structure.parse_front_matter(projected)
+        assert frontmatter is not None, f"{agent_name} missing frontmatter"
+        if isolation is not None:
+            assert frontmatter.get("isolation") == isolation, agent_name
+        else:
+            assert "isolation" not in frontmatter, agent_name
+        if omit_claude_md is True:
+            assert frontmatter.get("omitClaudeMd") == "true", agent_name
+        else:
+            assert "omitClaudeMd" not in frontmatter, agent_name
+
+
+def test_check_claude_agents_accepts_isolation_and_omit_claude_md(tmp_path: Path) -> None:
+    cl = dialect.get_dialect("claude")
+    agents_dir = tmp_path / ".claude" / "agents"
+    agents_dir.mkdir(parents=True)
+    for agent_name in cl.subagent_models:
+        raw_agent = (REPO_ROOT / "plugin" / "agents" / f"{agent_name}.md").read_text(
+            encoding="utf-8"
+        )
+        projected = cl.transform_agent(agent_name, raw_agent)
+        (agents_dir / f"{agent_name}.md").write_text(projected, encoding="utf-8")
+
+    impl_meta = check_structure.parse_front_matter(
+        (agents_dir / "implementer.md").read_text(encoding="utf-8")
+    )
+    res_meta = check_structure.parse_front_matter(
+        (agents_dir / "researcher.md").read_text(encoding="utf-8")
+    )
+    assert impl_meta is not None and impl_meta.get("isolation") == "worktree"
+    assert res_meta is not None and res_meta.get("omitClaudeMd") == "true"
+    assert check_structure.check_claude_agents(tmp_path) == []
