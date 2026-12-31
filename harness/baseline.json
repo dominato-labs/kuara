@@ -26,7 +26,7 @@
     "scripts/harness/health_metrics.py": "a4267b500a16400cb7194c75f47d97c765d250e5f9306ad82c89912ed3277e35",
     "scripts/harness/hook.py": "f74e82badda8993c1488a6551f549f23de67415d425cf18c166ae8dc370704eb",
     "scripts/harness/init.py": "42c8d0a559cea259666eac6ec3d8d4ddb0fcfb3230503302d680f1d9736d7060",
-    "scripts/harness/mcp_catalog.py": "42361296a484d8155eb281d5730584f97524b24a157409083e77c241e8c0ca34",
+    "scripts/harness/mcp_catalog.py": "cd04f4b85b67ce54fbeba19160bed3feb27d1d6eeb8c5d540c6f194cb20d3755",
     "scripts/harness/payload.py": "42688cf74fde2eea1b31b538ea31597c414dba739208a65c3183e9a909cb6b2d",
     "scripts/harness/validate_spec.py": "f0bd1ea1cd7f55148bd0abdca23de612529a2cce07fb3f20d0b7fcf1ccc20962",
     "scripts/harness/verify.py": "25685bdd7f53365eeb621782fe815280c69eaba870ef513e8b00d0a85a567dff",

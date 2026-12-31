@@ -21,7 +21,7 @@
   - Implementar os campos opcionais e helpers em `scripts/harness/mcp_catalog.py` sem editar `harness/baseline.json`, `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` nem `.agents/hooks.json`.
   - Verificação: `uv run pytest tests/harness/test_mcp_catalog.py -q && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run python scripts/harness/check_secrets.py && uv run python scripts/harness/check_untrusted.py && uv run python scripts/harness/check_code_risks.py && uv run python scripts/harness/check_structure.py && uv run python harness/packs/github/scripts/check_oss_hygiene.py` retorna `0`.
 
-- [ ] 4. Selar `harness/baseline.json` após revisão humana da alteração em `scripts/harness/mcp_catalog.py`
+- [x] 4. Selar `harness/baseline.json` após revisão humana da alteração em `scripts/harness/mcp_catalog.py`
   - _Executor: humano_
   - _Requisitos: 3.4, 4.3_
   - _Depende de: 3_
