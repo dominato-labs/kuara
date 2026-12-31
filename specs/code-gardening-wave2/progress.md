@@ -1,6 +1,6 @@
 # Progresso: code-gardening-wave2
 
-- **Fase atual:** Gate 4 (Implement) — tarefa `1.1` concluída; executando tarefa `1.2` (`gardening_planner.py`)
+- **Fase atual:** Gate 4 (Implement) — tarefas `1.1` e `1.2` concluídas; executando tarefa `1.3` (`gardening_equivalence.py`)
 - **Branch:** `feat/code-gardening-wave2`
 - **Issue:** `#12`
 
