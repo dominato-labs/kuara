@@ -4,6 +4,17 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.15.0] - 2026-12-31
+
+### Adicionado
+
+- **Sidecar JSON opt-in para transições de `tasks.md` (`scripts/harness/validate_spec.py`, `docs/adr/0015-spec-state-sidecar-v1.md`):** evolui `spec-state.v1` com suporte opcional a `specs/<feature>/spec-state.sidecar.json` (`spec-state-sidecar.v1`, `100%` `stdlib-only` e retrocompatível para specs sem sidecar), incluindo hash determinístico `compute_task_hash` (SHA-256 canônico independente de checkbox), leitura segura anti-TOCTOU (`O_NOFOLLOW`, `fstat` regular file, teto `64 KiB`, rejeição de symlinks/escape de raiz/chaves duplicadas/segredos), esquema fechado sem texto livre (`LLM01`), validação de máquina de estados (`todo -> in_progress -> done` e rollback `in_progress -> todo`, com teto de `32` transições anti-`LLM10`), bloco `sidecar` em `spec-state.v1` (retrocompatível com `packages/spec-board-mcp/`) e modos CLI `--init-sidecar` e `--transition` com escrita atômica (`fsync` + `os.replace`), coberto por `tests/harness/test_validate_spec_sidecar.py`.
+
+### Alterado
+
+- **Documentação da skill `spec-driven` (`plugin/skills/spec-driven/`):** documenta o contrato e o uso do sidecar JSON opt-in em `plugin/skills/spec-driven/references/fases-e-gates.md` e adiciona referência concisa em `plugin/skills/spec-driven/SKILL.md` preservando o teto `<= 5.000` bytes (LF) e o orçamento de frontmatter.
+- **Bump sincronizado para `0.15.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.14.0] - 2026-12-31
 
 ### Adicionado
