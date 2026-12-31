@@ -25,10 +25,12 @@ Regras de engenharia visual para dashboards, relatórios BI, gráficos web e art
   - Texto normal: mínimo **4.5:1** contra o fundo (e texto grande `>= 3:1`).
   - Componentes gráficos, bordas de barras, linhas de série e eixos significativos: mínimo **3:1** contra a superfície.
   - Complemente com contraste perceptual **APCA ($L_c$)** especialmente para texto fino ou modo escuro, evitando falsos positivos com cores saturadas sobre fundo escuro.
-- **Dark Mode por Elevação Tonal:**
+- **Dark Mode por Elevação Tonal e Controles Nativos:**
   - **Evite preto puro (`#000000`) e branco puro (`#FFFFFF`)** em grandes áreas para prevenir *halation* (ofuscamento em OLED/alta luminância).
   - Use base escura neutra ou fria controlada (ex.: `#121212` / `#161B22`) e crie hierarquia elevando a luminosidade das superfícies de cartões, cabeçalhos e modais progressivamente.
   - Reduza saturação de cores vibrantes no Dark Mode para manter conforto visual sem violar o contraste de `3:1`/`4.5:1`.
+  - Defina `color-scheme: dark` em `<html>` para harmonizar controles nativos e *scrollbars*, sincronize `<meta name="theme-color">` com a superfície ativa e aplique `background-color` e `color` explícitos em `<select>` e `<option>` nativos no dark mode.
+  - **Paridade mobile no modo claro:** garanta modo claro genuíno em listas e painéis `100vw` no mobile, nunca herdando superfícies escuras de `sidebar` desktop.
 
 ## Hierarquia Cognitiva e Eficiência Visual
 

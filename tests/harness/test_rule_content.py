@@ -1612,6 +1612,91 @@ def test_web_ui_rule_and_playwright_skill_cover_hardening_checklists() -> None:
     )
 
 
+def test_web_ui_dtcg_dataviz_and_playwright_evolutions() -> None:
+    """Requisito 3: evolucoes em dtcg-design-tokens, dataviz e playwright-edge-synthetic."""
+    dtcg_path = PLUGIN / "skills" / "dtcg-design-tokens" / "SKILL.md"
+    dataviz_path = PLUGIN / "skills" / "dataviz-accessibility-darkmode" / "SKILL.md"
+    pw_path = PLUGIN / "skills" / "playwright-edge-synthetic" / "SKILL.md"
+
+    forbidden = ("antigravity", ".gemini", "send_message", "flash_lite")
+    for path in (dtcg_path, dataviz_path, pw_path):
+        lf_bytes = path.read_bytes().replace(b"\r\n", b"\n")
+        assert len(lf_bytes) <= 5_000, f"{path.name} exceeds 5000 B LF: {len(lf_bytes)}"
+        lowered = lf_bytes.decode("utf-8").lower()
+        found = [term for term in forbidden if term in lowered]
+        assert found == [], f"{path.name} contains forbidden terms: {found}"
+
+    dtcg_text = dtcg_path.read_text(encoding="utf-8")
+    dtcg_required = (
+        "2025.10",
+        "colorSpace",
+        "components",
+        "nó misto",
+        "sRGB",
+        "4.5:1",
+        "channel clipping",
+        "Tailwind v4",
+        "@theme inline",
+        "@custom-variant dark",
+        "@source",
+        "var(--brand-override, oklch(",
+        "style-src-attr 'none'",
+        "url()",
+        "@import",
+        "HITL",
+        "status.danger",
+        "status.warning",
+        "hitl.",
+    )
+    assert missing_terms(dtcg_text, dtcg_required) == [], (
+        "dtcg-design-tokens/SKILL.md missing evolution terms"
+    )
+
+    dataviz_text = dataviz_path.read_text(encoding="utf-8")
+    dataviz_required = (
+        "color-scheme: dark",
+        "<html>",
+        "theme-color",
+        "<select>",
+        "<option>",
+        "100vw",
+        "modo claro",
+        "sidebar",
+    )
+    assert missing_terms(dataviz_text, dataviz_required) == [], (
+        "dataviz-accessibility-darkmode/SKILL.md missing evolution terms"
+    )
+
+    pw_text = pw_path.read_text(encoding="utf-8")
+    fm_block = f"---\n{front_matter(pw_text)}\n---\n".encode()
+    assert len(fm_block) <= 360, (
+        f"playwright-edge-synthetic frontmatter too large: {len(fm_block)} bytes LF"
+    )
+    pw_meta = check_structure.parse_front_matter(pw_text)
+    assert pw_meta is not None
+    assert check_structure.yaml_problems(pw_text) == []
+    assert pw_meta.get("name") == "playwright-edge-synthetic"
+    assert pw_meta.get("license") == "MIT"
+    assert isinstance(pw_meta.get("compatibility"), str) and pw_meta["compatibility"].strip() != ""
+
+    pw_required = (
+        "1280x800",
+        "768x1024",
+        "390x844",
+        "scrollWidth <= innerWidth",
+        "360px",
+        "24x24px",
+        "2.5.8",
+        "2.4.11",
+        "bypassCSP: false",
+        "prefers-reduced-motion: reduce",
+        "opacity: 0",
+    )
+    assert missing_terms(pw_text, pw_required) == [], (
+        "playwright-edge-synthetic/SKILL.md missing evolution terms"
+    )
+
+
 def test_terraform_rule_and_skill_cover_hardening_checklist() -> None:
     """Requisito 5.3 e D6=A: lifecycle, paridade modules/envs, quota project e opt-in tf-format."""
     targets = (

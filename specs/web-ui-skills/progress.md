@@ -5,7 +5,7 @@
 - **Feature:** `web-ui-skills`
 - **Issue:** `dominato-labs/kuara#20`
 - **Worktree / Branch:** `/data/OpenBot/Workspaces/kuara/wt-web-ui-skills` (`feat/web-ui-skills`)
-- **Fase atual:** Gate 4 (`Implement`) — Tarefa `1` concluída; executando Tarefa `2` via `implementer`
+- **Fase atual:** Gate 4 (`Implement`) — Tarefas `1` e `2` concluídas; executando Tarefa `3` via `implementer`
 - **Correlation ID:** N/A
 - **Sync Mode:** N/A
 - **Wave:** P4 (paralela com `#21`)
