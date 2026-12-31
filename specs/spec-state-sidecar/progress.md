@@ -13,10 +13,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1 (52 testes TDD verdes, `ruff`/`pyright` limpos)
-- **Em andamento:** tarefa 2 (integração `validate_spec_dir`/`build_spec_state`, CLI `--init-sidecar`/`--transition`, `spec-board-mcp`)
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1 (52 testes), tarefa 2 (224 testes Python + 70 testes/smoke `spec-board-mcp` verdes)
+- **Em andamento:** tarefa 3 (documentação em `plugin/skills/spec-driven/` e ADR `0014-spec-state-sidecar-v1.md`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** concluir tarefa 2 via `implementer` (TDD Red -> Green), depois avançar para tarefa 3
+- **Próximo passo:** concluir tarefa 3 via `implementer`, rodar revisão independente (`code-reviewer` + `security-auditor`) e pausar em `WAITING_HUMAN` na tarefa 4 (selagem de `harness/baseline.json`) e fila da #32
 
 ## Gates
 

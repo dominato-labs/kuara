@@ -8,14 +8,14 @@
   - _Requisitos: 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 4.3, 5.3_
   - Demo: `uv run pytest tests/harness/test_validate_spec_sidecar.py tests/harness/test_validate_spec.py -q`
 
-- [-] 2. Integrar `validate_spec_sidecar` em `validate_spec_dir` e `build_spec_state` (bloco `sidecar` em `spec-state.v1`), implementar modos CLI `--init-sidecar` e `--transition` com escrita atômica (`fsync`) e validar `packages/spec-board-mcp/`
+- [x] 2. Integrar `validate_spec_sidecar` em `validate_spec_dir` e `build_spec_state` (bloco `sidecar` em `spec-state.v1`), implementar modos CLI `--init-sidecar` e `--transition` com escrita atômica (`fsync`) e validar `packages/spec-board-mcp/`
   - Escrever primeiro os testes de integração para `validate_spec_dir`, `--json` (incluindo retorno antecipado `not dir_exists` e consistência de `validatorPassed`/`validationErrors`), `--init-sidecar` (recusando `tasks.md` inválido e arquivo/symlink existente) e `--transition` (anti-deadlock de ordem, idempotência, rejeição de salto/regressão/hash divergente).
   - Implementar a integração e os subcomandos CLI em `scripts/harness/validate_spec.py` e rodar `node packages/spec-board-mcp/scripts/verify.mjs`.
   - _Requisitos: 3.4, 4.1, 4.2, 4.3, 5.3_
   - _Depende de: 1_
   - Demo: `uv run pytest tests/harness/test_validate_spec_sidecar.py tests/harness/test_validate_spec_json.py -q && node packages/spec-board-mcp/scripts/verify.mjs`
 
-- [ ] 3. Documentar o sidecar opt-in em `plugin/skills/spec-driven/` e registrar o ADR `docs/adr/0014-spec-state-sidecar-v1.md`
+- [-] 3. Documentar o sidecar opt-in em `plugin/skills/spec-driven/` e registrar o ADR `docs/adr/0014-spec-state-sidecar-v1.md`
   - Atualizar `plugin/skills/spec-driven/references/fases-e-gates.md` com o contrato e comandos CLI do sidecar, adicionar menção enxuta em `plugin/skills/spec-driven/SKILL.md` preservando `<= 5000` bytes (LF) e orçamento de frontmatter, e criar `docs/adr/0014-spec-state-sidecar-v1.md`.
   - Validar `check_structure.py`, `check_oss_hygiene.py`, `ruff`, `pyright` e suíte `pytest`.
   - _Requisitos: 5.1, 5.2, 5.3_

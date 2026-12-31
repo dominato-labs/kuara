@@ -45,6 +45,9 @@ Usage:
   python scripts/harness/validate_spec.py specs/<feature>  # one spec folder (or a file in it)
   python scripts/harness/validate_spec.py specs/<feature> --json  # spec-state.v1 JSON output
   python scripts/harness/validate_spec.py --all --json            # spec-state-list.v1 JSON output
+  python scripts/harness/validate_spec.py --init-sidecar <spec-dir> [--write] [--repo-root DIR]
+  python scripts/harness/validate_spec.py --transition <spec-dir> <task-id> <status> \
+    [--write] [--repo-root DIR]
 The repository root is the first folder at or above the working directory that contains `.git`
 (the working directory itself when there is none). `--all` validates each specs/*/ folder of that
 root except names starting with `_` or `.` (templates) and passes when specs/ does not exist. A
@@ -55,6 +58,7 @@ Exit code: 0 when every spec is valid, 1 otherwise (usage errors included).
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -1348,6 +1352,255 @@ def validate_spec_sidecar(
     return found, obj
 
 
+def _write_sidecar_atomic(
+    sidecar_path: Path,
+    root: Path,
+    content: str,
+    *,
+    allow_existing: bool,
+) -> list[str]:
+    """Write `spec-state.sidecar.json` atomically with symlink and root-containment checks."""
+    where = display(sidecar_path, root)
+    if (
+        os.path.islink(sidecar_path)
+        or sidecar_path.is_symlink()
+        or _has_symlink_between(root, sidecar_path)
+    ):
+        return [f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` or parent is not allowed"]
+    try:
+        root_resolved = root.resolve()
+        parent_resolved = sidecar_path.parent.resolve()
+        parent_resolved.relative_to(root_resolved)
+    except (OSError, ValueError):
+        return [f"{where}: path escapes repository root"]
+    if not allow_existing and (
+        sidecar_path.exists() or os.path.islink(sidecar_path) or sidecar_path.is_symlink()
+    ):
+        return [f"{where}: file already exists; refusing to overwrite `{SPEC_SIDECAR_FILENAME}`"]
+
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=sidecar_path.parent,
+            prefix=".spec-state.sidecar.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_name = tmp_file.name
+            tmp_file.write(content)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_name, sidecar_path)
+        tmp_name = None
+    except OSError as exc:
+        if tmp_name is not None:
+            with contextlib.suppress(OSError):
+                Path(tmp_name).unlink(missing_ok=True)
+        return [f"{where}: failed to write sidecar atomically ({exc.strerror or exc})"]
+    return []
+
+
+def _initial_sidecar_transitions(status: str) -> list[str]:
+    if status == "done":
+        return ["todo", "in_progress", "done"]
+    if status == "in_progress":
+        return ["todo", "in_progress"]
+    return ["todo"]
+
+
+def run_init_sidecar(
+    spec_dir: Path,
+    *,
+    root: Path,
+    write: bool = False,
+) -> tuple[int, str]:
+    """Generate canonical `spec-state.sidecar.json` from `tasks.md` (dry-run by default)."""
+    label = display(spec_dir, root)
+    sidecar_path = spec_dir / SPEC_SIDECAR_FILENAME
+    where = f"{label}/{SPEC_SIDECAR_FILENAME}"
+    if not spec_dir.is_dir():
+        return 1, f"SPEC INVALID: {label} does not exist"
+    if (
+        spec_dir.is_symlink()
+        or os.path.islink(spec_dir)
+        or _has_symlink_between(root, sidecar_path)
+    ):
+        return 1, f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` or parent is not allowed"
+    try:
+        spec_resolved = spec_dir.resolve()
+        spec_resolved.relative_to(root.resolve())
+    except (OSError, ValueError):
+        return 1, f"{where}: path escapes repository root"
+
+    feature = spec_resolved.name
+    if KEBAB_RE.fullmatch(feature) is None:
+        return 1, f"{where}: spec folder name `{feature}` must be kebab-case"
+
+    tasks_path = spec_dir / "tasks.md"
+    tasks_where = f"{label}/tasks.md"
+    if (
+        tasks_path.is_symlink()
+        or os.path.islink(tasks_path)
+        or _has_symlink_between(root, tasks_path)
+    ):
+        return 1, f"{tasks_where}: symlinked `tasks.md` is not allowed"
+    if not tasks_path.is_file():
+        return 1, f"{where}: `tasks.md` does not exist"
+    try:
+        tasks_text = read_document(tasks_path)
+    except (OSError, UnicodeDecodeError):
+        return 1, f"{tasks_where}: not valid UTF-8 text; save it as UTF-8"
+
+    tasks_problems = validate_tasks_text(tasks_text, None, tasks_where)
+    if tasks_problems:
+        return 1, "\n".join(tasks_problems)
+
+    parsed_tasks = parse_tasks(tasks_text)
+    tasks_payload: dict[str, dict[str, object]] = {}
+    for task in parsed_tasks:
+        status = _task_markdown_status(task)
+        tasks_payload[task.task_id] = {
+            "status": status,
+            "taskHash": compute_task_hash(task),
+            "transitions": _initial_sidecar_transitions(status),
+        }
+
+    payload: dict[str, object] = {
+        "schemaVersion": SCHEMA_VERSION_SIDECAR,
+        "kind": SIDECAR_KIND,
+        "feature": feature,
+        "tasks": tasks_payload,
+    }
+    rendered = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    if len(rendered.encode("utf-8")) > MAX_SIDECAR_BYTES:
+        return 1, f"{where}: generated sidecar exceeds {MAX_SIDECAR_BYTES} byte limit"
+    if secret_problems := _scan_secrets(rendered, where):
+        return 1, "\n".join(secret_problems)
+    if not write:
+        return 0, rendered
+    write_problems = _write_sidecar_atomic(sidecar_path, root, rendered, allow_existing=False)
+    if write_problems:
+        return 1, "\n".join(write_problems)
+    return 0, f"SIDECAR WRITTEN: {where}"
+
+
+def run_transition_sidecar(
+    spec_dir: Path,
+    task_id: str,
+    target_status: str,
+    *,
+    root: Path,
+    write: bool = False,
+) -> tuple[int, str]:
+    """Apply a validated task state transition to `spec-state.sidecar.json`."""
+    label = display(spec_dir, root)
+    sidecar_path = spec_dir / SPEC_SIDECAR_FILENAME
+    where = f"{label}/{SPEC_SIDECAR_FILENAME}"
+    if target_status not in SIDECAR_VALID_STATUSES:
+        return (
+            1,
+            f"{where}: invalid target status {target_status!r} "
+            "(expected todo, in_progress or done)",
+        )
+    if not spec_dir.is_dir():
+        return 1, f"SPEC INVALID: {label} does not exist"
+    if (
+        sidecar_path.is_symlink()
+        or os.path.islink(sidecar_path)
+        or _has_symlink_between(root, sidecar_path)
+    ):
+        return 1, f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` or parent is not allowed"
+    if not sidecar_path.exists():
+        return 1, f"{where}: `{SPEC_SIDECAR_FILENAME}` does not exist; run `--init-sidecar` first"
+
+    tasks_path = spec_dir / "tasks.md"
+    tasks_where = f"{label}/tasks.md"
+    if (
+        tasks_path.is_symlink()
+        or os.path.islink(tasks_path)
+        or _has_symlink_between(root, tasks_path)
+    ):
+        return 1, f"{tasks_where}: symlinked `tasks.md` is not allowed"
+    if not tasks_path.is_file():
+        return 1, f"{where}: `{SPEC_SIDECAR_FILENAME}` requires `tasks.md`"
+    try:
+        tasks_text = read_document(tasks_path)
+    except (OSError, UnicodeDecodeError):
+        return 1, f"{tasks_where}: not valid UTF-8 text; save it as UTF-8"
+    parsed_tasks = parse_tasks(tasks_text)
+
+    read_problems, raw_obj = _read_checked_sidecar_json(sidecar_path, root, where)
+    if read_problems or raw_obj is None:
+        return 1, "\n".join(read_problems)
+
+    relaxed_task_id: str | None = None
+    relaxed_allowed: set[str] | None = None
+    raw_tasks_map = raw_obj.get("tasks")
+    if isinstance(raw_tasks_map, dict):
+        candidate = cast(dict[str, object], raw_tasks_map).get(task_id)
+        if isinstance(candidate, dict):
+            cand_status = cast(dict[str, object], candidate).get("status")
+            if isinstance(cand_status, str) and cand_status in SIDECAR_VALID_STATUSES:
+                relaxed_task_id = task_id
+                relaxed_allowed = {cand_status, target_status}
+
+    problems, validated = validate_spec_sidecar(
+        spec_dir,
+        root,
+        label,
+        parsed_tasks,
+        relaxed_status_task_id=relaxed_task_id,
+        relaxed_allowed_statuses=relaxed_allowed,
+    )
+    if problems or validated is None:
+        return 1, "\n".join(problems)
+
+    tasks_map = cast(dict[str, object], validated["tasks"])
+    if task_id not in tasks_map:
+        return 1, f"{where}: unknown task id `{task_id}`"
+
+    entry = cast(dict[str, object], tasks_map[task_id])
+    current_status = cast(str, entry["status"])
+    transitions = list(cast(list[str], entry["transitions"]))
+    if target_status == current_status:
+        pass
+    elif (current_status, target_status) not in ALLOWED_TASK_TRANSITIONS:
+        if current_status == "todo" and target_status == "done":
+            detail = " (direct skip not allowed)"
+        elif current_status == "done":
+            detail = " (regression from done not allowed)"
+        else:
+            detail = ""
+        return (
+            1,
+            f"{where}: task {task_id}: invalid transition "
+            f"{current_status} -> {target_status}{detail}",
+        )
+    else:
+        if len(transitions) >= MAX_SIDECAR_TRANSITIONS:
+            return (
+                1,
+                f"{where}: task {task_id}: `transitions` exceeds maximum length "
+                f"({MAX_SIDECAR_TRANSITIONS})",
+            )
+        transitions.append(target_status)
+        entry["status"] = target_status
+        entry["transitions"] = transitions
+
+    rendered = json.dumps(validated, indent=2, ensure_ascii=False) + "\n"
+    if len(rendered.encode("utf-8")) > MAX_SIDECAR_BYTES:
+        return 1, f"{where}: updated sidecar exceeds {MAX_SIDECAR_BYTES} byte limit"
+    if not write:
+        return 0, rendered
+    write_problems = _write_sidecar_atomic(sidecar_path, root, rendered, allow_existing=True)
+    if write_problems:
+        return 1, "\n".join(write_problems)
+    return 0, f"SIDECAR UPDATED: {where} ({task_id}: {current_status} -> {target_status})"
+
+
 def validate_spec_lock(
     root: Path, lock_path: Path | None = None
 ) -> tuple[list[str], dict[str, object] | None]:
@@ -2320,8 +2573,14 @@ def validate_spec_dir(path: Path, label: str | None = None, root: Path | None = 
     if "tasks.md" in texts:
         tasks_problems = validate_tasks_text(texts["tasks.md"], known, f"{prefix}/tasks.md")
         problems += tasks_problems
+        parsed_tasks = parse_tasks(texts["tasks.md"])
         if not tasks_problems:
-            problems += validate_review_marker(path, parse_tasks(texts["tasks.md"]), prefix)
+            problems += validate_review_marker(path, parsed_tasks, prefix)
+        sidecar_problems, _ = validate_spec_sidecar(path, repo_root, prefix, parsed_tasks)
+        problems += sidecar_problems
+    elif not (path / "tasks.md").is_file():
+        sidecar_problems, _ = validate_spec_sidecar(path, repo_root, prefix, None)
+        problems += sidecar_problems
 
     meta_problems, meta_obj = validate_spec_meta(path, repo_root, prefix)
     problems += meta_problems
@@ -3165,6 +3424,11 @@ def build_spec_state(
             "riskTier": None,
             "crossRepo": None,
             "sync": None,
+            "sidecar": {
+                "present": False,
+                "valid": True,
+                "path": f"{raw_ref}/{SPEC_SIDECAR_FILENAME}",
+            },
             "finalChecks": {
                 "mandatoryTasksTotal": 0,
                 "mandatoryTasksDone": 0,
@@ -3244,6 +3508,25 @@ def build_spec_state(
                 review_problems = validate_review_marker(target, parsed_tasks, resolved_label)
         problems.extend(tsk_problems)
         problems.extend(review_problems)
+
+    sidecar_path = target / SPEC_SIDECAR_FILENAME
+    sidecar_rel = f"{resolved_label}/{SPEC_SIDECAR_FILENAME}"
+    sidecar_present = False
+    sidecar_problems: list[str] = []
+    if not not_started:
+        sidecar_present = (
+            sidecar_path.exists() or sidecar_path.is_symlink() or os.path.islink(sidecar_path)
+        )
+        if has_tasks and "tasks.md" in texts:
+            sidecar_problems, _ = validate_spec_sidecar(target, root, resolved_label, parsed_tasks)
+        elif not has_tasks:
+            sidecar_problems, _ = validate_spec_sidecar(target, root, resolved_label, None)
+        problems.extend(sidecar_problems)
+    sidecar_state: dict[str, object] = {
+        "present": sidecar_present,
+        "valid": not sidecar_problems,
+        "path": sidecar_rel,
+    }
 
     if not not_started:
         xrepo_meta_problems, xrepo_meta_obj = validate_spec_meta(target, root, resolved_label)
@@ -3421,6 +3704,7 @@ def build_spec_state(
         "riskTier": risk_tier,
         "crossRepo": cross_repo,
         "sync": sync_data,
+        "sidecar": sidecar_state,
         "finalChecks": {
             "mandatoryTasksTotal": len(mandatory_out),
             "mandatoryTasksDone": mandatory_done_count,
@@ -3745,6 +4029,100 @@ def _dispatch_risk_tier(args: Sequence[str], root: Path | None) -> int:
     return 0
 
 
+def _dispatch_init_sidecar(args: Sequence[str], root: Path | None) -> int:
+    spec_raw: str | None = None
+    repo_root_raw: str | None = None
+    write = False
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--init-sidecar":
+            spec_raw, idx = _consume_opt_value(args, idx)
+            if spec_raw is None:
+                print("SPEC USAGE ERROR: `--init-sidecar` requires <spec-dir>")
+                return 1
+        elif tok == "--repo-root":
+            repo_root_raw, idx = _consume_opt_value(args, idx)
+            if repo_root_raw is None:
+                print("SPEC USAGE ERROR: `--repo-root` requires DIR")
+                return 1
+        elif tok == "--write":
+            write = True
+            idx += 1
+        else:
+            print(f"SPEC USAGE ERROR: unexpected argument `{tok}` for `--init-sidecar`")
+            return 1
+    if spec_raw is None:
+        print("SPEC USAGE ERROR: `--init-sidecar <spec-dir>` is required")
+        return 1
+    effective_root = (
+        Path(repo_root_raw).resolve()
+        if repo_root_raw is not None
+        else (find_repo_root(Path.cwd()) if root is None else root)
+    )
+    target = _resolve_spec_target(spec_raw, effective_root)
+    if target is None:
+        print(f"SPEC INVALID: {spec_raw} does not exist")
+        return 1
+    code, msg = run_init_sidecar(target, root=effective_root, write=write)
+    if write or code != 0:
+        print(msg)
+    else:
+        print(msg, end="" if msg.endswith("\n") else "\n")
+    return code
+
+
+def _dispatch_transition_sidecar(args: Sequence[str], root: Path | None) -> int:
+    spec_raw: str | None = None
+    task_id: str | None = None
+    target_status: str | None = None
+    repo_root_raw: str | None = None
+    write = False
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--transition":
+            if idx + 3 >= len(args):
+                print("SPEC USAGE ERROR: `--transition` requires <spec-dir> <task-id> <status>")
+                return 1
+            spec_raw, task_id, target_status = args[idx + 1], args[idx + 2], args[idx + 3]
+            if any(val.startswith("--") for val in (spec_raw, task_id, target_status)):
+                print("SPEC USAGE ERROR: `--transition` requires <spec-dir> <task-id> <status>")
+                return 1
+            idx += 4
+        elif tok == "--repo-root":
+            repo_root_raw, idx = _consume_opt_value(args, idx)
+            if repo_root_raw is None:
+                print("SPEC USAGE ERROR: `--repo-root` requires DIR")
+                return 1
+        elif tok == "--write":
+            write = True
+            idx += 1
+        else:
+            print(f"SPEC USAGE ERROR: unexpected argument `{tok}` for `--transition`")
+            return 1
+    if spec_raw is None or task_id is None or target_status is None:
+        print("SPEC USAGE ERROR: `--transition <spec-dir> <task-id> <status>` are required")
+        return 1
+    effective_root = (
+        Path(repo_root_raw).resolve()
+        if repo_root_raw is not None
+        else (find_repo_root(Path.cwd()) if root is None else root)
+    )
+    target = _resolve_spec_target(spec_raw, effective_root)
+    if target is None:
+        print(f"SPEC INVALID: {spec_raw} does not exist")
+        return 1
+    code, msg = run_transition_sidecar(
+        target, task_id, target_status, root=effective_root, write=write
+    )
+    if write or code != 0:
+        print(msg)
+    else:
+        print(msg, end="" if msg.endswith("\n") else "\n")
+    return code
+
+
 def main(argv: Sequence[str] | None = None, root: Path | None = None) -> int:
     """CLI entry point; `root` overrides the repository root found from the working directory."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -3759,6 +4137,10 @@ def main(argv: Sequence[str] | None = None, root: Path | None = None) -> int:
         return _dispatch_emit_handoff(args, root)
     if "--risk-tier" in args:
         return _dispatch_risk_tier(args, root)
+    if "--init-sidecar" in args:
+        return _dispatch_init_sidecar(args, root)
+    if "--transition" in args:
+        return _dispatch_transition_sidecar(args, root)
     as_json = False
     filtered: list[str] = []
     for arg in args:

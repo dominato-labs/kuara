@@ -539,3 +539,654 @@ def test_sidecar_relaxed_status_allows_transition_target_only(tmp_path: Path) ->
     )
 
     assert problems == []
+
+
+# --- Task 2: validate_spec_dir, build_spec_state / --json, CLI modes ---
+
+
+def _write_minimal_spec(
+    spec_dir: Path,
+    *,
+    tasks_text: str | None = None,
+    include_tasks: bool = True,
+    progress_text: str | None = None,
+) -> None:
+    spec_dir.mkdir(parents=True, exist_ok=True)
+    (spec_dir / "requirements.md").write_text(
+        "# Requisitos: demo\n\n"
+        "### Requisito 1: Sidecar\n\n"
+        "**História:** Como mantenedor, quero sidecar opt-in, para validar transições.\n\n"
+        "#### Critérios de Aceite\n\n"
+        "1. QUANDO o sidecar existir, o sistema DEVE validar o contrato.\n\n"
+        "## Fora de Escopo\n\n"
+        "- Chamadas de rede.\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "design.md").write_text(
+        "# Design: demo\n\n"
+        "## Segurança\n\n"
+        "| Ameaça | Vetor | Controle | Teste |\n"
+        "| :--- | :--- | :--- | :--- |\n"
+        "| LLM05 | Entrada inválida. | Validação estrita. | `pytest` |\n",
+        encoding="utf-8",
+    )
+    if include_tasks:
+        (spec_dir / "tasks.md").write_text(
+            tasks_text
+            if tasks_text is not None
+            else (
+                "# Plano: demo\n\n"
+                "- [x] 1. Tarefa concluída\n"
+                "  - _Requisitos: 1.1_\n"
+                "- [-] 2. Tarefa em andamento\n"
+                "  - _Requisitos: 1.1_\n"
+                "  - _Depende de: 1_\n"
+                "- [ ] 3. Tarefa pendente\n"
+                "  - _Requisitos: 1.1_\n"
+                "  - _Depende de: 2_\n"
+            ),
+            encoding="utf-8",
+        )
+    if progress_text is not None:
+        (spec_dir / "progress.md").write_text(progress_text, encoding="utf-8")
+
+
+# --- Integration: validate_spec_dir ---
+
+
+def test_validate_spec_dir_without_sidecar_passes(tmp_path: Path) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+
+    assert validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root) == []
+
+
+def test_validate_spec_dir_with_valid_sidecar_passes(tmp_path: Path) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+    tasks = validate_spec.parse_tasks((spec_dir / "tasks.md").read_text(encoding="utf-8"))
+    _write_sidecar(spec_dir, _valid_sidecar("demo-feature", tasks))
+
+    assert validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root) == []
+
+
+def test_validate_spec_dir_with_sidecar_and_no_tasks_md_fails(tmp_path: Path) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir, include_tasks=False)
+    _write_sidecar(spec_dir, _valid_sidecar("demo-feature", [_make_task("1")]))
+
+    problems = validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root)
+
+    assert any("tasks.md" in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    ("status_override", "trans_override", "hash_override", "expected_fragment"),
+    [
+        (None, None, "sha256:" + "0" * 64, "taskHash"),
+        ("done", ["todo", "done"], None, "todo -> done"),
+        ("todo", ["todo"], None, "status mismatch"),
+    ],
+)
+def test_validate_spec_dir_with_invalid_sidecar_fails(
+    tmp_path: Path,
+    status_override: str | None,
+    trans_override: list[str] | None,
+    hash_override: str | None,
+    expected_fragment: str,
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(
+        spec_dir,
+        tasks_text="- [x] 1. Concluída\n  - _Requisitos: 1.1_\n",
+        progress_text="VEREDITO: PASS\n",
+    )
+    tasks = validate_spec.parse_tasks((spec_dir / "tasks.md").read_text(encoding="utf-8"))
+    _write_sidecar(
+        spec_dir,
+        _valid_sidecar(
+            "demo-feature",
+            tasks,
+            status_overrides={"1": status_override} if status_override else None,
+            transitions_overrides={"1": trans_override} if trans_override else None,
+            hash_overrides={"1": hash_override} if hash_override else None,
+        ),
+    )
+
+    problems = validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root)
+
+    assert any(expected_fragment.lower() in p.lower() for p in problems), problems
+
+
+# --- Integration: build_spec_state / --json ---
+
+
+def test_build_spec_state_missing_dir_includes_sidecar_block(tmp_path: Path) -> None:
+    root, _ = _make_repo(tmp_path)
+    missing = root / "specs" / "missing-spec"
+
+    state = validate_spec.build_spec_state(missing, root, missing_raw="specs/missing-spec")
+
+    assert state["validatorPassed"] is False
+    assert state["sidecar"] == {
+        "present": False,
+        "valid": True,
+        "path": "specs/missing-spec/spec-state.sidecar.json",
+    }
+
+
+def test_build_spec_state_and_json_without_sidecar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+
+    code = validate_spec.main(["specs/demo-feature", "--json"], root=root)
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert payload["validatorPassed"] is True
+    assert payload["sidecar"] == {
+        "present": False,
+        "valid": True,
+        "path": "specs/demo-feature/spec-state.sidecar.json",
+    }
+
+
+def test_build_spec_state_and_json_with_valid_sidecar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+    tasks = validate_spec.parse_tasks((spec_dir / "tasks.md").read_text(encoding="utf-8"))
+    _write_sidecar(spec_dir, _valid_sidecar("demo-feature", tasks))
+
+    code = validate_spec.main(["specs/demo-feature", "--json"], root=root)
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert payload["validatorPassed"] is True
+    assert payload["sidecar"] == {
+        "present": True,
+        "valid": True,
+        "path": "specs/demo-feature/spec-state.sidecar.json",
+    }
+    statuses = {t["status"] for t in payload["tasks"]}
+    assert statuses <= {"todo", "in_progress", "done"}
+
+
+def test_build_spec_state_and_json_with_invalid_sidecar_matches_validate_spec_dir(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(
+        spec_dir,
+        tasks_text="- [x] 1. Feita\n  - _Requisitos: 1.1_\n",
+        progress_text="VEREDITO: PASS\n",
+    )
+    tasks = validate_spec.parse_tasks((spec_dir / "tasks.md").read_text(encoding="utf-8"))
+    _write_sidecar(
+        spec_dir,
+        _valid_sidecar(
+            "demo-feature",
+            tasks,
+            status_overrides={"1": "done"},
+            transitions_overrides={"1": ["todo", "done"]},
+        ),
+    )
+
+    dir_problems = validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root)
+    code = validate_spec.main(["specs/demo-feature", "--json"], root=root)
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 1
+    assert payload["validatorPassed"] is False
+    assert payload["sidecar"] == {
+        "present": True,
+        "valid": False,
+        "path": "specs/demo-feature/spec-state.sidecar.json",
+    }
+    error_messages = [e["message"] for e in payload["validationErrors"]]
+    assert any("todo -> done" in msg for msg in error_messages), error_messages
+    assert len(payload["validationErrors"]) == len(dir_problems)
+
+
+# --- CLI: --init-sidecar ---
+
+
+def test_cli_init_sidecar_dry_run_maps_statuses_without_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+
+    code = validate_spec.main(["--init-sidecar", "specs/demo-feature", "--repo-root", str(root)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert not (spec_dir / SIDECAR_NAME).exists()
+    data = json.loads(out)
+    assert data["schemaVersion"] == 1
+    assert data["kind"] == "spec-state-sidecar.v1"
+    assert data["feature"] == "demo-feature"
+    assert data["tasks"]["1"]["status"] == "done"
+    assert data["tasks"]["1"]["transitions"] == ["todo", "in_progress", "done"]
+    assert data["tasks"]["2"]["status"] == "in_progress"
+    assert data["tasks"]["2"]["transitions"] == ["todo", "in_progress"]
+    assert data["tasks"]["3"]["status"] == "todo"
+    assert data["tasks"]["3"]["transitions"] == ["todo"]
+
+
+def test_cli_init_sidecar_write_creates_valid_file_and_refuses_overwrite(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+    sidecar_path = spec_dir / SIDECAR_NAME
+
+    code = validate_spec.main(
+        ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+    )
+    capsys.readouterr()
+
+    assert code == 0
+    assert sidecar_path.is_file()
+    raw = sidecar_path.read_text(encoding="utf-8")
+    assert raw.endswith("\n")
+    assert validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root) == []
+
+    code_again = validate_spec.main(
+        ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+    )
+    err_out = capsys.readouterr().out
+    assert code_again == 1
+    assert "exists" in err_out.lower() or "overwrite" in err_out.lower()
+
+
+def test_cli_init_sidecar_write_refuses_broken_symlink(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir)
+    missing_target = tmp_path / "does-not-exist.json"
+    _try_symlink(spec_dir / SIDECAR_NAME, missing_target)
+
+    code = validate_spec.main(
+        ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1
+    assert "symlink" in out.lower()
+    assert not missing_target.exists()
+
+
+@pytest.mark.parametrize(
+    ("include_tasks", "tasks_text"),
+    [
+        (False, None),
+        (
+            True,
+            "- [ ] 1. Duplicada A\n  - _Requisitos: 1.1_\n- [ ] 1. Duplicada B\n",
+        ),
+        (
+            True,
+            "- [ ] 1. Pai\n  - [ ] 1.1 Filho\n    - _Depende de: 1_\n",
+        ),
+    ],
+)
+def test_cli_init_sidecar_rejects_missing_or_invalid_tasks_md(
+    tmp_path: Path,
+    include_tasks: bool,
+    tasks_text: str | None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir, include_tasks=include_tasks, tasks_text=tasks_text)
+
+    code = validate_spec.main(
+        ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1
+    assert "USAGE ERROR" not in out
+    assert not (spec_dir / SIDECAR_NAME).exists()
+
+
+# --- CLI: --transition ---
+
+
+def test_cli_transition_dry_run_does_not_modify_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(spec_dir, tasks_text="- [ ] 1. Tarefa\n  - _Requisitos: 1.1_\n")
+    assert (
+        validate_spec.main(
+            ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    sidecar_path = spec_dir / SIDECAR_NAME
+    before = sidecar_path.read_text(encoding="utf-8")
+
+    code = validate_spec.main(
+        [
+            "--transition",
+            "specs/demo-feature",
+            "1",
+            "in_progress",
+            "--repo-root",
+            str(root),
+        ]
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert sidecar_path.read_text(encoding="utf-8") == before
+    updated = json.loads(out)
+    assert updated["tasks"]["1"]["status"] == "in_progress"
+    assert updated["tasks"]["1"]["transitions"] == ["todo", "in_progress"]
+
+
+def test_cli_transition_write_valid_chain_and_anti_deadlock_and_idempotency(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    tasks_path = spec_dir / "tasks.md"
+    _write_minimal_spec(
+        spec_dir,
+        tasks_text="- [ ] 1. Tarefa A\n  - _Requisitos: 1.1_\n- [ ] 2. Tarefa B\n",
+    )
+    assert (
+        validate_spec.main(
+            ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    sidecar_path = spec_dir / SIDECAR_NAME
+
+    # 1) todo -> in_progress while tasks.md still shows [ ] (anti-deadlock)
+    assert (
+        validate_spec.main(
+            [
+                "--transition",
+                "specs/demo-feature",
+                "1",
+                "in_progress",
+                "--write",
+                "--repo-root",
+                str(root),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    data = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert data["tasks"]["1"]["status"] == "in_progress"
+    assert data["tasks"]["1"]["transitions"] == ["todo", "in_progress"]
+
+    # Complete step 1 in tasks.md before checking strict idempotency
+    tasks_path.write_text(
+        "- [-] 1. Tarefa A\n  - _Requisitos: 1.1_\n- [ ] 2. Tarefa B\n", encoding="utf-8"
+    )
+    # Idempotency: in_progress -> in_progress does not duplicate transition
+    assert (
+        validate_spec.main(
+            [
+                "--transition",
+                "specs/demo-feature",
+                "1",
+                "in_progress",
+                "--write",
+                "--repo-root",
+                str(root),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    data = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert data["tasks"]["1"]["transitions"] == ["todo", "in_progress"]
+
+    # 2) in_progress -> todo (explicit rollback), with tasks.md still [-] (anti-deadlock)
+    assert (
+        validate_spec.main(
+            [
+                "--transition",
+                "specs/demo-feature",
+                "1",
+                "todo",
+                "--write",
+                "--repo-root",
+                str(root),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    data = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert data["tasks"]["1"]["status"] == "todo"
+    assert data["tasks"]["1"]["transitions"] == ["todo", "in_progress", "todo"]
+
+    # 3) todo -> in_progress while tasks.md is already [-] (anti-deadlock reverse order)
+    assert (
+        validate_spec.main(
+            [
+                "--transition",
+                "specs/demo-feature",
+                "1",
+                "in_progress",
+                "--write",
+                "--repo-root",
+                str(root),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    # 4) in_progress -> done after tasks.md already flipped to [x]
+    tasks_path.write_text(
+        "- [x] 1. Tarefa A\n  - _Requisitos: 1.1_\n- [ ] 2. Tarefa B\n", encoding="utf-8"
+    )
+    assert (
+        validate_spec.main(
+            [
+                "--transition",
+                "specs/demo-feature",
+                "1",
+                "done",
+                "--write",
+                "--repo-root",
+                str(root),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    data = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert data["tasks"]["1"]["status"] == "done"
+    assert data["tasks"]["1"]["transitions"] == [
+        "todo",
+        "in_progress",
+        "todo",
+        "in_progress",
+        "done",
+    ]
+    assert validate_spec.validate_spec_dir(spec_dir, "specs/demo-feature", root=root) == []
+
+
+def test_cli_transition_keeps_strict_parity_on_other_tasks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(
+        spec_dir,
+        tasks_text="- [ ] 1. Tarefa A\n  - _Requisitos: 1.1_\n- [ ] 2. Tarefa B\n",
+    )
+    assert (
+        validate_spec.main(
+            ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    # Flip task 2 out-of-band without updating sidecar
+    (spec_dir / "tasks.md").write_text(
+        "- [ ] 1. Tarefa A\n  - _Requisitos: 1.1_\n- [x] 2. Tarefa B\n", encoding="utf-8"
+    )
+    sidecar_path = spec_dir / SIDECAR_NAME
+    before = sidecar_path.read_text(encoding="utf-8")
+
+    code = validate_spec.main(
+        [
+            "--transition",
+            "specs/demo-feature",
+            "1",
+            "in_progress",
+            "--write",
+            "--repo-root",
+            str(root),
+        ]
+    )
+    out = capsys.readouterr().out
+
+    assert code == 1
+    assert "task 2" in out
+    assert sidecar_path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize(
+    ("initial_state", "task_id", "target_status"),
+    [
+        (" ", "1", "done"),
+        ("x", "1", "todo"),
+        ("x", "1", "in_progress"),
+        (" ", "999", "in_progress"),
+        (" ", "1", "blocked"),
+    ],
+)
+def test_cli_transition_rejects_invalid_requests_without_writing(
+    tmp_path: Path,
+    initial_state: str,
+    task_id: str,
+    target_status: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, spec_dir = _make_repo(tmp_path)
+    _write_minimal_spec(
+        spec_dir,
+        tasks_text=f"- [{initial_state}] 1. Tarefa\n  - _Requisitos: 1.1_\n",
+    )
+    assert (
+        validate_spec.main(
+            ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    sidecar_path = spec_dir / SIDECAR_NAME
+    before = sidecar_path.read_text(encoding="utf-8")
+
+    code = validate_spec.main(
+        [
+            "--transition",
+            "specs/demo-feature",
+            task_id,
+            target_status,
+            "--write",
+            "--repo-root",
+            str(root),
+        ]
+    )
+    capsys.readouterr()
+
+    assert code == 1
+    assert sidecar_path.read_text(encoding="utf-8") == before
+
+
+def test_cli_transition_rejects_missing_sidecar_hash_mismatch_and_max_transitions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 1) Missing sidecar
+    root1, spec1 = _make_repo(tmp_path / "c1")
+    _write_minimal_spec(spec1, tasks_text="- [ ] 1. Tarefa\n  - _Requisitos: 1.1_\n")
+    assert (
+        validate_spec.main(
+            [
+                "--transition",
+                "specs/demo-feature",
+                "1",
+                "in_progress",
+                "--write",
+                "--repo-root",
+                str(root1),
+            ]
+        )
+        == 1
+    )
+    capsys.readouterr()
+    assert not (spec1 / SIDECAR_NAME).exists()
+
+    # 2) Hash mismatch
+    root2, spec2 = _make_repo(tmp_path / "c2")
+    _write_minimal_spec(spec2, tasks_text="- [ ] 1. Original\n  - _Requisitos: 1.1_\n")
+    assert (
+        validate_spec.main(
+            ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root2)]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    (spec2 / "tasks.md").write_text("- [ ] 1. Alterada\n  - _Requisitos: 1.1_\n", encoding="utf-8")
+    before2 = (spec2 / SIDECAR_NAME).read_text(encoding="utf-8")
+    code2 = validate_spec.main(
+        [
+            "--transition",
+            "specs/demo-feature",
+            "1",
+            "in_progress",
+            "--write",
+            "--repo-root",
+            str(root2),
+        ]
+    )
+    out2 = capsys.readouterr().out
+    assert code2 == 1
+    assert "taskHash" in out2
+    assert (spec2 / SIDECAR_NAME).read_text(encoding="utf-8") == before2
+
+    # 3) Exceeds MAX_SIDECAR_TRANSITIONS (32)
+    root3, spec3 = _make_repo(tmp_path / "c3")
+    _write_minimal_spec(spec3, tasks_text="- [-] 1. Loop\n  - _Requisitos: 1.1_\n")
+    tasks3 = validate_spec.parse_tasks((spec3 / "tasks.md").read_text(encoding="utf-8"))
+    maxed = ["todo", "in_progress"] * 16  # len == 32, ends in in_progress
+    _write_sidecar(
+        spec3,
+        _valid_sidecar(
+            "demo-feature",
+            tasks3,
+            status_overrides={"1": "in_progress"},
+            transitions_overrides={"1": maxed},
+        ),
+    )
+    before3 = (spec3 / SIDECAR_NAME).read_text(encoding="utf-8")
+    code3 = validate_spec.main(
+        [
+            "--transition",
+            "specs/demo-feature",
+            "1",
+            "done",
+            "--write",
+            "--repo-root",
+            str(root3),
+        ]
+    )
+    out3 = capsys.readouterr().out
+    assert code3 == 1
+    assert "32" in out3
+    assert (spec3 / SIDECAR_NAME).read_text(encoding="utf-8") == before3
