@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** P5
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3 (`SKILL.md` 4475 B, `STRUCTURE VALID`, ADR-0014)
-- **Em andamento:** revisão independente (`code-reviewer` + `security-auditor`)
-- **Bloqueios e anti-loop:** nenhum (aguarda selagem humana da tarefa 4 e fila de PRs da #32 para tarefa 5)
-- **Próximo passo:** concluir revisão independente, publicar branch `feat/spec-state-sidecar` e pausar em `WAITING_HUMAN` na tarefa 4 até selagem de `harness/baseline.json` e fechamento da fila da #32
+- **Concluído:** Gate 1, Gate 2, Gate 3, tarefa 1, tarefa 2, tarefa 3, revisão independente (`code-reviewer`: `VEREDITO: PASS`; `security-auditor`: `VEREDITO: PASS`)
+- **Em andamento:** `WAITING_HUMAN` — tarefa 4 (`- _Executor: humano_`: selagem de `harness/baseline.json`) e fila de PRs da issue #32
+- **Bloqueios e anti-loop:** nenhum
+- **Próximo passo:** aguardar aviso do merge da #32 -> fazer `git merge origin/main`, conferir numeração do ADR, selagem humana de `harness/baseline.json` (tarefa 4), bump SemVer/`CHANGELOG.md` + `verify.py` completo (tarefa 5) e abertura do PR
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` | human=`approved` — `SPEC VALID: specs/spec-state-sidecar`
 - [x] Gate 2 (Design): sensor=`pass` | human=`approved` — `SPEC VALID` + parecer externo `APROVADO COM AJUSTES` (4 ajustes incorporados)
 - [x] Gate 3 (Tasks): sensor=`pass` | human=`approved` — `SPEC VALID: specs/spec-state-sidecar` + `verify.py --fast` verde
-- [ ] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify` verde + `git diff --stat` relido + `VEREDITO: PASS` dos revisores independentes
+- [ ] Gate 4 (Implement): sensor=`waiting` | human=`waiting` — `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`); aguarda selagem humana da tarefa 4 e tarefa 5 pós-fila #32
 
 ## Recall (Decisões Recentes)
 
