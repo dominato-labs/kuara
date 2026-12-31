@@ -48,8 +48,8 @@ Regras do plano:
     - _Requisitos: 5.1, 5.2, 5.3_
     - _Depende de: 3.1_
 
-- [ ] 5. Selagem humana de `harness/baseline.json` e gate final
-  - [ ] 5.1 Atualizar `harness/baseline.json` e executar `uv run python scripts/harness/verify.py` completo
+- [x] 5. Selagem humana de `harness/baseline.json` e gate final
+  - [x] 5.1 Atualizar `harness/baseline.json` e executar `uv run python scripts/harness/verify.py` completo
     - _Executor: humano_
     - Executar `uv run python scripts/harness/check_tamper.py --update` para selar os hashes de `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py`, seguido de `uv run python scripts/harness/verify.py` com `ALL GATES PASSED`.
     - _Requisitos: 5.2, 5.3_

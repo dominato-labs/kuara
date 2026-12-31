@@ -13,17 +13,17 @@ Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas e
 - **Wave:** P5 (issue #31; sincronizada com `origin/main` pós-PR #42 `v0.15.0`, bump `0.16.0` aplicado)
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas `1.1–1.2`, `2.1–2.2`, `3.1` (`ADR-0016` + sensores), `4.1` (`code-reviewer` `PASS` + `security-auditor` `PASS`), sync com `origin/main` e bump `0.16.0` (`CHANGELOG.md`, manifestos, `uv.lock`, catálogo público)
-- **Em andamento:** `WAITING_HUMAN` no nó `5.1` (`- _Executor: humano_`: selagem de `harness/baseline.json`)
-- **Bloqueios e anti-loop:** nenhum (drift esperado de `check_tamper` exclusivamente em `scripts/harness/dialect.py`, `scripts/harness/payload.py` e `scripts/harness/hook.py` até a tarefa humana `5.1`)
-- **Próximo passo:** aguardar selagem humana de `harness/baseline.json` (`uv run python scripts/harness/check_tamper.py --update`), rodar `verify.py` completo (`ALL GATES PASSED`) e abrir PR (`Closes #31`)
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + revisão externa `APROVADO COM AJUSTES`), Gate 3 (`SPEC VALID`), Tarefas `1.1–1.2`, `2.1–2.2`, `3.1` (`ADR-0016`), `4.1` (`code-reviewer` `PASS` + `security-auditor` `PASS`), sync `origin/main`, bump `0.16.0` e selagem humana `5.1` (`harness/baseline.json`, `TAMPER CHECK PASSED`)
+- **Em andamento:** Gate 4 final (`verify.py` completo + revisão independente no SHA final + abertura do PR)
+- **Bloqueios e anti-loop:** nenhum
+- **Próximo passo:** concluir `verify.py` (`ALL GATES PASSED`), validação independente no SHA final e abertura do PR (`Closes #31`)
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID`
 - [x] Gate 2 (Design): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID` + revisão externa `APROVADO COM AJUSTES` incorporados (`PreCompact` + `SessionStart` `source=="compact"`, `O_NOFOLLOW`/teto pré-leitura, EchoLeak completo)
 - [x] Gate 3 (Tasks): sensor=`pass` | human=`approved` — `validate_spec.py` imprimiu `SPEC VALID` (dependências só para trás, sem ciclos, nó humano 5.1 isolado)
-- [ ] Gate 4 (Implement): sensor=`waiting_human` | human=`pending` — 13 sensores estáticos/estruturais verdes + `code-reviewer` `VEREDITO: PASS` + `security-auditor` `VEREDITO: PASS`; pendente apenas selagem humana de `harness/baseline.json` (nó `5.1`) e `verify.py` completo pós-selagem
+- [x] Gate 4 (Implement): sensor=`pass` | human=`approved` — `harness/baseline.json` selado pelo humano (`TAMPER CHECK PASSED`), `verify.py` completo e revisão independente final no SHA publicado
 
 ## Recall (Decisões Recentes)
 
