@@ -6,11 +6,12 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 
 | Tipo de Issue | Padrão | Exemplo |
 | :--- | :--- | :--- |
-| Feature / melhoria / tarefa | `<tipo>(<escopo>): <resumo claro> [PREFIXO-XXX]` (ID opcional) | `feat(auth): adicionar rotação de refresh token [SEC-014]` |
-| Bug (interno ou externo) | `fix(<escopo>): <resumo objetivo>` (sem ID de roadmap) | `fix(parser): rejeitar caminho relativo fora da raiz` |
-| Documentação / manutenção | `<tipo>(<escopo>): <resumo claro> [PREFIXO-XXX]` (ID opcional) | `docs(catalog): atualizar contagem de skills` |
+| Feature / melhoria / tarefa | `<tipo>(<escopo>): <descrição objetiva>` | `feat(auth): adicionar rotação de refresh token` |
+| Bug (interno ou externo) | `fix(<escopo>): <resumo objetivo>` | `fix(parser): rejeitar caminho relativo fora da raiz` |
+| Documentação / manutenção | `<tipo>(<escopo>): <descrição objetiva>` | `docs(catalog): atualizar contagem de skills` |
 
 - Tipos recomendados (Conventional Commits): `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `security`.
+- **Sem prefixos/IDs manuais no título:** não adicione códigos manuais como `[KUA-UI-01]` ou `[SAU-062]` no título; adote o `#N` nativo do tracker como único identificador. Quando houver agrupamento de épico/onda (ex.: `Onda P4`), registre no corpo (`## Planejamento de Onda`) ou em Labels/Milestones.
 - Issues abertas por contribuidores externos fora desse padrão **não são rejeitadas** apenas pelo título: normalize o título durante a triagem humana mantendo o contexto original no corpo.
 
 ## Corpo Padrão em Quatro Seções
@@ -40,7 +41,7 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 
 ## Encaixe no Roadmap
 
-- **ID estável:** `<PREFIXO-XXX>` (opcional)
+- **Agrupamento (Épico/Onda):** <ex.: `Onda P4` ou Milestone — opcional, nunca no título>
 - **Fase/Dependências:** <fase e issues bloqueadoras ou dependentes>
 - **Prioridade:** <P0 | P1 | P2 | P3>
 - **Risco declarado:** <baixo | médio | alto — integrável à política de risco de release quando existir>
@@ -81,7 +82,7 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 
 ## Encaixe no Roadmap
 
-- **Fase/Dependências:** <opcional — sem ID de roadmap no título>
+- **Fase/Dependências:** <opcional — sem ID manual no título>
 - **Prioridade:** <P0 | P1 | P2 | P3>
 - **Risco declarado:** <baixo | médio | alto>
 ```
@@ -108,8 +109,8 @@ Bloco compacto e **opcional** (recomendado para backlogs paralelizáveis em time
 
 | Label baseline | Uso | Observação |
 | :--- | :--- | :--- |
-| `bug` | Defeito ou regressão reproduzível | Título `fix(<escopo>): ...` sem ID de roadmap |
-| `enhancement` | Nova funcionalidade, melhoria ou tarefa planejada | Título `<tipo>(<escopo>): ... [PREFIXO-XXX]` |
+| `bug` | Defeito ou regressão reproduzível | Título `fix(<escopo>): ...` sem IDs manuais |
+| `enhancement` | Nova funcionalidade, melhoria ou tarefa planejada | Título `<tipo>(<escopo>): ...` sem IDs manuais |
 | `triage` | Aguardando validação e aprovação humana inicial | Obrigatória para novas issues externas |
 | `backlog` | Triada, aprovada e priorizada para execução futura | Transição somente após aprovação humana |
 

@@ -33,7 +33,7 @@ Remova ou mascare antes de enviar qualquer texto para issue pública:
 
 ## Busca, Deduplicação e Fonte Única da Verdade
 
-1. Pesquise issues abertas e fechadas recentemente por título, escopo, sintoma ou `[PREFIXO-XXX]`.
+1. Pesquise issues abertas e fechadas recentemente por título, escopo, sintoma, `#N` ou label/milestone.
 2. Se já existir issue equivalente, comente na existente com a nova evidência sanitizada em vez de duplicar.
 3. Mantenha o **GitHub como fonte única da verdade** do backlog: não crie cópias paralelas em planilhas ou arquivos soltos.
 4. Registre investigações, decisões de escopo e notas técnicas como **comentários na própria issue** (sanitizados).
