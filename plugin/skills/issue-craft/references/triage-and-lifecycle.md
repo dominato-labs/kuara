@@ -38,6 +38,15 @@ Remova ou mascare antes de enviar qualquer texto para issue pública:
 3. Mantenha o **GitHub como fonte única da verdade** do backlog: não crie cópias paralelas em planilhas ou arquivos soltos.
 4. Registre investigações, decisões de escopo e notas técnicas como **comentários na própria issue** (sanitizados).
 
+## Agrupamento em Ondas Paralelas (Opcional)
+
+Ao planejar ondas de execução paralela (seja com times humanos, múltiplas worktrees ou agentes coordenados):
+
+1. Agrupe na mesma onda apenas issues com **escopo disjunto**, dependências (`Bloqueada por` / `Desbloqueia`) resolvidas e elegibilidade `Sim`.
+2. Evite incluir na mesma onda duas issues que editem os mesmos **arquivos-ímã** (`CHANGELOG.md`, baselines/hashes, configurações centrais, schemas/contratos ou migrações).
+3. Limite cada onda a **no máximo `1 PR` tocando `critical_paths`** da política de release do repositório.
+4. Integre os PRs da onda em sequência, revalidando os gates do repositório após sincronizar cada branch com a `main`.
+
 ## Rastreabilidade `Issue <-> Spec <-> PR` e Fechamento
 
 - Quando a issue exigir planejamento Tier 2, referencie `specs/<feature>/` no corpo ou em comentário da issue, e cite `#NNN` na spec.

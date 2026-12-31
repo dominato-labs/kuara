@@ -44,6 +44,13 @@ Referência sob demanda carregada por `issue-craft` para padronizar títulos, co
 - **Fase/Dependências:** <fase e issues bloqueadoras ou dependentes>
 - **Prioridade:** <P0 | P1 | P2 | P3>
 - **Risco declarado:** <baixo | médio | alto — integrável à política de risco de release quando existir>
+
+## Planejamento de Onda (opcional)
+
+- **Dependências:** `Bloqueada por:` <`#NNN` ou `Nenhuma`> | `Desbloqueia:` <`#NNN` ou `Nenhuma`>
+- **Superfície e arquivos-ímã estimados:** <caminhos principais e arquivos compartilhados propensos a conflito, ex.: `CHANGELOG.md`, baselines/hashes, configs centrais, schemas/contratos, migrações>
+- **`critical_paths`:** <`Sim (<caminhos>)` | `Não` — recomenda-se no máximo `1 PR` em `critical_paths` por onda>
+- **Elegibilidade para onda paralela:** <`Sim` | `Não`> — **Restrições:** <ex.: sem sobreposição de arquivos-ímã ou executar isolada>
 ```
 
 ### 2. Bug Interno (Agente ou Mantenedor)
@@ -87,6 +94,15 @@ Para relatos externos OSS, **não bloqueie** a triagem pela ausência de commit 
 - **Comportamento atual versus esperado**.
 - **Versão/Ambiente** (SO, versão do runtime/pacote).
 - **`main @ <sha>` e `arquivo:linha`** são **opcionais** no relato inicial e podem ser adicionados na triagem interna.
+
+## Bloco Opcional: Planejamento de Onda
+
+Bloco compacto e **opcional** (recomendado para backlogs paralelizáveis em times humanos, múltiplas worktrees ou execução coordenada de agentes), preservando total compatibilidade retroativa com o corpo em quatro seções:
+
+- **Dependências (`Bloqueada por` / `Desbloqueia`):** explicita a ordem obrigatória entre issues antes de agendá-las na mesma onda.
+- **Superfície e arquivos-ímã estimados:** lista diretórios/arquivos principais e sinaliza **arquivos-ímã** propensos a conflito de merge (`CHANGELOG.md`, baselines/hashes, configurações centrais, schemas/contratos, migrações e manifestos).
+- **Sinalização de `critical_paths`:** indica se a entrega toca caminhos críticos definidos na política de release do repositório; recomenda-se **no máximo `1 PR` em `critical_paths` por onda**.
+- **Elegibilidade para onda paralela (`Sim` / `Não` + restrições):** declara se a issue pode correr em paralelo com outras entregas disjuntas ou se exige execução isolada/sequencial.
 
 ## Taxonomia Baseline de Labels e GitHub Issue Types
 
