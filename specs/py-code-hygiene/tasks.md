@@ -20,7 +20,7 @@
   - _Requisitos: 4.1, 4.2, 4.3, 4.4_
   - _Depende de: 2_
 
-- [ ] 4. Executar verificação completa e auditar perímetro sem tocar arquivos protegidos ou da onda paralela
+- [x] 4. Executar verificação completa e auditar perímetro sem tocar arquivos protegidos ou da onda paralela
   - Executar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`) e confirmar via `git diff --stat` que nenhum arquivo protegido (`harness/baseline.json`, `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml`, `.agents/hooks.json`) nem arquivo da onda paralela `#10` (`contracts/`, `harness.toml`, `CHANGELOG.md`) foi modificado.
   - Demo/Verificação: `uv run python scripts/harness/verify.py`
   - _Requisitos: 1.5, 5.4_
