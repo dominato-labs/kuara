@@ -576,6 +576,48 @@ def _collect_functions_cc(source: str) -> list[tuple[str, int]]:
     return results
 
 
+def test_claude_lifecycle_events_extract_metadata() -> None:
+    compact_ev = payload.parse(
+        "claude",
+        "pre-compact",
+        json.dumps({"session_id": "s-cmp", "cwd": "/workspace/repo", "trigger": "manual"}),
+    )
+    assert compact_ev.agent == "claude"
+    assert compact_ev.event == "pre-compact"
+    assert compact_ev.session_id == "s-cmp"
+    assert compact_ev.cwd == "/workspace/repo"
+    assert compact_ev.compact_trigger == "manual"
+
+    loaded_ev = payload.parse(
+        "claude",
+        "instructions-loaded",
+        json.dumps(
+            {
+                "session_id": "s-ins",
+                "cwd": "/workspace/repo",
+                "file_path": ".claude/rules/core/security.md",
+                "memory_type": "Project",
+                "load_reason": "session_start",
+            }
+        ),
+    )
+    assert loaded_ev.agent == "claude"
+    assert loaded_ev.event == "instructions-loaded"
+    assert loaded_ev.session_id == "s-ins"
+    assert loaded_ev.cwd == "/workspace/repo"
+    assert loaded_ev.file_path == ".claude/rules/core/security.md"
+    assert loaded_ev.memory_type == "Project"
+    assert loaded_ev.load_reason == "session_start"
+
+    ss_ev = payload.parse(
+        "claude",
+        "session-start",
+        json.dumps({"session_id": "s-cmp", "source": "compact"}),
+    )
+    assert ss_ev.session_id == "s-cmp"
+    assert ss_ev.session_source == "compact"
+
+
 def test_payload_functions_cyclomatic_complexity_within_limit() -> None:
     payload_path = Path(__file__).resolve().parents[2] / "scripts" / "harness" / "payload.py"
     source = payload_path.read_text(encoding="utf-8")
