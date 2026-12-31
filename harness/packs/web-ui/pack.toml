@@ -21,4 +21,4 @@ hint = "Corrija as violacoes de CSS, design tokens DTCG ou acessibilidade WCAG e
 group = "stack"
 fast = true
 timeout = 180
-requires_glob = "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*tokens*.json"
+requires_glob = "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.astro, **/*tokens*.json"

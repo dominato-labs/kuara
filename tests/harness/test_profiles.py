@@ -318,7 +318,10 @@ def test_web_ui_rule_states_wcag_contrast_ratios() -> None:
     text = (PACKS_DIR / "web-ui" / "rules" / "ui_ux_design.md").read_text(encoding="utf-8")
 
     assert fields["trigger"] == "glob"
-    assert fields["globs"] == "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue"
+    assert fields["globs"] == (
+        "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, "
+        "**/*.svelte, **/*.astro, **/*tokens*.json"
+    )
     assert "WCAG 2.2" in text
     assert "4.5:1" in text
     assert "3:1" in text
@@ -486,7 +489,10 @@ def test_web_ui_rule_preserves_all_floors_and_adds_visual_craft_bridge() -> None
     assert problems == []
     assert len(path.read_bytes()) < MAX_RULE_BYTES
     assert fields["trigger"] == "glob"
-    assert fields["globs"] == "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue"
+    assert fields["globs"] == (
+        "**/*.html, **/*.css, **/*.tsx, **/*.jsx, **/*.vue, "
+        "**/*.svelte, **/*.astro, **/*tokens*.json"
+    )
 
     required_floors_and_bridge = (
         "24x24",
