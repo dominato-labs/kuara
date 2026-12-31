@@ -92,6 +92,8 @@ def test_skill_no_py_and_no_forbidden_references() -> None:
     forbidden = (
         "MANAGER_" + "MEMORY.md",
         "Open" + "Bot",
+        "openbot-" + "runtime-overlay",
+        "start_" + "task",
         "knowledge-" + "gap",
         "deep-" + "research",
         "{" + "{",
@@ -101,11 +103,29 @@ def test_skill_no_py_and_no_forbidden_references() -> None:
 
 
 def test_skill_title_format_rules() -> None:
-    """Requisito 2.1: formato Conventional Commits para features e bugs sem ID de roadmap."""
+    """Requisito 2.1: formato Conventional Commits sem prefixos/IDs manuais."""
     bundle = _bundle_text()
-    assert "<tipo>(<escopo>): <resumo claro> [PREFIXO-XXX]" in bundle
+    assert "<tipo>(<escopo>): <descrição objetiva>" in bundle
     assert "fix(<escopo>): <resumo objetivo>" in bundle
-    assert "sem ID de roadmap" in bundle
+    assert "[PREFIXO-XXX]" not in bundle
+
+
+def test_skill_titles_forbid_manual_ids_and_use_native_tracker_id() -> None:
+    """Titulos usam apenas tipo(escopo): descricao objetiva, sem IDs manuais, com #N nativo."""
+    skill_text = _skill_text()
+    templates_text = REF_TEMPLATES.read_text(encoding="utf-8")
+
+    for label, text in (("SKILL.md", skill_text), ("issue-templates.md", templates_text)):
+        low = text.lower()
+        assert "ids manuais" in low, f"{label} must forbid manual IDs in titles"
+        assert "#n" in low, f"{label} must adopt native #N tracker identifier"
+        assert "planejamento de onda" in low, f"{label} must direct wave grouping to body"
+        assert "labels" in low and "milestones" in low, (
+            f"{label} must allow epic/wave grouping via Labels/Milestones"
+        )
+
+    assert "[KUA-UI-01]" in templates_text or "[SAU-062]" in templates_text
+    assert "Onda P4" in templates_text
 
 
 def test_skill_external_title_normalization() -> None:
@@ -201,6 +221,54 @@ def test_skill_traceability_and_regression_closure() -> None:
     assert "regressão" in low
     assert "falhou antes" in low
     assert "asserç" in low
+
+
+def test_skill_wave_planning_block_optional_and_runtime_agnostic() -> None:
+    """Bloco opcional Planejamento de Onda: dependencias, arquivos-ima e agnostico."""
+    skill_text = _skill_text()
+    templates_text = REF_TEMPLATES.read_text(encoding="utf-8")
+    lifecycle_text = REF_LIFECYCLE.read_text(encoding="utf-8")
+    bundle = _bundle_text()
+    bundle_low = bundle.lower()
+
+    # Present in SKILL.md (compact) and templates (full optional block).
+    assert "Planejamento de Onda" in skill_text
+    assert "## Planejamento de Onda" in templates_text
+    assert "opcional" in skill_text.lower()
+    assert "opcional" in templates_text.lower()
+
+    # Required fields in the Wave Planning block.
+    assert "Bloqueada por" in templates_text
+    assert "Desbloqueia" in templates_text
+    assert "arquivos-ímã" in bundle_low
+    assert "CHANGELOG.md" in templates_text
+    assert "critical_paths" in skill_text
+    assert "critical_paths" in templates_text
+    assert "1 PR" in bundle
+    assert "Elegibilidade" in templates_text
+    assert "Sim" in templates_text and "Não" in templates_text
+    assert "restriç" in templates_text.lower()
+
+    # Grouping guidance in triage-and-lifecycle.md.
+    lifecycle_low = lifecycle_text.lower()
+    assert "onda" in lifecycle_low
+    assert "disjunt" in lifecycle_low
+    assert "arquivos-ímã" in lifecycle_low
+    assert "critical_paths" in lifecycle_text
+
+    # Strictly runtime-agnostic (case-insensitive check for runtime-coupled terms).
+    runtime_coupled = (
+        "open" + "bot",
+        "openbot-" + "runtime-overlay",
+        "manager_" + "memory.md",
+        "start_" + "task",
+        "cgroup",
+        "pids_limit",
+    )
+    for token in runtime_coupled:
+        assert token not in bundle_low, (
+            f"runtime-coupled term found in issue-craft bundle: {token!r}"
+        )
 
 
 def _strip_yaml_comment(line: str) -> str:
