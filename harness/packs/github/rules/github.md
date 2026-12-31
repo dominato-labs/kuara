@@ -22,6 +22,13 @@ Regras específicas do projeto para edição de arquivos em `.github/workflows/`
 - **Anti-bypass de ruleset:** não use `on.pull_request.paths` ou `paths-ignore` em workflows que fornecem `required_checks`, e evite duplicar `ci.yml` em `push/main` quando o repositório usa fluxo exclusivo via PR.
 - Valide localmente com o gate `github-workflows-lint` (`harness/packs/github/scripts/check_github_workflows.py`).
 
+### Release automática (opt-in)
+
+- **Template e adoção:** copie `harness/packs/github/templates/workflows/release.yml` manualmente para `.github/workflows/release.yml` (opt-in).
+- **Modos publicado e rascunho:** ajuste `RELEASE_DEFAULT_DRAFT` no `env:` do job (`"false"` publica direto; `"true"` cria rascunho) ou informe `draft: true` via `workflow_dispatch`; versões com sufixo `-` recebem `--prerelease`.
+- **Idempotência:** a listagem autenticada de releases (incluindo rascunhos) evita duplicatas em no-op (`exit 0`); tag existente sem Release publica apenas a Release (`--verify-tag`); somente `HTTP 404` cria a tag anotada via API (outros erros falham).
+- **Limites do `GITHUB_TOKEN`:** tags criadas com `GITHUB_TOKEN` não disparam outros workflows `on: push: tags`; além disso, **Tag Rulesets** que exijam assinatura verificada ou bloqueiem o bot fazem a criação da tag falhar.
+
 ## Skills Relacionadas
 
 - Carregue `pipeline-ci-cd` ao criar, refatorar ou auditar workflows `.github/workflows/*.yml`, `.github/actions/**/action.yml`, ambientes GitHub, GitHub App tokens cross-repo ou orçamento FinOps 2026.

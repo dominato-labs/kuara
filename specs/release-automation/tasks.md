@@ -8,7 +8,7 @@
   - Implementar `harness/policies/release/scripts/extract_release_notes.py` conforme o design.
   - **Verificação:** `uv run pytest tests/harness/test_release_notes.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 2. Workflow `release.yml`, template opt-in e documentação
+- [x] 2. Workflow `release.yml`, template opt-in e documentação
   - _Requisitos: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 3.3, 5.1_
   - _Depende de: 1_
   - Escrever primeiro `tests/harness/test_release_workflow.py` (lint `--strict-finops` com `0` violações no workflow e no template, gatilhos com `paths`, permissões por job, `concurrency` sem cancelamento, pin SHA-40, `persist-credentials: false`, ausência de `${{` em `run:` e de `secrets.`, ordem listagem `repos/$REPO/releases` -> `git/ref` -> tratamento exclusivo de `HTTP 404` -> `git/tags` -> `gh release create --verify-tag`, `--draft`, `--prerelease`, notas sobre limites do `GITHUB_TOKEN` nas docs, variáveis `RELEASE_NOTES_SCRIPT`/`RELEASE_DEFAULT_DRAFT`, docs citando template e modos).
