@@ -1,7 +1,7 @@
 # Progresso: frontmatter-budget-adr
 
 ## Estado Atual
-- **Fase:** Gate 4 (`Implement`) -> Verificação completa, revisão independente e `WAITING_HUMAN` (Tarefa 3: selagem de `harness/baseline.json`)
+- **Fase:** `WAITING_HUMAN` — Tarefa 3 (`- _Executor: humano_`: selagem de `harness/baseline.json` + abertura do PR `#19`)
 - **Worktree:** `/data/OpenBot/Workspaces/kuara/wt-frontmatter-budget-adr`
 - **Branch:** `feat/frontmatter-budget-adr` (base `main @ 5d8627b`, `v0.10.0`)
 - **Issue:** `dominato-labs/kuara#19`
@@ -10,7 +10,7 @@
 - [x] Gate 1 (`Specify`): `requirements.md` validado com `SPEC VALID`
 - [x] Gate 2 (`Design` + `## Segurança`): `design.md` validado com `SPEC VALID` + parecer do Bibliotecário (`APROVADO COM AJUSTES`, ajustes incorporados; avanço direto autorizado pelo dono)
 - [x] Gate 3 (`Tasks`): `tasks.md` validado com `SPEC VALID`
-- [ ] Gate 4 (`Implement`): Tarefas 1 e 2 concluídas; executando gates completos + `code-reviewer` + `security-auditor` antes do push e pausa `WAITING_HUMAN` (Tarefa 3)
+- [ ] Gate 4 (`Implement`): Tarefas 1 e 2 concluídas e commitadas; sensores verdes (exceto drift esperado de `harness/baseline.json` sobre `scripts/harness/check_structure.py`); `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`); branch enviada via `git push`; aguardando autorização humana para `check_tamper.py --update` e abertura do PR (`Closes #19`)
 
 ## Decisões Registradas
 - Numeração do ADR calibrada para `docs/adr/0011-web-ui-anti-slop-ux-workspaces-and-profile-budget.md` (`ADR-0010` já existe em `main @ 5d8627b`).
