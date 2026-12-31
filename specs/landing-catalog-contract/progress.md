@@ -14,10 +14,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
 - **Issue:** `dominato-labs/kuara#10`
-- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`SPEC VALID` + Bibliotecário `APROVADO COM AJUSTES` + aprovação humana explícita), sincronização com `origin/main` (`cbe8af1`) e redação de `tasks.md`
-- **Em andamento:** Validação do Gate 3 (`tasks.md`) e execução sequencial das tarefas de agente (`1.1`, `2.1`, `3.1`) via `implementer`
+- **Concluído:** Gate 1 (`SPEC VALID`), Gate 2 (`APPROVED`), Gate 3 (`SPEC VALID`) e Tarefa `1.1` (schema Draft 2020-12 + validador `stdlib-only` + 39 testes verdes)
+- **Em andamento:** Tarefa `2.1` (camada editorial PT-BR, gerador determinístico, `catalog.pt-BR.json` e sidecars `.sha256`)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Executar tarefa `1.1` via `implementer` (`Gemini Helium (High)`), validar `verify --fast` e fazer commit atômico
+- **Próximo passo:** Executar Tarefa `2.1` via `implementer` (`Gemini Helium (High)`), validar `verify --fast` e fazer commit atômico
 
 ## Gates
 
