@@ -89,3 +89,12 @@ group = "stack"
 fast = true
 timeout = 120
 requires_glob = "**/migrations/versions/*.py"
+
+[[gates]]
+name = "py-code-hygiene"
+command = ["python", "harness/packs/python/scripts/check_python_hygiene.py"]
+hint = "Corrija as violacoes estruturais AST reportadas em arquivo:linha ou isole a logica nova em helper coeso (marcadores # type-escape: / # lazy-import: exigem motivo >= 10 chars)."
+group = "stack"
+fast = true
+timeout = 120
+requires_glob = "**/*.py"

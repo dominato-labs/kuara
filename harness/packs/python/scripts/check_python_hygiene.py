@@ -341,7 +341,7 @@ def _run_git(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[byt
 
 
 def _resolve_commit_sha(root: Path, ref: str) -> str | None:
-    proc = _run_git(root, ["rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"])
+    proc = _run_git(root, ["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"])
     if proc.returncode != 0:
         return None
     sha = proc.stdout.decode("utf-8", errors="replace").strip()

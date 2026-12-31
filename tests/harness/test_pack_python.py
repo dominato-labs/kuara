@@ -2609,7 +2609,7 @@ def test_audit_subprocess_runner_uses_shell_false_and_audit_timeout_for_osv_scan
 # pack.toml & preserved stdlib-only scripts (TOOL-03)
 
 
-def test_python_pack_py_types_points_to_run_typecheck_and_preserves_9_gates() -> None:
+def test_python_pack_py_types_points_to_run_typecheck_and_preserves_10_gates() -> None:
     pack = config.load_pack(config.REPO_ROOT, "python")
     gate_names = tuple(g.name for g in pack.gates)
     assert gate_names == (
@@ -2622,6 +2622,7 @@ def test_python_pack_py_types_points_to_run_typecheck_and_preserves_9_gates() ->
         "py-test-integrity",
         "py-comments",
         "py-alembic",
+        "py-code-hygiene",
     )
 
     py_types = next(g for g in pack.gates if g.name == "py-types")
@@ -2631,6 +2632,16 @@ def test_python_pack_py_types_points_to_run_typecheck_and_preserves_9_gates() ->
     assert py_types.timeout == 300
     assert py_types.requires_glob == "**/*.py"
 
+    py_hygiene = next(g for g in pack.gates if g.name == "py-code-hygiene")
+    assert py_hygiene.command == (
+        "python",
+        "harness/packs/python/scripts/check_python_hygiene.py",
+    )
+    assert py_hygiene.group == "stack"
+    assert py_hygiene.fast is True
+    assert py_hygiene.timeout == 120
+    assert py_hygiene.requires_glob == "**/*.py"
+
 
 @pytest.mark.parametrize(
     ("gate_name", "script_name"),
@@ -2639,6 +2650,7 @@ def test_python_pack_py_types_points_to_run_typecheck_and_preserves_9_gates() ->
         ("py-test-integrity", "check_test_integrity.py"),
         ("py-comments", "verificar_comentarios.py"),
         ("py-alembic", "check_alembic_migrations.py"),
+        ("py-code-hygiene", "check_python_hygiene.py"),
     ],
 )
 def test_python_pack_stdlib_scripts_remain_intact_and_stdlib_only(

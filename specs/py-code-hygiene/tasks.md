@@ -6,7 +6,7 @@
   - Demo/Verificação: `uv run pytest tests/harness/test_check_python_hygiene.py -q && uv run python scripts/harness/verify.py --fast`
   - _Requisitos: 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 5.1, 5.2_
 
-- [ ] 2. Registrar `py-code-hygiene` no pack `python`, no catálogo e nos testes de contrato
+- [x] 2. Registrar `py-code-hygiene` no pack `python`, no catálogo e nos testes de contrato
   - Atualizar `tests/harness/test_profiles.py`, `tests/harness/test_pack_python.py` e `tests/harness/test_check_structure.py` para os `10` gates do pack `python` (incluindo `py-code-hygiene` com `fast = true`, `group = "stack"`, `timeout = 120`, `requires_glob = "**/*.py"` e validação `stdlib-only`).
   - Registrar `py-code-hygiene` em `harness/packs/python/pack.toml` e atualizar a linha do pack `python` em `docs/CATALOG.md`.
   - Demo/Verificação: `uv run pytest tests/harness/test_profiles.py tests/harness/test_pack_python.py tests/harness/test_check_structure.py -q && uv run python scripts/harness/verify.py --fast`
