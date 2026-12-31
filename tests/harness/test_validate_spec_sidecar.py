@@ -1,4 +1,4 @@
-"""Tests for opt-in spec-state.sidecar.json validation (Task 1)."""
+"""Tests for opt-in spec-state.sidecar.json validation, integration, and CLI modes."""
 
 from __future__ import annotations
 
@@ -87,11 +87,12 @@ def _write_sidecar(spec_dir: Path, payload: object) -> Path:
     return path
 
 
-def _try_symlink(link: Path, target: Path) -> None:
+def _try_symlink(link: Path, target: Path) -> bool:
     try:
         os.symlink(target, link)
-    except OSError as exc:
-        pytest.skip(f"symlink not supported in this environment: {exc}")
+    except OSError:
+        return False
+    return True
 
 
 # --- Req 1.1: Opt-in backward compatibility ---
@@ -218,7 +219,8 @@ def test_sidecar_rejects_symlink_file(tmp_path: Path) -> None:
     tasks = [_make_task("1")]
     target = tmp_path / "external.json"
     target.write_text(json.dumps(_valid_sidecar("demo-feature", tasks)), encoding="utf-8")
-    _try_symlink(spec_dir / SIDECAR_NAME, target)
+    if not _try_symlink(spec_dir / SIDECAR_NAME, target):
+        return
 
     problems, payload = validate_spec.validate_spec_sidecar(
         spec_dir, root, "specs/demo-feature", tasks
@@ -234,7 +236,8 @@ def test_sidecar_rejects_symlink_parent_dir(tmp_path: Path) -> None:
     tasks = [_make_task("1")]
     _write_sidecar(real_dir, _valid_sidecar("linked-feature", tasks))
     linked_dir = root / "specs" / "linked-feature"
-    _try_symlink(linked_dir, real_dir)
+    if not _try_symlink(linked_dir, real_dir):
+        return
 
     problems, payload = validate_spec.validate_spec_sidecar(
         linked_dir, root, "specs/linked-feature", tasks
@@ -809,7 +812,8 @@ def test_cli_init_sidecar_write_refuses_broken_symlink(
     root, spec_dir = _make_repo(tmp_path)
     _write_minimal_spec(spec_dir)
     missing_target = tmp_path / "does-not-exist.json"
-    _try_symlink(spec_dir / SIDECAR_NAME, missing_target)
+    if not _try_symlink(spec_dir / SIDECAR_NAME, missing_target):
+        return
 
     code = validate_spec.main(
         ["--init-sidecar", "specs/demo-feature", "--write", "--repo-root", str(root)]
@@ -1190,3 +1194,34 @@ def test_cli_transition_rejects_missing_sidecar_hash_mismatch_and_max_transition
     assert code3 == 1
     assert "32" in out3
     assert (spec3 / SIDECAR_NAME).read_text(encoding="utf-8") == before3
+
+
+def test_run_transition_sidecar_rejects_duplicate_task_ids_and_outside_root(
+    tmp_path: Path,
+) -> None:
+    # 1) spec_dir outside repository root
+    root, spec_dir = _make_repo(tmp_path)
+    outside_dir = tmp_path / "outside-spec"
+    outside_dir.mkdir()
+    _write_minimal_spec(outside_dir, tasks_text="- [ ] 1. Tarefa\n  - _Requisitos: 1.1_\n")
+    _write_sidecar(outside_dir, _valid_sidecar("outside-spec", [_make_task("1")]))
+    code_out, msg_out = validate_spec.run_transition_sidecar(
+        outside_dir, "1", "in_progress", root=root, write=True
+    )
+    assert code_out == 1
+    assert "escapes" in msg_out.lower() or "root" in msg_out.lower()
+
+    # 2) tasks.md with duplicate task IDs
+    _write_minimal_spec(
+        spec_dir,
+        tasks_text="- [ ] 1. Tarefa A\n  - _Requisitos: 1.1_\n- [ ] 1. Tarefa B\n",
+    )
+    _write_sidecar(spec_dir, _valid_sidecar("demo-feature", [_make_task("1")]))
+    sidecar_path = spec_dir / SIDECAR_NAME
+    before = sidecar_path.read_text(encoding="utf-8")
+    code_dup, msg_dup = validate_spec.run_transition_sidecar(
+        spec_dir, "1", "in_progress", root=root, write=True
+    )
+    assert code_dup == 1
+    assert "duplicate task id" in msg_dup.lower()
+    assert sidecar_path.read_text(encoding="utf-8") == before

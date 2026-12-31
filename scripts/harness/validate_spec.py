@@ -1508,11 +1508,17 @@ def run_transition_sidecar(
     if not spec_dir.is_dir():
         return 1, f"SPEC INVALID: {label} does not exist"
     if (
-        sidecar_path.is_symlink()
+        spec_dir.is_symlink()
+        or os.path.islink(spec_dir)
+        or sidecar_path.is_symlink()
         or os.path.islink(sidecar_path)
         or _has_symlink_between(root, sidecar_path)
     ):
         return 1, f"{where}: symlinked `{SPEC_SIDECAR_FILENAME}` or parent is not allowed"
+    try:
+        spec_dir.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return 1, f"{where}: path escapes repository root"
     if not sidecar_path.exists():
         return 1, f"{where}: `{SPEC_SIDECAR_FILENAME}` does not exist; run `--init-sidecar` first"
 
@@ -1530,6 +1536,9 @@ def run_transition_sidecar(
         tasks_text = read_document(tasks_path)
     except (OSError, UnicodeDecodeError):
         return 1, f"{tasks_where}: not valid UTF-8 text; save it as UTF-8"
+    tasks_problems = validate_tasks_text(tasks_text, None, tasks_where)
+    if tasks_problems:
+        return 1, "\n".join(tasks_problems)
     parsed_tasks = parse_tasks(tasks_text)
 
     read_problems, raw_obj = _read_checked_sidecar_json(sidecar_path, root, where)
