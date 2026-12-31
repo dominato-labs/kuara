@@ -559,7 +559,7 @@ summary = "Estrutura apps Streamlit em quatro camadas com cache correto e TTL, @
 problem_solved = "Evita vazamento de estado entre usuários, reruns lentos e falhas de memória em aplicações de dados interativas."
 when_to_use = "Use ao desenvolver, escalar ou testar painéis internos e ferramentas analíticas escritas em Streamlit."
 
-# --- Skills: web-apis (10) ---
+# --- Skills: web-apis (11) ---
 
 [skills.auth-bff-oauth]
 track_id = "web-apis"
@@ -623,6 +623,13 @@ name = "Padrões de Resiliência"
 summary = "Aplica timeout explícito, backoff exponencial com jitter, circuit breaker, bulkhead, outbox transacional, saga e anti-stampede."
 problem_solved = "Reduz cascatas de indisponibilidade, duplicação de eventos e sobrecarga em bancos ou caches sob falhas parciais."
 when_to_use = "Use ao integrar APIs externas, filas, Redis, webhooks ou transações distribuídas que precisem tolerar falhas."
+
+[skills.ux-ia-workspaces]
+track_id = "web-apis"
+name = "UX/IA para Workspaces Densos"
+summary = "Define contrato espacial em 2 Passes, colapso responsivo em 4 faixas, revisão humana ASI09 e padrões de formulários B2B com StickySaveBar."
+problem_solved = "Evita painéis congestionados, telas em branco no mobile, truncamento perigoso em saídas de IA e formulários longos difíceis de manter."
+when_to_use = "Use ao projetar ou revisar workspaces multi-painel, consoles operacionais, formulários extensos e aprovações assistidas por IA."
 
 [skills.verify-app]
 track_id = "web-apis"

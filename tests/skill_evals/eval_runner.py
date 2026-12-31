@@ -579,7 +579,7 @@ def export_promptfoo_config(cases_path: Path = DEFAULT_CASES_PATH) -> dict[str, 
             )
 
     return {
-        "description": "Kuara deterministic & empirical skill trigger suite (53 skills, CTX-04)",
+        "description": "Kuara deterministic & empirical skill trigger suite (54 skills, CTX-04)",
         "prompts": [
             "Decide whether Kuara skill '{{skill}}' applies to the user request: {{prompt}}"
         ],

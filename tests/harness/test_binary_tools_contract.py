@@ -394,9 +394,9 @@ def test_pyproject_has_zero_runtime_and_build_dependencies() -> None:
     assert data["build-system"]["requires"] == []
 
 
-def test_plugin_has_exactly_53_skills() -> None:
+def test_plugin_has_exactly_54_skills() -> None:
     skills = sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skills) == 53
+    assert len(skills) == 54
 
 
 def test_harness_has_exactly_three_pack_and_policy_layers() -> None:
