@@ -43,7 +43,7 @@
   - O dono autoriza e executa (ou autoriza explicitamente executar) `check_tamper.py --update` uma única vez para regravar os hashes de `scripts/harness/doctor.py` e `scripts/harness/fleet.py`.
   - **Verificação:** `uv run python scripts/harness/check_tamper.py`
 
-- [ ] 7. Gate completo e auditoria independente
+- [x] 7. Gate completo e auditoria independente
   - _Requisitos: 5.1, 5.2, 5.3_
   - _Depende de: 6_
   - Executar o gate completo, reler `git diff --stat origin/main` e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor` em contexto novo.

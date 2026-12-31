@@ -1,7 +1,7 @@
 # Progresso: release-automation
 
 ## Estado Atual
-- **Fase:** Gate 4 (`Implement`) — Tarefa 7 em andamento (`verify.py` completo e auditoria independente final)
+- **Fase:** Gate 4 (`Implement`) concluído — pronto para Pull Request (`Closes #35`)
 - **Worktree:** `wt-release-automation`
 - **Branch:** `feat/release-automation`
 - **Issue:** `#35`
@@ -10,7 +10,7 @@
 - [x] Gate 1 (`Specify`): `requirements.md` com `SPEC VALID`, aprovado pela sessão principal (governança permanente do dono)
 - [x] Gate 2 (`Design` + `## Segurança`): `design.md` com `SPEC VALID` + revisão externa de conhecimento (`APROVADO COM AJUSTES`, 3 ajustes incorporados como D8/D9 e critérios 2.2, 2.4, 2.6, 3.2) + aprovação pela sessão principal
 - [x] Gate 3 (`Tasks`): `tasks.md` com `SPEC VALID`, aprovado pela sessão principal
-- [ ] Gate 4 (`Implement`): Tarefas 1–6 concluídas (selagem humana de `harness/baseline.json` para `scripts/harness/doctor.py` e `scripts/harness/fleet.py` concluída com `TAMPER CHECK PASSED`); executando Tarefa 7 (`verify.py` completo e auditoria independente final).
+- [x] Gate 4 (`Implement`): Tarefas 1–7 concluídas, `verify.py` completo (`ALL GATES PASSED`, 16 gates) e auditoria independente final (`code-reviewer` + `security-auditor`, ambos `VEREDITO: PASS`).
 
 ## Decisões Registradas
 - Integração sequencial: `#22` mesclada em `origin/main` (`1938cac`, versão `0.11.0`); `origin/main` sincronizada via `git merge origin/main` (`97f529e`) e bump MINOR definido como `0.12.0`.
