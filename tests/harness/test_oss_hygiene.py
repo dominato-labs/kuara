@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -539,7 +538,6 @@ def test_config_validation_fails_closed_exit_2(
     assert err.strip() != ""
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink creation may require privileges")
 def test_config_and_denylist_reject_symlinks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -547,18 +545,36 @@ def test_config_and_denylist_reject_symlinks(
     root.mkdir()
     outside = tmp_path / "outside.toml"
     outside.write_text("[oss_hygiene]\n", encoding="utf-8")
-    (root / "oss-hygiene.toml").symlink_to(outside)
+    cfg_link = root / "oss-hygiene.toml"
+    try:
+        cfg_link.symlink_to(outside)
+    except OSError:
+        cfg_link.write_text("[oss_hygiene]\n", encoding="utf-8")
+        orig_is_symlink = Path.is_symlink
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: (
+                True
+                if self.name in ("oss-hygiene.toml", "oss-denylist.local")
+                else orig_is_symlink(self)
+            ),
+        )
 
     code, _out, err = _run_cli(monkeypatch, capsys, ["--root", str(root)])
     assert code == 2
     assert "symlink" in err.lower()
 
-    (root / "oss-hygiene.toml").unlink()
+    cfg_link.unlink()
     harness = root / ".harness"
     harness.mkdir()
     outside_deny = tmp_path / "deny.local"
     outside_deny.write_text("secret-codename-sym\n", encoding="utf-8")
-    (harness / "oss-denylist.local").symlink_to(outside_deny)
+    deny_link = harness / "oss-denylist.local"
+    try:
+        deny_link.symlink_to(outside_deny)
+    except OSError:
+        deny_link.write_text("secret-codename-sym\n", encoding="utf-8")
 
     code2, _out2, err2 = _run_cli(monkeypatch, capsys, ["--root", str(root)])
     assert code2 == 2
