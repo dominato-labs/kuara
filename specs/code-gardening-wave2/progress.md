@@ -1,6 +1,6 @@
 # Progresso: code-gardening-wave2
 
-- **Fase atual:** Gate 4 (Implement) — tarefas `1.1`, `1.2` e `1.3` concluídas; executando tarefa `1.4` (skill `code-gardening`)
+- **Fase atual:** Gate 4 (Implement) — tarefas `1.1..1.4` concluídas; executando tarefa `1.5` (`ADR-0017`)
 - **Branch:** `feat/code-gardening-wave2`
 - **Issue:** `#12`
 
