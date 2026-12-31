@@ -28,7 +28,7 @@
     "scripts/harness/init.py": "42c8d0a559cea259666eac6ec3d8d4ddb0fcfb3230503302d680f1d9736d7060",
     "scripts/harness/mcp_catalog.py": "cd04f4b85b67ce54fbeba19160bed3feb27d1d6eeb8c5d540c6f194cb20d3755",
     "scripts/harness/payload.py": "42688cf74fde2eea1b31b538ea31597c414dba739208a65c3183e9a909cb6b2d",
-    "scripts/harness/validate_spec.py": "f0bd1ea1cd7f55148bd0abdca23de612529a2cce07fb3f20d0b7fcf1ccc20962",
+    "scripts/harness/validate_spec.py": "5ae7effb2c586950faddeb9f6b2bc7f3c95ff77931a1ac208a29ae1e8ded68c1",
     "scripts/harness/verify.py": "25685bdd7f53365eeb621782fe815280c69eaba870ef513e8b00d0a85a567dff",
     "src/kuara/cli.py": "a294f55a80e0de9866b01e840ff62227ba231d27011732a7b4a6810b03bc9da3"
   },

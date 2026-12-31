@@ -7,6 +7,7 @@ Referência detalhada das fases `0` a `4`, critérios EARS, atomicidade de taref
 - **Com o kit local no repositório:** `python scripts/harness/validate_spec.py specs/<feature>`.
 - **Sem o kit local:** utilitário do plugin `../../../scripts/validate_spec.py` (ou `<pasta-desta-skill>/../../scripts/validate_spec.py`), por exemplo `python <pasta-desta-skill>/../../scripts/validate_spec.py specs/<feature>`.
 - **Resultado esperado:** `SPEC VALID`. Qualquer outra saída reprova o gate.
+- **Sidecar JSON opt-in:** specs que desejarem travar hash de tarefa e máquina de estados podem adotar `specs/<feature>/spec-state.sidecar.json` (detalhes na seção 8).
 - **Painel opcional (`spec-board-mcp`):** uso **estritamente opcional** — apenas quando o servidor `spec-board-mcp` estiver instalado e habilitado pelo humano no ambiente, o coordenador aciona `open_spec_board` na transição de cada Gate (`1` a `4`) para exibir o estado estruturado da spec. Se ausente, o fluxo executa integralmente pelos documentos e sensores CLI sem erro nem degradação funcional, sem jamais criar ou editar arquivos de configuração MCP (`MCP09`).
 
 ## 2. Fase 0 — Preparação
@@ -71,3 +72,27 @@ Referência detalhada das fases `0` a `4`, critérios EARS, atomicidade de taref
 - [ ] `verify --fast` verde entre tarefas e `verify` completo verde no fim
 - [ ] Nenhum arquivo fora do escopo e nenhum gate afrouxado
 - [ ] Revisão feita em contexto independente do autor
+
+## 8. Sidecar JSON Opt-in (`spec-state.sidecar.json`)
+
+Derivado de `spec-state.v1`, o arquivo opcional `specs/<feature>/spec-state.sidecar.json` reforça a integridade das tarefas de `tasks.md` sem quebrar specs sem sidecar nem consumidores de `spec-state.v1` (como `packages/spec-board-mcp/`).
+
+### Esquema fechado (`spec-state-sidecar.v1`)
+
+Nenhuma chave desconhecida ou campo de texto livre é aceito na raiz ou em cada tarefa:
+
+- **Raiz:** `schemaVersion` (inteiro exato `1`), `kind` (`"spec-state-sidecar.v1"`), `feature` (kebab-case igual ao nome da pasta `specs/<feature>/`) e `tasks` (objeto indexado por ID de tarefa).
+- **Por tarefa (`tasks[id]`):** `status` (`"todo"`, `"in_progress"` ou `"done"`), `taskHash` (`sha256:<64-hex>` normalizado sobre a definição em `tasks.md`, independente do marcador de checkbox) e `transitions` (lista não vazia com até `32` estados, iniciada em `"todo"` e terminada em `status`).
+
+### Máquina de estados e rejeições
+
+- **Transições permitidas:** `todo -> in_progress`, `in_progress -> done` e rollback explícito `in_progress -> todo`.
+- **Rejeições (`exit 1`):** salto direto `todo -> done`, regressão saindo de `done`, estados consecutivos repetidos, divergência de `taskHash`, IDs faltantes ou extras em relação a `tasks.md`, divergência entre `status` do sidecar e checkbox de `tasks.md`, `feature` divergente, symlink, escape da raiz do repositório, arquivo `> 65536` bytes, JSON inválido/com chaves duplicadas ou padrão de segredo detectado.
+
+### Comandos CLI
+
+- **Inicializar a partir de `tasks.md` (dry-run por padrão):**
+  `python scripts/harness/validate_spec.py --init-sidecar <spec-dir> [--write] [--repo-root DIR]`
+- **Registrar transição validada (recusa saltos inválidos ou `taskHash` divergente sem gravar):**
+  `python scripts/harness/validate_spec.py --transition <spec-dir> <task-id> <status> [--write] [--repo-root DIR]`
+- **Saída JSON (`--json`):** preserva todos os campos de `spec-state.v1` e adiciona `sidecar: {present, valid, path}`.
