@@ -2004,7 +2004,7 @@ def _has_mcp_servers_key(obj: object) -> bool:
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
     expected_url = "https://github.com/dominato-labs/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.9.0"
+    expected_version = "0.10.0"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
@@ -2346,13 +2346,14 @@ def test_check_project_rules_parity_detects_mirror_drift(tmp_path: Path) -> None
     assert any(".harness/project/product.md" in e for e in cs.check_all(synced))
 
 
-def test_catalog_doc_lists_all_9_python_gates() -> None:
+def test_catalog_doc_lists_all_10_python_gates() -> None:
     import tomllib
 
     python_pack = config.load_pack(cs.REPO_ROOT, "python")
     expected_gates = [gate.name for gate in python_pack.gates]
-    assert len(expected_gates) == 9
+    assert len(expected_gates) == 10
     assert "py-alembic" in expected_gates
+    assert "py-code-hygiene" in expected_gates
 
     catalog_text = (cs.REPO_ROOT / "docs" / "CATALOG.md").read_text(encoding="utf-8")
     python_row = next(
@@ -2363,15 +2364,16 @@ def test_catalog_doc_lists_all_9_python_gates() -> None:
     cells = [cell.strip() for cell in python_row.strip("|").split("|")]
     assert len(cells) >= 5
     listed_gates = re.findall(r"`([a-z0-9-]+)`", cells[4])
-    assert len(listed_gates) == 9
+    assert len(listed_gates) == 10
     assert set(listed_gates) == set(expected_gates)
     assert "py-alembic" in listed_gates
+    assert "py-code-hygiene" in listed_gates
 
     # Verify tomllib still parses pack.toml cleanly for gate count consistency
     raw_pack = tomllib.loads(
         (cs.REPO_ROOT / "harness" / "packs" / "python" / "pack.toml").read_text(encoding="utf-8")
     )
-    assert len(cast(list[object], raw_pack["gates"])) == 9
+    assert len(cast(list[object], raw_pack["gates"])) == 10
 
 
 def test_readme_references_rules_github_md() -> None:

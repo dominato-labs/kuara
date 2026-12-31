@@ -24,7 +24,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 | Pack | Regras | Skills | Agentes | Gates / Hooks |
 | :--- | :--- | :--- | :--- | :--- |
-| `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types` (via run_typecheck.py: ty/basedpyright/pyright), `py-tests`, `py-audit` (osv-scanner/pip-audit + waivers), `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`. |
+| `python` | `python.md` | — | — | Gates: `py-format`, `py-lint`, `py-types` (via run_typecheck.py: ty/basedpyright/pyright), `py-tests`, `py-audit` (osv-scanner/pip-audit + waivers), `py-determinism`, `py-test-integrity`, `py-comments`, `py-alembic`, `py-code-hygiene`. |
 | `node` | `node.md` | — | — | Gates: `node-lint` (`biome`/`oxlint`/script `lint`), `node-types`, `node-tests`, `node-audit`, `node-dead-code` (`knip`). |
 | `web-ui` | `ui_ux_design.md` | `dtcg-design-tokens`, `dataviz-accessibility-darkmode`, `frontend-visual-craft` | — | Gate: `web-ui-sanity` (`biome`, `stylelint`, `playwright` + `@axe-core/playwright` e fallback `stdlib` CSS/DTCG/WCAG 2.2 AA). |
 | `web-bff` | `web-bff.md` | `modular-monolith-bff`, `auth-bff-oauth` | — | Gate: `bff-security` (AST BFF, cookies `__Host-`, HttpOnly/Secure, CSRF e proibição de JWT em storage). |

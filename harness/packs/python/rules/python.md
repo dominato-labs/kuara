@@ -84,6 +84,12 @@ regras; o restante é responsabilidade de quem escreve e de quem revisa.
   markdown; os demais comentários seguem verificados.
 - Falso positivo comprovado do analisador: `comments: allow` na própria linha.
 
+## Higiene estrutural e Regra do Escoteiro Local
+
+- **Regra do Escoteiro Local:** ao editar arquivo-alvo com `> 500` LOC ou função-alvo com `> 80` LOC ou `> 8` parâmetros, isole a lógica nova em submódulo ou helper coeso.
+- São proibidos `cast` sem estreitamento prévio (`isinstance`), fronteiras públicas opacas com `dict[str, object]`/`Mapping[str, object]`/`dict[object, object]`/`Mapping[object, object]`, protocolos privados duplicados (`_...Protocol`, `Port` ou `Repository`) e *lazy imports* camuflando ciclos entre módulos internos (exceto sob `if TYPE_CHECKING:`).
+- Marcadores de exceção em `py-code-hygiene` exigem motivo com ao menos `10` caracteres não vazios: `# type-escape: <motivo>` (`unjustified-cast`, `opaque-dict-boundary` e `private-port-protocol`) e `# lazy-import: <motivo>` (`cycle-hiding-import`).
+
 ## Gates do pack
 
 | Gate | Comando | Verifica |
@@ -96,6 +102,7 @@ regras; o restante é responsabilidade de quem escreve e de quem revisa.
 | `py-determinism` | `python .harness/packs/python/scripts/check_test_determinism.py` | determinismo dos testes |
 | `py-test-integrity` | `python .harness/packs/python/scripts/check_test_integrity.py` | integridade dos testes |
 | `py-comments` | `python .harness/packs/python/scripts/verificar_comentarios.py` | comentários no presente |
+| `py-code-hygiene` | `python .harness/packs/python/scripts/check_python_hygiene.py` | higiene estrutural AST (ratchet) |
 
 Rode `python .harness/runtime/verify.py --fast` entre tarefas e `python .harness/runtime/verify.py`
 antes de declarar a entrega concluída.
