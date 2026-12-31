@@ -134,6 +134,7 @@ _ECHOLEAK_RE = re.compile(
     r"!\[[^\]]*\]\(\s*<?(?:https?:)?//|!\[[^\]]*\]\[[^\]]*\]|<(?:script|iframe|img)\b",
     re.IGNORECASE,
 )
+_COMPACT_DELIMITER_RE = re.compile(r"\[(?:END_)?UNTRUSTED_SPEC_STATE\]", re.IGNORECASE)
 _PHASE_LINE_RE = re.compile(r"^\s*-\s*\*\*Fase atual:\*\*\s*(.+?)\s*$", re.IGNORECASE)
 _CLOSED_PHASE_RE = re.compile(r"^(?:conclu[íi]da|done|archived|fechada)\b", re.IGNORECASE)
 
@@ -1136,7 +1137,7 @@ def _sanitize_spec_text(text: str, rel_path: str) -> str:
     flagged.update(f.line for f in check_secrets.scan_text(normalized, rel_path))
     sanitized_lines: list[str] = []
     for number, line in enumerate(normalized.splitlines(), start=1):
-        if number in flagged or _ECHOLEAK_RE.search(line):
+        if number in flagged or _ECHOLEAK_RE.search(line) or _COMPACT_DELIMITER_RE.search(line):
             sanitized_lines.append(_OMITTED_LINE)
         else:
             sanitized_lines.append(line)
@@ -1533,6 +1534,11 @@ def run(
             return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
     compact_context = ""
     if event.agent == "claude" and event.session_source == "compact":
+        try:
+            if os.path.lexists(state_dir):
+                validate_state_dir(state_dir)
+        except PermissionError as exc:
+            return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
         compact_context = _consume_compact_snapshot(event, state_dir, effective_repo_root)
     effective_notice_fn = notice_fn
     if notice_fn is _DEFAULT_CONFIG_NOTICE and (

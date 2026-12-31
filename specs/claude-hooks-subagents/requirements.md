@@ -11,7 +11,7 @@ O dialeto Claude Code do Kûara projeta atualmente quatro eventos de ciclo de vi
 - **Evento `PreCompact`**: evento de ciclo de vida do Claude Code disparado antes da compactação da janela de contexto, despachado pelo Kûara como `hook pre-compact --agent claude`.
 - **Evento `InstructionsLoaded`**: evento observacional do Claude Code disparado quando um arquivo de instruções (`CLAUDE.md` ou `.claude/rules/*.md`) é carregado no contexto, despachado pelo Kûara como `hook instructions-loaded --agent claude`.
 - **Spec ativa**: pasta em `specs/<feature>/` contendo `progress.md` cuja fase atual não esteja concluída.
-- **Orçamento de bytes de `PreCompact`**: limite rígido de `4096` bytes UTF-8 para o texto emitido em `hookSpecificOutput.additionalContext`.
+- **Orçamento de bytes de `PreCompact`**: limite rígido de `4096` bytes UTF-8 para o resumo `[UNTRUSTED_SPEC_STATE]` salvo em snapshot e reinjetado em `SessionStart` (`source == "compact"`).
 
 ## Requisitos
 
