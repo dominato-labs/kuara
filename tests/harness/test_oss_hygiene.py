@@ -551,15 +551,13 @@ def test_config_and_denylist_reject_symlinks(
     except OSError:
         cfg_link.write_text("[oss_hygiene]\n", encoding="utf-8")
         orig_is_symlink = Path.is_symlink
-        monkeypatch.setattr(
-            Path,
-            "is_symlink",
-            lambda self: (
-                True
-                if self.name in ("oss-hygiene.toml", "oss-denylist.local")
-                else orig_is_symlink(self)
-            ),
-        )
+
+        def _fake_is_symlink(path_obj: Path) -> bool:
+            if path_obj.name in ("oss-hygiene.toml", "oss-denylist.local"):
+                return True
+            return orig_is_symlink(path_obj)
+
+        monkeypatch.setattr(Path, "is_symlink", _fake_is_symlink)
 
     code, _out, err = _run_cli(monkeypatch, capsys, ["--root", str(root)])
     assert code == 2
