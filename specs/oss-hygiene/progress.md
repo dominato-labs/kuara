@@ -1,7 +1,7 @@
 # Progresso: oss-hygiene
 
 - **Feature:** `oss-hygiene` em `specs/oss-hygiene/`
-- **Fase atual:** Implement (Gate 4 — Tarefa 4)
+- **Fase atual:** Gate 4 concluído — aguardando fila de PR (`#35`)
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -10,17 +10,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 
 - **Worktree / Branch:** `wt-oss-hygiene` (`feat/oss-hygiene`, base `origin/main` `1938cac`)
 - **Issue:** `dominato-labs/kuara#36`
-- **Concluído:** Gate 1, Gate 2, Gate 3, Tarefa 1 (`check_oss_hygiene.py`, `.gitignore`, `test_oss_hygiene.py`), Tarefa 2 (`github/pack.toml`, `docs/oss-hygiene.md`, `test_profiles.py`, catálogo público) e Tarefa 3 (`PUBLIC_REPO_HYGIENE` nos revisores/skills e regra de `progress.md` em `spec-driven`)
-- **Em andamento:** Tarefa 4 (saneamento de `specs/*/progress.md` e `issue-craft`, criação de `oss-hygiene.toml`, ativação em `harness.toml` e validação integral)
-- **Bloqueios e anti-loop:** Nenhum
-- **Próximo passo:** Concluir Tarefa 4, executar `verify.py` completo e acionar `code-reviewer` + `security-auditor` em contexto novo
+- **Concluído:** Gate 1, Gate 2, Gate 3, Tarefas 1–4, `verify.py --fast` verde (`repo-oss-hygiene` incluso), suíte completa `pytest` + `pyright` strict verdes, `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`)
+- **Em andamento:** Aguardando merge da `#35` em `origin/main` para sincronizar (`git merge origin/main`), gerar bump de versão + `CHANGELOG.md`, reexecutar `verify.py` completo e abrir PR
+- **Bloqueios e anti-loop:** Fila de `critical_paths` (prioridade da `#35`); zero bloqueios técnicos ou humanos de selagem
+- **Próximo passo:** Quando o merge da `#35` for confirmado, executar `git merge origin/main`, regenerar versão/`CHANGELOG.md`, rodar `verify.py` completo e abrir PR
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`SPEC VALID` | approval=`approved` — `validate_spec.py specs/oss-hygiene` -> `SPEC VALID`
 - [x] Gate 2 (Design): sensor=`SPEC VALID` | approval=`approved` — `design.md` com `## Segurança` + revisão externa de conhecimento (`APROVADO COM AJUSTES`, 3 ajustes incorporados)
 - [x] Gate 3 (Tasks): sensor=`SPEC VALID` | approval=`approved` — `tasks.md` validado com `SPEC VALID`
-- [ ] Gate 4 (Implement): sensor=`pending` | approval=`pending` — `verify.py` completo verde + `code-reviewer` (`PASS`) + `security-auditor` (`PASS`)
+- [x] Gate 4 (Implement): sensor=`verify --fast + pytest + pyright` | review=`VEREDITO: PASS` (`code-reviewer` + `security-auditor` sobre `d4c4a22`) — apenas `release-version-bump` adiado até o merge da `#35`
 
 ## Recall (Decisões Recentes)
 
