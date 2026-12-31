@@ -4,6 +4,19 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.13.0] - 2026-12-31
+
+### Adicionado
+
+- **Sensor determinístico `oss-hygiene` em 2 camadas (`harness/packs/github/scripts/check_oss_hygiene.py`):** script `100%` `stdlib-only` (`0` imports de `scripts/harness/`, `shell=False`, `timeout=30`, leitura limitada anti-TOCTOU cross-OS) que bloqueia caminhos absolutos de máquina (`oss-host-path`), IPs privados RFC 1918 (`oss-private-ip`), domínios internos `.local`/`.internal`/`.corp`/`.lan` (`oss-internal-domain`) e e-mails pessoais não canônicos (`oss-personal-email`) com suporte a `oss-hygiene: allow` na linha exata, combinado com denylist privada estritamente fora do Git (`.harness/oss-denylist.local`, `KUARA_OSS_DENYLIST_FILE` ou `KUARA_OSS_DENYLIST`) com zero eco do termo casado em logs (`oss-private-denylist`) e guarda anti-versionamento (`oss-denylist-tracked`), coberto por `tests/harness/test_oss_hygiene.py`.
+- **Empacotamento opt-in no pack `github` e guia de adoção (`docs/oss-hygiene.md`):** registra o gate `oss-hygiene` (`fast = true`, `requires_glob = ".harness/oss-hygiene.toml, oss-hygiene.toml"`) em `harness/packs/github/pack.toml` com impacto `+0` bytes no orçamento de frontmatter (`ADR-0011`), ativa `repo-oss-hygiene` em `harness.toml` + `oss-hygiene.toml` no próprio repositório e ignora `.harness/oss-denylist.local` e `*.oss-denylist.local` em `.gitignore`.
+
+### Alterado
+
+- **Checklist `PUBLIC_REPO_HYGIENE` nos revisores/skills e regra de `progress.md`:** adiciona o critério semântico `PUBLIC_REPO_HYGIENE` em `plugin/skills/review/` (preservando a Revisão Inferencial de UI e o limite `<= 5.000` B LF), `plugin/agents/code-reviewer.md`, `plugin/agents/security-auditor.md` e `plugin/skills/issue-craft/`, e proíbe caminhos absolutos de host em `specs/*/progress.md` via `plugin/skills/spec-driven/`.
+- **Saneamento inicial do `kuara`:** remove caminhos absolutos de máquina em `specs/*/progress.md` (substituídos por nomes relativos de worktree) e troca o exemplo de prefixo legado em `plugin/skills/issue-craft/` e `tests/harness/test_issue_craft.py` pelo placeholder neutro `[APP-042]`.
+- **Bump sincronizado para `0.13.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes.
+
 ## [0.12.0] - 2026-12-31
 
 ### Adicionado

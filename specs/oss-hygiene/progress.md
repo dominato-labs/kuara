@@ -1,19 +1,19 @@
 # Progresso: oss-hygiene
 
 - **Feature:** `oss-hygiene` em `specs/oss-hygiene/`
-- **Fase atual:** Gate 4 concluído — aguardando fila de PR (`#35`)
+- **Fase atual:** Gate 4 concluído — sincronizado com `v0.12.0` e bump `0.13.0` aplicado
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
 
 ## Core State (Estado Ativo)
 
-- **Worktree / Branch:** `wt-oss-hygiene` (`feat/oss-hygiene`, base `origin/main` `1938cac`)
+- **Worktree / Branch:** `wt-oss-hygiene` (`feat/oss-hygiene`, sincronizada com `origin/main` `feb6578` `v0.12.0`)
 - **Issue:** `dominato-labs/kuara#36`
-- **Concluído:** Gate 1, Gate 2, Gate 3, Tarefas 1–4, `verify.py --fast` verde (`repo-oss-hygiene` incluso), suíte completa `pytest` + `pyright` strict verdes, `code-reviewer` (`VEREDITO: PASS`) e `security-auditor` (`VEREDITO: PASS`)
-- **Em andamento:** Aguardando merge da `#35` em `origin/main` para sincronizar (`git merge origin/main`), gerar bump de versão + `CHANGELOG.md`, reexecutar `verify.py` completo e abrir PR
-- **Bloqueios e anti-loop:** Fila de `critical_paths` (prioridade da `#35`); zero bloqueios técnicos ou humanos de selagem
-- **Próximo passo:** Quando o merge da `#35` for confirmado, executar `git merge origin/main`, regenerar versão/`CHANGELOG.md`, rodar `verify.py` completo e abrir PR
+- **Concluído:** Gate 1, Gate 2, Gate 3, Tarefas 1–4, merge de `origin/main` (`v0.12.0`) e bump sincronizado para `0.13.0` (`CHANGELOG.md`, manifestos, `uv.lock` e catálogo público)
+- **Em andamento:** Execução de `verify.py` completo (`ALL GATES PASSED`), auditoria independente final (`code-reviewer` + `security-auditor`) e abertura do PR
+- **Bloqueios e anti-loop:** Nenhum
+- **Próximo passo:** Confirmar `ALL GATES PASSED`, `VEREDITO: PASS` pós-sync/bump e abrir o PR (`Closes #36`)
 
 ## Gates
 
