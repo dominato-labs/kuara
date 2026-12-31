@@ -1,0 +1,267 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "primitive": {
+    "color": {
+      "bedrock": {
+        "950": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.195,
+              0.006,
+              255
+            ]
+          },
+          "$description": "Rocha fria escura para contraste termico no modo escuro (#131518)"
+        },
+        "900": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.232,
+              0.007,
+              255
+            ]
+          },
+          "$description": "Painel escuro elevado (#1A1D22)"
+        },
+        "820": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.285,
+              0.008,
+              255
+            ]
+          },
+          "$description": "Borda sutil no modo escuro (#272B31)"
+        },
+        "250": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.765,
+              0.008,
+              255
+            ]
+          },
+          "$description": "Tinta secundaria no modo escuro (#B0B5BC)"
+        },
+        "100": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.942,
+              0.004,
+              255
+            ]
+          },
+          "$description": "Tinta primaria no modo escuro (#EAECEE)"
+        }
+      },
+      "limestone": {
+        "50": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.978,
+              0.007,
+              76
+            ]
+          },
+          "$description": "Calcario areia claro (#FBF7F3)"
+        },
+        "100": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.952,
+              0.011,
+              75
+            ]
+          },
+          "$description": "Painel areia sutil (#F4EEE7)"
+        },
+        "200": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.892,
+              0.014,
+              74
+            ]
+          },
+          "$description": "Borda calcario clara (#E1DAD1)"
+        },
+        "700": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.445,
+              0.018,
+              60
+            ]
+          },
+          "$description": "Tinta secundaria umber media (#5C524A)"
+        },
+        "950": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.205,
+              0.014,
+              58
+            ]
+          },
+          "$description": "Tinta primaria umber escura (#1C1611)"
+        }
+      },
+      "earth": {
+        "ochre_400": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.775,
+              0.126,
+              68
+            ]
+          },
+          "$description": "Ocre mineral vivo para modo escuro — C/L 0.163, 8.82:1 AAA (#EBA656)"
+        },
+        "ochre_340": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.825,
+              0.118,
+              70
+            ]
+          },
+          "$description": "Hover ocre mineral no modo escuro"
+        },
+        "clay_700": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.455,
+              0.092,
+              54
+            ]
+          },
+          "$description": "Argila torrada primaria para modo claro — 7.05:1 AAA (#7D471F)"
+        },
+        "clay_780": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.395,
+              0.086,
+              54
+            ]
+          },
+          "$description": "Hover argila torrada no modo claro"
+        }
+      }
+    }
+  },
+  "semantic": {
+    "light": {
+      "surface": {
+        "canvas": {
+          "$type": "color",
+          "$value": "{primitive.color.limestone.50}"
+        },
+        "panel": {
+          "$type": "color",
+          "$value": "{primitive.color.limestone.100}"
+        }
+      },
+      "border": {
+        "subtle": {
+          "$type": "color",
+          "$value": "{primitive.color.limestone.200}"
+        }
+      },
+      "ink": {
+        "primary": {
+          "$type": "color",
+          "$value": "{primitive.color.limestone.950}"
+        },
+        "secondary": {
+          "$type": "color",
+          "$value": "{primitive.color.limestone.700}"
+        }
+      },
+      "brand": {
+        "solid": {
+          "$type": "color",
+          "$value": "{primitive.color.earth.clay_700}"
+        },
+        "hover": {
+          "$type": "color",
+          "$value": "{primitive.color.earth.clay_780}"
+        },
+        "onSolid": {
+          "$type": "color",
+          "$value": "{primitive.color.limestone.50}"
+        }
+      }
+    },
+    "dark": {
+      "surface": {
+        "canvas": {
+          "$type": "color",
+          "$value": "{primitive.color.bedrock.950}"
+        },
+        "panel": {
+          "$type": "color",
+          "$value": "{primitive.color.bedrock.900}"
+        }
+      },
+      "border": {
+        "subtle": {
+          "$type": "color",
+          "$value": "{primitive.color.bedrock.820}"
+        }
+      },
+      "ink": {
+        "primary": {
+          "$type": "color",
+          "$value": "{primitive.color.bedrock.100}"
+        },
+        "secondary": {
+          "$type": "color",
+          "$value": "{primitive.color.bedrock.250}"
+        }
+      },
+      "brand": {
+        "solid": {
+          "$type": "color",
+          "$value": "{primitive.color.earth.ochre_400}"
+        },
+        "hover": {
+          "$type": "color",
+          "$value": "{primitive.color.earth.ochre_340}"
+        },
+        "onSolid": {
+          "$type": "color",
+          "$value": "{primitive.color.bedrock.950}"
+        }
+      }
+    }
+  }
+}
