@@ -7,7 +7,8 @@ Reports, without changing anything:
 - every enabled pack is installed under harness/packs/<name>/pack.toml;
 - each gate's top-level executable resolves on PATH (never executed);
 - for `harness` group gates run through `uv run`: uv, .venv and bounded `--version` probes of the
-  allowlisted tools ruff, pyright and pytest (`uv run --no-sync`).
+  allowlisted tools ruff, pyright and pytest (`uv run --no-sync`);
+- passive `[WARN]` on `release-tag` if `pyproject.toml` version lacks a `v<version>` tag.
 
 Usage: python scripts/harness/doctor.py
 Exit code: 0 when every check passes, 1 otherwise.
@@ -71,6 +72,10 @@ class Check:
     ok: bool
     detail: str
     hint: str = ""
+    warn: bool = False
+
+
+_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 
 
 def _first_line(text: str) -> str:
@@ -79,6 +84,87 @@ def _first_line(text: str) -> str:
 
 def check_version() -> Check:
     return Check("kit-version", True, f"kuara {KIT_VERSION} (standalone)")
+
+
+def _parse_semver_key(version: str) -> tuple[int, int, int, int] | None:
+    match = _SEMVER_RE.fullmatch(version)
+    if match is None:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    stable_rank = 1 if match.group(4) is None else 0
+    return (major, minor, patch, stable_rank)
+
+
+def check_release_tag(root: Path, runner: Runner, which: Which) -> Check | None:
+    """Emit a passive warning when `[project].version` exceeds local SemVer git tags."""
+    if not (root / ".git").exists() or which("git") is None:
+        return None
+    pyproject_path = root / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return None
+    try:
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    project = data.get("project")
+    raw_version = (
+        cast(dict[str, object], project).get("version") if isinstance(project, dict) else None
+    )
+    if not isinstance(raw_version, str):
+        return None
+    version = raw_version.strip()
+    current_key = _parse_semver_key(version)
+    if current_key is None:
+        return None
+
+    result = runner(("git", "-C", str(root), "tag", "--list", "v*"), PROBE_TIMEOUT)
+    if result.returncode != 0:
+        return None
+
+    has_current_tag = False
+    highest_key: tuple[int, int, int, int] | None = None
+    highest_tag = ""
+    for raw_line in result.output.splitlines():
+        tag = raw_line.strip()
+        if not tag.startswith("v"):
+            continue
+        tag_version = tag[1:]
+        tag_key = _parse_semver_key(tag_version)
+        if tag_key is None:
+            continue
+        if tag_version == version:
+            has_current_tag = True
+        if highest_key is None or tag_key > highest_key:
+            highest_key = tag_key
+            highest_tag = tag
+
+    if has_current_tag:
+        return Check("release-tag", True, f"v{version} tagged")
+    hint = (
+        "Merging the version bump to main runs .github/workflows/release.yml; "
+        f"or create the annotated tag v{version} manually."
+    )
+    if highest_key is None:
+        return Check(
+            "release-tag",
+            True,
+            f"v{version} has no git tag yet (no existing SemVer tags)",
+            hint,
+            warn=True,
+        )
+    if current_key > highest_key:
+        return Check(
+            "release-tag",
+            True,
+            f"v{version} has no git tag yet (latest tag: {highest_tag})",
+            hint,
+            warn=True,
+        )
+    return Check(
+        "release-tag",
+        True,
+        f"v{version} not tagged (latest tag: {highest_tag})",
+    )
 
 
 def _layout_for_config(root: Path, target: Path | None = None) -> config.Layout:
@@ -981,9 +1067,16 @@ def run_checks(
     providers = _active_providers(root, cfg=cfg, target=target)
     checks: list[Check] = [
         check_version(),
-        check_python(version, executable),
-        config_check,
     ]
+    release_tag = check_release_tag(root, runner, which)
+    if release_tag is not None:
+        checks.append(release_tag)
+    checks.extend(
+        (
+            check_python(version, executable),
+            config_check,
+        )
+    )
     if external:
         checks.append(Check("hooks", True, "external mode (no local hooks required)"))
         checks.append(check_core_bundle(root, external=True))
@@ -1063,7 +1156,8 @@ def run_checks(
 def render(checks: Sequence[Check]) -> str:
     lines: list[str] = []
     for check in checks:
-        lines.append(f"[{'PASS' if check.ok else 'FAIL'}] {check.name}: {check.detail}")
+        status = "WARN" if (check.ok and check.warn) else ("PASS" if check.ok else "FAIL")
+        lines.append(f"[{status}] {check.name}: {check.detail}")
         if check.hint:
             lines.append(f"  Fix: {check.hint}")
     lines.append("DOCTOR PASSED" if all(check.ok for check in checks) else "DOCTOR FAILED")

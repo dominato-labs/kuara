@@ -15,7 +15,7 @@
   - Criar `.github/workflows/release.yml` e `harness/packs/github/templates/workflows/release.yml`; documentar em `harness/packs/github/rules/github.md` e `harness/policies/release/rules/release-craft.md`.
   - **Verificação:** `uv run pytest tests/harness/test_release_workflow.py tests/harness/test_pack_github.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 3. Aviso passivo `release-tag` no `doctor.py`
+- [x] 3. Aviso passivo `release-tag` no `doctor.py`
   - _Requisitos: 4.1, 4.2, 4.3, 4.4, 5.1_
   - _Depende de: 1_
   - Escrever primeiro os testes em `tests/harness/test_doctor.py` (`WARN` sem tag com `DOCTOR PASSED` e código `0`, `PASS` com tag, omissão sem `.git`, sem `git`, sem versão válida e com falha do `git`, chamada exata via `FakeRunner`).

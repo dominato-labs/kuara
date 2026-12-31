@@ -1019,3 +1019,205 @@ def test_doctor_verify_mcp_schemas_fails_on_drift_and_symlink(
     assert code_invalid == 1
     assert "[FAIL] mcp-schemas:" in out_invalid
     assert out_invalid.splitlines()[-1] == "DOCTOR FAILED"
+
+
+def uv_and_git(name: str) -> str | None:
+    if name == "uv":
+        return "C:/tools/uv.exe"
+    if name == "git":
+        return "C:/tools/git.exe"
+    return None
+
+
+def _setup_git_pyproject(
+    root: Path,
+    version: str = "0.13.0",
+    *,
+    create_git: bool = True,
+    raw_pyproject: str | None = None,
+) -> None:
+    if create_git:
+        (root / ".git").mkdir(exist_ok=True)
+    if raw_pyproject is not None:
+        (root / "pyproject.toml").write_text(raw_pyproject, encoding="utf-8")
+    else:
+        (root / "pyproject.toml").write_text(
+            f'[project]\nname = "demo"\nversion = "{version}"\n',
+            encoding="utf-8",
+        )
+
+
+def test_release_tag_warns_when_version_exceeds_latest_tag(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.11.0\n")})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.name == "release-tag"
+    assert check.ok is True
+    assert check.warn is True
+    assert "v0.13.0" in check.detail
+    assert "v0.11.0" in check.detail
+    assert check.hint
+    assert runner.calls == [tag_cmd]
+
+
+@pytest.mark.parametrize("tags_output", ["", "vlatest\nrelease-1\nnot-a-tag\n"])
+def test_release_tag_warns_when_no_semver_tags_exist(tmp_path: Path, tags_output: str) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, tags_output)})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.ok is True
+    assert check.warn is True
+    assert "v0.13.0" in check.detail
+    assert check.hint
+
+
+def test_release_tag_passes_when_matching_tag_exists(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.13.0\n")})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.name == "release-tag"
+    assert check.ok is True
+    assert check.warn is False
+    assert check.detail == "v0.13.0 tagged"
+    assert check.hint == ""
+
+
+@pytest.mark.parametrize(
+    ("version", "tags_output", "expected_warn"),
+    [
+        ("0.10.0", "v0.11.0\nv0.9.0\n", False),
+        ("0.2.0", "v0.10.0\n", False),
+        ("0.10.0", "v0.9.0\n", True),
+        ("0.13.0-rc.1", "v0.13.0\n", False),
+        ("0.13.0", "v0.13.0-rc.1\n", True),
+    ],
+)
+def test_release_tag_semver_numeric_and_prerelease_comparison(
+    tmp_path: Path,
+    version: str,
+    tags_output: str,
+    expected_warn: bool,
+) -> None:
+    _setup_git_pyproject(tmp_path, version)
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, tags_output)})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.ok is True
+    assert check.warn is expected_warn
+
+
+def test_release_tag_omitted_without_git_dir_or_git_binary(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0", create_git=False)
+    runner_no_dir = FakeRunner()
+    assert doctor.check_release_tag(tmp_path, runner_no_dir, uv_and_git) is None
+    assert runner_no_dir.calls == []
+
+    (tmp_path / ".git").mkdir()
+    runner_no_bin = FakeRunner()
+    assert doctor.check_release_tag(tmp_path, runner_no_bin, only_uv) is None
+    assert runner_no_bin.calls == []
+
+
+@pytest.mark.parametrize(
+    "raw_pyproject",
+    [
+        None,
+        "[project\nversion = '0.13.0'",
+        "[tool.ruff]\nline-length = 100\n",
+        '[project]\nname = "demo"\n',
+        "[project]\nversion = 123\n",
+        '[project]\nversion = "invalid-version"\n',
+    ],
+)
+def test_release_tag_omitted_for_missing_or_invalid_pyproject(
+    tmp_path: Path, raw_pyproject: str | None
+) -> None:
+    (tmp_path / ".git").mkdir()
+    if raw_pyproject is not None:
+        (tmp_path / "pyproject.toml").write_text(raw_pyproject, encoding="utf-8")
+    runner = FakeRunner()
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == []
+
+
+def test_release_tag_omitted_when_git_tag_fails(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(128, "fatal: not a git repository\n")})
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == [tag_cmd]
+
+
+def test_render_prints_warn_and_keeps_doctor_passed() -> None:
+    rendered = doctor.render(
+        (
+            doctor.Check("kit-version", True, "kuara 0.11.0 (standalone)"),
+            doctor.Check(
+                "release-tag",
+                True,
+                "v0.13.0 has no git tag yet (latest tag: v0.11.0)",
+                "Merging the version bump to main runs .github/workflows/release.yml.",
+                warn=True,
+            ),
+        )
+    )
+
+    assert rendered.splitlines() == [
+        "[PASS] kit-version: kuara 0.11.0 (standalone)",
+        "[WARN] release-tag: v0.13.0 has no git tag yet (latest tag: v0.11.0)",
+        "  Fix: Merging the version bump to main runs .github/workflows/release.yml.",
+        "DOCTOR PASSED",
+    ]
+
+    failed = doctor.render(
+        (
+            doctor.Check("release-tag", True, "warn", "fix", warn=True),
+            doctor.Check("python", False, "too old", "upgrade"),
+        )
+    )
+    assert failed.splitlines()[-1] == "DOCTOR FAILED"
+
+
+def test_main_with_release_tag_warn_exits_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    path = write_repo(repo)
+    write_core_bundle(repo)
+    _setup_git_pyproject(repo, "0.13.0")
+    tag_cmd = ("git", "-C", str(repo), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.11.0\n")})
+
+    checks = doctor.run_checks(runner=runner, which=uv_and_git, root=repo, config_path=path)
+    assert [c.name for c in checks[:2]] == ["kit-version", "release-tag"]
+    assert checks[1].ok is True
+    assert checks[1].warn is True
+
+    runner_main = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.11.0\n")})
+    code = doctor.main([], runner=runner_main, which=uv_and_git, root=repo, config_path=path)
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "[WARN] release-tag:" in out
+    assert "v0.13.0" in out
+    assert "v0.11.0" in out
+    assert "  Fix:" in out
+    assert out.splitlines()[-1] == "DOCTOR PASSED"
+    assert runner_main.calls == [tag_cmd]
