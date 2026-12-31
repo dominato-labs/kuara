@@ -4,7 +4,7 @@
 - **Fase atual:** Specify | Design | Tasks | Implement | Review
 - **Última atualização:** <AAAA-MM-DD>
 
-Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
+Memória paginada entre sessões: mantenha o **Core State** acima de 40 linhas enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`. É proibido registrar caminhos absolutos de host em `specs/*/progress.md`: use exclusivamente caminhos relativos ou nomes de branch/worktree.
 
 ## Core State (Estado Ativo)
 

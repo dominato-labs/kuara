@@ -1,7 +1,7 @@
 # Progresso: oss-hygiene
 
 - **Feature:** `oss-hygiene` em `specs/oss-hygiene/`
-- **Fase atual:** Implement (Gate 4 — Tarefa 3)
+- **Fase atual:** Implement (Gate 4 — Tarefa 4)
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas baratas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
@@ -10,10 +10,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 
 - **Worktree / Branch:** `wt-oss-hygiene` (`feat/oss-hygiene`, base `origin/main` `1938cac`)
 - **Issue:** `dominato-labs/kuara#36`
-- **Concluído:** Gate 1, Gate 2, Gate 3, Tarefa 1 (`check_oss_hygiene.py`, `.gitignore`, `test_oss_hygiene.py`) e Tarefa 2 (`github/pack.toml`, `docs/oss-hygiene.md`, `test_profiles.py`, catálogo público)
-- **Em andamento:** Tarefa 3 (`PUBLIC_REPO_HYGIENE` nos revisores/skills e proibição de caminhos absolutos em `spec-driven`)
+- **Concluído:** Gate 1, Gate 2, Gate 3, Tarefa 1 (`check_oss_hygiene.py`, `.gitignore`, `test_oss_hygiene.py`), Tarefa 2 (`github/pack.toml`, `docs/oss-hygiene.md`, `test_profiles.py`, catálogo público) e Tarefa 3 (`PUBLIC_REPO_HYGIENE` nos revisores/skills e regra de `progress.md` em `spec-driven`)
+- **Em andamento:** Tarefa 4 (saneamento de `specs/*/progress.md` e `issue-craft`, criação de `oss-hygiene.toml`, ativação em `harness.toml` e validação integral)
 - **Bloqueios e anti-loop:** Nenhum
-- **Próximo passo:** Concluir Tarefa 3 com TDD e `verify.py --fast` verde
+- **Próximo passo:** Concluir Tarefa 4, executar `verify.py` completo e acionar `code-reviewer` + `security-auditor` em contexto novo
 
 ## Gates
 

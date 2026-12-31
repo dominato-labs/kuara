@@ -615,3 +615,73 @@ def test_oss_hygiene_docs_and_github_rule_reference() -> None:
     rule = rule_path.read_text(encoding="utf-8")
     assert "docs/oss-hygiene.md" in rule
     assert "oss-hygiene" in rule
+
+
+PUBLIC_REPO_HYGIENE_FILES = (
+    "plugin/skills/review/SKILL.md",
+    "plugin/skills/review/references/checklist-auditoria-owasp.md",
+    "plugin/agents/code-reviewer.md",
+    "plugin/agents/security-auditor.md",
+    "plugin/skills/issue-craft/SKILL.md",
+    "plugin/skills/issue-craft/references/triage-and-lifecycle.md",
+)
+
+SKILL_MD_BYTE_LIMIT = 5_000
+
+
+@pytest.mark.parametrize("rel_path", PUBLIC_REPO_HYGIENE_FILES)
+def test_public_repo_hygiene_present_in_reviewers_and_skills(rel_path: str) -> None:
+    path = REPO_ROOT / rel_path
+    assert path.is_file(), f"missing file: {path}"
+    content = path.read_text(encoding="utf-8")
+    assert "PUBLIC_REPO_HYGIENE" in content, f"{rel_path} must include PUBLIC_REPO_HYGIENE"
+
+
+def test_review_skill_preserves_ui_inferential_review_section() -> None:
+    content = (REPO_ROOT / "plugin" / "skills" / "review" / "SKILL.md").read_text(encoding="utf-8")
+    assert "## Revisão Inferencial de UI (PASS / REVISE)" in content
+
+
+@pytest.mark.parametrize(
+    "rel_path",
+    (
+        "plugin/agents/code-reviewer.md",
+        "plugin/agents/security-auditor.md",
+    ),
+)
+def test_reviewer_agents_preserve_verdict_and_readonly_tools(rel_path: str) -> None:
+    content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+    assert "VEREDITO: PASS | FAIL" in content
+    assert "tools: [read_file, run_command, manage_task]" in content
+
+
+@pytest.mark.parametrize(
+    "rel_path",
+    (
+        "plugin/skills/spec-driven/SKILL.md",
+        "plugin/skills/spec-driven/resources/progress.md",
+    ),
+)
+def test_spec_driven_forbids_absolute_host_paths_in_progress(rel_path: str) -> None:
+    content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+    lowered = content.lower()
+    assert "caminhos absolutos de host" in lowered or "caminho absoluto de host" in lowered
+    assert "progress.md" in lowered
+    assert "relativos" in lowered or "relativo" in lowered
+    assert "branch" in lowered and "worktree" in lowered
+
+
+@pytest.mark.parametrize(
+    "rel_path",
+    (
+        "plugin/skills/review/SKILL.md",
+        "plugin/skills/spec-driven/SKILL.md",
+        "plugin/skills/issue-craft/SKILL.md",
+    ),
+)
+def test_updated_skills_stay_within_lf_byte_budget(rel_path: str) -> None:
+    raw = (REPO_ROOT / rel_path).read_bytes()
+    lf_bytes = raw.replace(b"\r\n", b"\n")
+    assert len(lf_bytes) <= SKILL_MD_BYTE_LIMIT, (
+        f"{rel_path} is {len(lf_bytes)} bytes LF (limit {SKILL_MD_BYTE_LIMIT})"
+    )

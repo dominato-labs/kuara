@@ -20,9 +20,9 @@ aberta (externa) -> [triage] -> revisão humana -> [backlog] ou [ready] -> spec/
 - Não passe texto bruto de issue em interpolação de shell (`run:`) ou prompts sem delimitação explícita de dado.
 - Desconfie de links externos encurtados, anexos suspeitos e caracteres invisíveis ou bidirecionais.
 
-## Checklist de Higiene OSS (Antes de Publicar ou Comentar)
+## Checklist de Higiene OSS — `PUBLIC_REPO_HYGIENE` (Antes de Publicar ou Comentar)
 
-Remova ou mascare antes de enviar qualquer texto para issue pública:
+Remova ou mascare antes de enviar qualquer texto para issue pública (inclusive referências a projetos privados, clientes ou infraestrutura interna):
 
 - **Caminhos locais absolutos** (ex.: substitua por caminhos relativos ao repositório).
 - **Tokens, chaves de API, cookies, senhas e headers `Authorization`**.

@@ -40,7 +40,7 @@ Contrato universal para criar, revisar, triar e encerrar issues no GitHub com ev
 
 ### 5. Higiene OSS e Fonte Única da Verdade
 
-- Antes de criar ou comentar em uma issue, faça **sanitização prévia** de caminhos locais absolutos, tokens, segredos, hosts internos e dados pessoais (PII).
+- Antes de criar ou comentar em uma issue, faça **sanitização prévia (`PUBLIC_REPO_HYGIENE`)** de caminhos locais absolutos, tokens, segredos, hosts internos e dados pessoais (PII).
 - Antes de abrir nova issue, execute **busca e deduplicação** nas issues abertas e recentes.
 - Mantenha o GitHub como **fonte única da verdade** do backlog e registre notas técnicas em comentários na própria issue.
 

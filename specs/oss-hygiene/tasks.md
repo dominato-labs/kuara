@@ -19,7 +19,7 @@
   - Registrar `[[gates]] name = "oss-hygiene"` em `harness/packs/github/pack.toml`, atualizar `tests/harness/test_profiles.py`, criar `docs/oss-hygiene.md` (setup de `.harness/oss-hygiene.toml`, `.harness/oss-denylist.local` no `.gitignore` e CI Secret `KUARA_OSS_DENYLIST`), referenciar em `harness/packs/github/rules/github.md` e regenerar o catálogo público com `uv run python tools/public_catalog.py --write`.
   - **Verificação:** `uv run pytest tests/harness/test_oss_hygiene.py tests/harness/test_profiles.py tests/harness/test_public_catalog.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 3. Adicionar checklist `PUBLIC_REPO_HYGIENE` nos revisores/skills e regra de `progress.md` em `spec-driven`
+- [x] 3. Adicionar checklist `PUBLIC_REPO_HYGIENE` nos revisores/skills e regra de `progress.md` em `spec-driven`
   - _Requisitos: 4.1, 4.2, 4.3, 4.4_
   - _Depende de: 1_
   - Escrever testes determinísticos em `tests/harness/test_oss_hygiene.py` validando presença de `PUBLIC_REPO_HYGIENE` em `plugin/skills/review/SKILL.md`, `plugin/skills/review/references/checklist-auditoria-owasp.md`, `plugin/agents/code-reviewer.md`, `plugin/agents/security-auditor.md`, `plugin/skills/issue-craft/SKILL.md` e `plugin/skills/issue-craft/references/triage-and-lifecycle.md`, proibição de caminhos absolutos de host em `plugin/skills/spec-driven/SKILL.md` e `plugin/skills/spec-driven/resources/progress.md`, preservação da Revisão Inferencial de UI (`#22`) e respeito ao limite `<= 5.000` bytes LF nos `SKILL.md`.
