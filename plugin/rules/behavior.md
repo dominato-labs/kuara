@@ -27,6 +27,7 @@ Expande os princípios de `AGENTS.md` para equilibrar velocidade, economia de to
 
 - Implemente apenas o pedido: sem flags especulativas, abstrações extras ou código defensivo para cenários impossíveis (valide fronteiras, confie no interior). Se 200 linhas cabem em 50, simplifique.
 - Toque só as linhas necessárias, siga o estilo local, preserve comentários alheios e remova apenas o que sua mudança inutilizou. Se a spec estiver errada, pare e reporte.
+- **Regra do Escoteiro Local:** ao editar arquivo-alvo com `> 500` LOC ou função-alvo com `> 80` LOC ou `> 8` parâmetros, isole a lógica nova em submódulo ou helper coeso; são proibidos protocolos privados duplicados e *lazy imports* camuflando ciclos.
 
 ## 3. Execução por Metas e Ciclo Anti-Loop (2 Falhas)
 
