@@ -10,7 +10,7 @@
 - **Correlation ID:** n/a
 - **Sync Mode:** none
 - **Wave:** P4 (paralela e disjunta de `#35`)
-- **Concluído:** Gates 1, 2 e 3; tarefas 1, 2, 3 e 4 (`verify.py` completo `ALL GATES PASSED`, 16 gates, código `0`)
+- **Concluído:** Gates 1, 2 e 3; tarefas 1, 2 e 3; tarefa 4 parcial (`verify.py` completo `ALL GATES PASSED`, 16 gates, código `0`)
 - **Em andamento:** revisão independente (`code-reviewer` e `security-auditor`)
 - **Bloqueios e anti-loop:** nenhum
 - **Próximo passo:** registrar os vereditos e abrir o PR

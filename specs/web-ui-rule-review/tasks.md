@@ -26,7 +26,7 @@ Três fatias verticais em ordem: (1) paridade de globs regra x gate, (2) evoluç
   - _Requisitos: 3.1, 3.2_
   - _Depende de: 2_
 
-- [x] 4. Fechamento: gate completo e diff
+- [ ] 4. Fechamento: gate completo e diff
   - Rodar `uv run python scripts/harness/verify.py` (inclui `release-version-bump`), reler `git diff --stat origin/main...HEAD` confirmando ausência de `scripts/harness/`, baseline, `harness/core.toml`, `.agents/hooks.json`, `check_web_ui.py` e `CHANGELOG.md`; marcar tarefas e atualizar `progress.md`.
   - Verificação: `uv run python scripts/harness/verify.py` imprime `ALL GATES PASSED`
   - _Requisitos: 4.1, 4.2_
