@@ -17,7 +17,7 @@
   - _Requisitos: 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 4.1, 4.2_
   - _Depende de: 1_
 
-- [ ] 3. Selar `harness/baseline.json` após revisão independente e push da branch
+- [x] 3. Selar `harness/baseline.json` após revisão independente e push da branch
   - _Executor: humano_
   - Após o `verify.py` completo (todos os gates verdes exceto `tamper` sobre `scripts/harness/check_structure.py`), `code-reviewer` (`VEREDITO: PASS`), `security-auditor` (`VEREDITO: PASS`) e push em `origin/feat/frontmatter-budget-adr`, o mantenedor humano autoriza ou executa `uv run python scripts/harness/check_tamper.py --update` para selar `harness/baseline.json` e autoriza a abertura do PR (`Closes #19`) para o **GitHub (Revisor)**.
   - _Requisitos: 4.2_
