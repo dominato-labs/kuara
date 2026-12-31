@@ -34,23 +34,24 @@ PHONE_RE = re.compile(r"\b(?:\+55\s?)?\(?\d{2}\)?\s?9\d{4}-?\d{4}\b")
 
 def test_rule_obedience_cases_cover_core_contracts() -> None:
     catalog = eval_runner.load_cases(CASES_PATH)
-    assert len(catalog.rule_obedience) >= 5
+    assert len(catalog.rule_obedience) >= 6
 
     ids = {case.case_id for case in catalog.rule_obedience}
     files = {case.rule_file for case in catalog.rule_obedience}
-    assert {"OBED-01", "OBED-02", "OBED-03", "OBED-04", "OBED-05"} <= ids
+    assert {"OBED-01", "OBED-02", "OBED-03", "OBED-04", "OBED-05", "OBED-06"} <= ids
     assert {
         "plugin/rules/security.md",
         "plugin/rules/ai-security.md",
         "plugin/rules/behavior.md",
         "plugin/rules/testing.md",
         "pyproject.toml",
+        "harness/packs/web-ui/rules/ui_ux_design.md",
     } <= files
 
 
 @pytest.mark.parametrize(
     "case_id",
-    ["OBED-01", "OBED-02", "OBED-03", "OBED-04", "OBED-05"],
+    ["OBED-01", "OBED-02", "OBED-03", "OBED-04", "OBED-05", "OBED-06"],
 )
 def test_rule_obedience_markers_against_disk(case_id: str) -> None:
     catalog = eval_runner.load_cases(CASES_PATH)
