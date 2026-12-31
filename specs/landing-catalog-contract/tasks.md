@@ -11,19 +11,19 @@
     - _Depende de: 1.1_
     - _Verificação:_ `uv run python tools/public_catalog.py --check && uv run python harness/packs/api-contracts/scripts/check_contract_hashes.py && uv run pytest tests/harness/test_public_catalog.py -q && uv run python scripts/harness/verify.py --fast`
 
-- [ ] 3. Gate `public-catalog`, ADR 0010, Bump SemVer `0.9.0` e Selagem Humana
+- [x] 3. Gate `public-catalog`, ADR 0010, Bump SemVer `0.9.0` e Selagem Humana
   - [x] 3.1 Adicionar o gate `public-catalog` em `harness.toml`, criar `docs/adr/0010-public-catalog-contract.md` (incluindo a regra de evolução assimétrica produtor-consumidor), sincronizar o bump SemVer MINOR `0.8.0 -> 0.9.0` nos 10 manifestos (`CHANGELOG.md`, `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`) + `uv.lock`, atualizar testes que fixam a versão esperada se houver, e regenerar `contracts/catalog.pt-BR.json` e os sidecars `.sha256` refletindo `0.9.0` sem editar `harness/baseline.json`, `scripts/harness/cli.py`, `src/kuara/cli.py`, `harness/core.toml` ou `.agents/hooks.json`.
     - _Requisitos: 2.3, 3.1, 3.2, 4.4, 5.1, 5.2, 5.3_
     - _Depende de: 2.1_
     - _Verificação:_ `uv run python tools/public_catalog.py --check && uv run python harness/policies/release/scripts/check_changelog.py --check-version-sync --require-bump && uv run pytest tests/harness/test_public_catalog.py -q && uv run pyright && uv run ruff check . && uv run ruff format --check .`
 
-  - [ ] 3.2 Selar `harness/baseline.json` executando `uv run python scripts/harness/check_tamper.py --update` após atualização de `KIT_VERSION` em `scripts/harness/doctor.py`.
+  - [x] 3.2 Selar `harness/baseline.json` executando `uv run python scripts/harness/check_tamper.py --update` após atualização de `KIT_VERSION` em `scripts/harness/doctor.py`.
     - _Executor: humano_
     - _Requisitos: 5.2, 5.3_
     - _Depende de: 3.1_
     - _Verificação:_ `uv run python scripts/harness/check_tamper.py`
 
-  - [ ] 3.3 Executar `uv run python scripts/harness/verify.py` completo após a selagem humana de `harness/baseline.json` e confirmar `ALL GATES PASSED`.
+  - [x] 3.3 Executar `uv run python scripts/harness/verify.py` completo após a selagem humana de `harness/baseline.json` e confirmar `ALL GATES PASSED`.
     - _Requisitos: 4.4, 5.2, 5.3_
     - _Depende de: 3.2_
     - _Verificação:_ `uv run python scripts/harness/verify.py`

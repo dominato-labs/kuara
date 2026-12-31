@@ -1,7 +1,7 @@
 # Progresso: landing-catalog-contract
 
 - **Feature:** `landing-catalog-contract` em `specs/landing-catalog-contract/`
-- **Fase atual:** Implement -> WAITING_HUMAN (Tarefa `3.2`: selagem de `harness/baseline.json`)
+- **Fase atual:** Review / PR (todos os gates verdes e autorizados pelo dono)
 - **Última atualização:** 2026-12-31
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas econômicas; decisões consolidadas vivem em `design.md` e `docs/adr/`.
@@ -14,17 +14,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
 - **Issue:** `dominato-labs/kuara#10`
-- **Concluído:** Gates 1, 2 e 3 (`SPEC VALID` + aprovação humana Gate 2), todas as tarefas de agente (`1.1`, `2.1`, `3.1` + endurecimento pós-auditoria `e72d1f9`) e revisões independentes (`code-reviewer` e `security-auditor`: ambos `VEREDITO: PASS`, `0` achados abertos)
-- **Em andamento:** `WAITING_HUMAN` na Tarefa `3.2` (`uv run python scripts/harness/check_tamper.py --update` por causa de `KIT_VERSION = "0.9.0"` em `scripts/harness/doctor.py`)
+- **Concluído:** Gates 1, 2, 3 e 4 (`SPEC VALID`, selagem autorizada de `harness/baseline.json` na Tarefa `3.2`, `verify.py` completo `16/16 ALL GATES PASSED` na Tarefa `3.3`, revisões independentes `code-reviewer` + `security-auditor` com `VEREDITO: PASS`)
+- **Em andamento:** Abertura do Pull Request (`Closes #10`) via `github-app-dominato` e encaminhamento ao GitHub (Revisor)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** Após selagem humana em `3.2` e `verify.py` completo em `3.3`, solicitar aprovação explícita para abrir o PR de `feat/public-catalog-contract` contra `main`
+- **Próximo passo:** Aguardar revisão/merge condicional do GitHub (Revisor) conforme `.github/release-risk-policy.json` de `origin/main`
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`PASS` (`SPEC VALID: specs/landing-catalog-contract`) | human=`N/A` (aprovado pela sessão principal conforme modelo híbrido)
 - [x] Gate 2 (Design): sensor=`PASS` (`SPEC VALID: specs/landing-catalog-contract`) | librarian=`APROVADO COM AJUSTES` (4 ajustes incorporados) | human=`APPROVED` (2026-12-31)
 - [x] Gate 3 (Tasks): sensor=`PASS` (`SPEC VALID: specs/landing-catalog-contract`) | human=`N/A` (aprovado pela sessão principal conforme modelo híbrido)
-- [ ] Gate 4 (Implement): agent_tasks=`PASS` | review=`VEREDITO: PASS` (`code-reviewer` + `security-auditor`) | human_seal=`WAITING_HUMAN` (Tarefa `3.2`)
+- [x] Gate 4 (Implement): sensor=`PASS` (`verify.py` `16/16 ALL GATES PASSED`) | review=`VEREDITO: PASS` (`code-reviewer` + `security-auditor`) | human_seal=`DONE` (autorizado pelo dono em 2026-12-31)
 
 ## Auditoria Independente (Gate 4)
 
