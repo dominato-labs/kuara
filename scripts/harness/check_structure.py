@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tomllib
@@ -62,6 +63,12 @@ SKILL_NAME_MAX = 64
 DESCRIPTION_MIN, DESCRIPTION_MAX = 30, 1024
 CONTEXT_HOT_WARM_MAX_BYTES = 48_000
 SKILL_FRONTMATTER_BUDGET_MAX_BYTES = 6_500
+CONSUMER_SKILL_FRONTMATTER_BUDGET_BY_PROFILE: dict[int, int] = {
+    1: SKILL_FRONTMATTER_BUDGET_MAX_BYTES,
+    2: 9_500,
+    3: 14_500,
+}
+_CONSUMER_CONFIG_MAX_BYTES = 1_048_576
 SKILL_MAX_BYTES = 5_000
 COMPATIBILITY_MAX = 500
 AAIF_ALLOWED_FRONTMATTER_KEYS = frozenset(
@@ -2231,6 +2238,57 @@ def _frontmatter_lf_bytes(path: Path) -> int:
     return 0
 
 
+def _consumer_profile(root: Path) -> int:
+    """Resolve consumer project.profile from manifest fail-closed to profile 1."""
+    target = config.resolve_config_path(root)
+    try:
+        rel_parts = target.relative_to(root).parts
+    except ValueError:
+        return 1
+    cur = root
+    for part in rel_parts:
+        cur = cur / part
+        if cur.is_symlink() or os.path.islink(cur):
+            return 1
+    try:
+        st = os.lstat(target)
+    except OSError:
+        return 1
+    if not stat.S_ISREG(st.st_mode):
+        return 1
+    try:
+        resolved_root = root.resolve()
+        resolved_target = target.resolve()
+    except OSError:
+        return 1
+    if not resolved_target.is_relative_to(resolved_root):
+        return 1
+    try:
+        with resolved_target.open("rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return 1
+            raw = fh.read(_CONSUMER_CONFIG_MAX_BYTES + 1)
+    except OSError:
+        return 1
+    if len(raw) > _CONSUMER_CONFIG_MAX_BYTES:
+        return 1
+    try:
+        data = tomllib.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return 1
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return 1
+    raw_profile = cast(dict[str, object], project).get("profile")
+    if (
+        not isinstance(raw_profile, bool)
+        and isinstance(raw_profile, int)
+        and raw_profile in CONSUMER_SKILL_FRONTMATTER_BUDGET_BY_PROFILE
+    ):
+        return raw_profile
+    return 1
+
+
 def check_context_budget(root: Path) -> list[str]:
     """Enforce aggregate Hot+Warm and skill frontmatter context budgets and databricks globs."""
     errors: list[str] = []
@@ -2279,20 +2337,25 @@ def check_context_budget(root: Path) -> list[str]:
                         f"(max {SKILL_FRONTMATTER_BUDGET_MAX_BYTES} B)"
                     )
 
-    for rel_dir in (".agents/skills", ".claude/skills"):
-        skills_dir = root / rel_dir
-        if not skills_dir.is_dir():
-            continue
-        consumer_total = sum(
-            _frontmatter_lf_bytes(folder / "SKILL.md")
-            for folder in _folders(skills_dir)
-            if (folder / "SKILL.md").is_file()
-        )
-        if consumer_total > SKILL_FRONTMATTER_BUDGET_MAX_BYTES:
-            errors.append(
-                f"context budget: {rel_dir}/ skill frontmatters total {consumer_total} B LF "
-                f"(max {SKILL_FRONTMATTER_BUDGET_MAX_BYTES} B)"
+    consumer_dirs = [
+        (rel_dir, root / rel_dir)
+        for rel_dir in (".agents/skills", ".claude/skills")
+        if (root / rel_dir).is_dir()
+    ]
+    if consumer_dirs:
+        consumer_profile = _consumer_profile(root)
+        consumer_limit = CONSUMER_SKILL_FRONTMATTER_BUDGET_BY_PROFILE[consumer_profile]
+        for rel_dir, skills_dir in consumer_dirs:
+            consumer_total = sum(
+                _frontmatter_lf_bytes(folder / "SKILL.md")
+                for folder in _folders(skills_dir)
+                if (folder / "SKILL.md").is_file()
             )
+            if consumer_total > consumer_limit:
+                errors.append(
+                    f"context budget: {rel_dir}/ skill frontmatters total {consumer_total} B LF "
+                    f"(max {consumer_limit} B for profile {consumer_profile})"
+                )
 
     databricks_rule = root / "harness" / "packs-contrib" / "databricks" / "rules" / "databricks.md"
     if databricks_rule.is_file():
