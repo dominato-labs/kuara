@@ -18,7 +18,7 @@ import config
 import pytest
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.17.0"
+EXPECTED_VERSION = "0.18.0"
 EXPECTED_DIST_INFO = f"kuara-{EXPECTED_VERSION}.dist-info"
 EXPECTED_WHEEL = f"kuara-{EXPECTED_VERSION}-py3-none-any.whl"
 EXPECTED_SDIST = f"kuara-{EXPECTED_VERSION}.tar.gz"

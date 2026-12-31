@@ -1,6 +1,6 @@
 {
   "name": "kuara",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Kûara: harness open source de engenharia proporcional e segura com regras universais em PT-BR, 54 skills sob demanda e guardas fail-closed.",
   "license": "MIT",
   "repository": "https://github.com/dominato-labs/kuara",
