@@ -13,7 +13,7 @@
   - _Requisitos: 3.1, 3.2, 3.3_
   - _Depende de: 1_
 
-- [ ] 3. Criar `plugin/skills/ux-ia-workspaces/`, registrar no catálogo/pack `web-ui`, regenerar `contracts/catalog.pt-BR.*` e sincronizar testes/evals/docs
+- [x] 3. Criar `plugin/skills/ux-ia-workspaces/`, registrar no catálogo/pack `web-ui`, regenerar `contracts/catalog.pt-BR.*` e sincronizar testes/evals/docs
   - Adicionar `test_ux_ia_workspaces_skill_structure_and_references` em `tests/harness/test_rule_content.py` (Red -> Green) verificando `<= 5.000 B` LF, frontmatter `<= 300 B` LF com polaridade negativa em PT-BR, `## Quando NÃO usar`, `0` scripts `.py`, e os conteúdos obrigatórios de `references/contrato-espacial-e-workspaces-densos.md` e `references/colapso-responsivo-e-formularios.md` (incluindo `ASI09`, `Inserir`, `StickySaveBar`, WCAG 3.3.8, `<details>`).
   - Criar `plugin/skills/ux-ia-workspaces/SKILL.md`, `plugin/skills/ux-ia-workspaces/references/contrato-espacial-e-workspaces-densos.md` e `plugin/skills/ux-ia-workspaces/references/colapso-responsivo-e-formularios.md`.
   - Registrar `ux-ia-workspaces` (`constellation`, `min_profile = 2`, `group = "web-ui"`) em `harness/catalog.toml`, incluir em `harness/packs/web-ui/pack.toml` (`4` skills), adicionar entrada editorial em `tools/public_catalog_editorial.pt-BR.toml` (`track_id = "web-apis"`) e regenerar `contracts/catalog.pt-BR.json` + `contracts/catalog.pt-BR.sha256` via `uv run python tools/public_catalog.py --write`.
