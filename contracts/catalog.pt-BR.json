@@ -1,0 +1,1299 @@
+{
+  "schema_version": "1.0",
+  "locale": "pt-BR",
+  "project": {
+    "name": "kuara",
+    "display_name": "Kûara",
+    "version": "0.9.0",
+    "license": "MIT",
+    "repository_url": "https://github.com/dominato-labs/kuara",
+    "providers": [
+      "Antigravity",
+      "Claude Code"
+    ],
+    "install": {
+      "quick_command": "uvx kuara init",
+      "python_min_version": "3.11",
+      "runtime_dependencies": 0
+    }
+  },
+  "counts": {
+    "gates": 6,
+    "guards": 10,
+    "rules": 5,
+    "subagents": 5,
+    "tiers": 3,
+    "packs": 10,
+    "tracks": 6,
+    "skills": 53
+  },
+  "core": {
+    "gates": [
+      {
+        "id": "secrets",
+        "name": "Varredura de segredos",
+        "summary": "Detecta credenciais, chaves de API, tokens e strings sensíveis em arquivos versionados antes que entrem no histórico do repositório.",
+        "problem_solved": "Impede vazamentos acidentais de segredos em código, fixtures, comentários, documentação e configurações de automação.",
+        "when_to_use": "Roda em todo ciclo fast e completo para validar que nenhum valor secreto foi gravado sem proteção."
+      },
+      {
+        "id": "untrusted",
+        "name": "Conteúdo não confiável",
+        "summary": "Identifica diretivas ocultas, caracteres invisíveis de controle bidirecional e payloads suspeitos contra injeção de prompt indireta.",
+        "problem_solved": "Reduz a superfície de ataques LLM01 e goal hijack originados de arquivos externos, comentários, documentação ou fixtures.",
+        "when_to_use": "Roda em todo ciclo fast e completo sempre que arquivos, skills, specs ou documentos forem adicionados ou alterados."
+      },
+      {
+        "id": "controls",
+        "name": "Integridade dos controles",
+        "summary": "Garante que todos os gates e guardas obrigatórios definidos na baseline continuem ativos e declarados sem remoção silenciosa.",
+        "problem_solved": "Evita que sensores de segurança sejam desligados ou contornados sem decisão formal registrada em ADR.",
+        "when_to_use": "Roda em todo ciclo fast e completo para assegurar conformidade contínua com o baseline de harness/core.toml."
+      },
+      {
+        "id": "code-risks",
+        "name": "Riscos estáticos de código",
+        "summary": "Bloqueia padrões perigosos como eval, exec, pickle, shell=True, TLS sem verificação, SQL interpolado e chamadas sem timeout explícito.",
+        "problem_solved": "Mitiga vulnerabilidades clássicas de execução insegura, injeção de comandos e transporte de rede desprotegido antes do merge.",
+        "when_to_use": "Roda em todo ciclo fast e completo sobre todo o código-fonte, scripts e utilitários incluídos no escopo do projeto."
+      },
+      {
+        "id": "specs",
+        "name": "Validação de especificações",
+        "summary": "Verifica estrutura, critérios EARS, rastreabilidade de requisitos, ordem de dependências e ausência de ciclos em specs/<feature>/.",
+        "problem_solved": "Previne planos incompletos, tarefas órfãs ou dependências circulares que quebram a execução sequencial de specs Tier 2.",
+        "when_to_use": "Roda em todo ciclo fast e completo sempre que houver especificações ativas ou em revisão no repositório."
+      },
+      {
+        "id": "structure",
+        "name": "Estrutura do harness",
+        "summary": "Confere limites de tamanho de AGENTS.md, regras, skills, manifests de plugin e integridade sintática dos hooks declarados.",
+        "problem_solved": "Mantém o contexto do agente enxuto, consistente e livre de configurações quebradas que degradam aderência ou segurança.",
+        "when_to_use": "Roda em todo ciclo fast e completo ao alterar regras, skills, subagentes, hooks ou documentação operacional."
+      }
+    ],
+    "guards": [
+      {
+        "id": "secret_in_write",
+        "name": "Bloqueio de segredo na escrita",
+        "summary": "Intercepta gravações e edições que contenham padrões de tokens, chaves privadas ou senhas antes que toquem o sistema de arquivos.",
+        "problem_solved": "Evita que um segredo chegue sequer a ser gravado no disco ou exposto em diffs locais durante sessões agênticas.",
+        "when_to_use": "Ativo automaticamente em operações de criação ou edição de arquivos pelo agente em qualquer repositório inicializado."
+      },
+      {
+        "id": "sensitive_file",
+        "name": "Proteção de arquivos sensíveis",
+        "summary": "Impede leitura, criação ou edição acidental de arquivos .env, certificados privados, cookies, dumps de sessão e cofres locais.",
+        "problem_solved": "Mantém credenciais reais e estados de sessão fora do contexto do modelo, reduzindo risco de vazamento e EchoLeak.",
+        "when_to_use": "Ativo automaticamente sempre que uma ferramenta tenta acessar ou modificar caminhos sensíveis do workspace."
+      },
+      {
+        "id": "privileged_config",
+        "name": "Configuração privilegiada",
+        "summary": "Bloqueia alterações automáticas em hooks, servidores MCP e configurações globais do cliente sem aprovação explícita do humano.",
+        "problem_solved": "Impede escalonamento silencioso de privilégios e autoalteração dos próprios mecanismos de controle pelo agente.",
+        "when_to_use": "Ativo automaticamente em tentativas de modificar hooks, catálogos MCP ou arquivos de configuração do runtime."
+      },
+      {
+        "id": "dangerous_shell",
+        "name": "Comandos shell perigosos",
+        "summary": "Bloqueia comandos destrutivos ou arriscados no terminal, protegendo dados, histórico local e integridade do ambiente de trabalho.",
+        "problem_solved": "Evita exclusões irreversíveis, execução arbitrária remota e alterações destrutivas executadas por engano ou injeção.",
+        "when_to_use": "Ativo automaticamente antes da execução de qualquer comando de shell disparado pelo agente."
+      },
+      {
+        "id": "data_egress",
+        "name": "Prevenção de saída de dados",
+        "summary": "Restringe comandos e chamadas capazes de enviar conteúdo local, variáveis de ambiente ou credenciais para endpoints externos.",
+        "problem_solved": "Reduz o risco de exfiltração deliberada ou acidental de código proprietário, segredos e PII durante tarefas locais.",
+        "when_to_use": "Ativo automaticamente quando ferramentas de terminal ou rede tentam transmitir dados para fora do repositório."
+      },
+      {
+        "id": "exfil_url",
+        "name": "Bloqueio de URL de exfiltração",
+        "summary": "Detecta referências remotas automáticas e URLs suspeitas com parâmetros codificados que exfiltram dados apenas ao serem renderizadas.",
+        "problem_solved": "Mitiga ataques zero-click estilo EchoLeak em Markdown, documentação, respostas e artefatos gerados pelo agente.",
+        "when_to_use": "Ativo automaticamente durante escrita de textos, relatórios, documentação e saídas renderizadas em Markdown ou HTML."
+      },
+      {
+        "id": "subagent_routing",
+        "name": "Roteamento de subagentes",
+        "summary": "Impõe uso de modelos leves em pesquisa e tarefas delimitadas, bloqueando tiers proibidos e escalonamento excessivo em swarms.",
+        "problem_solved": "Controla custo, latência e consumo de tokens mantendo reserva de modelos pesados para falhas e decisões complexas.",
+        "when_to_use": "Ativo automaticamente quando o coordenador delega trabalho a subagentes nativos ou fluxos multiagente."
+      },
+      {
+        "id": "git_workflow",
+        "name": "Disciplina de workflow Git",
+        "summary": "Impede commits diretos em main/master, push forçado, reset destrutivo, --no-verify e alterações arriscadas de configuração Git.",
+        "problem_solved": "Preserva a rastreabilidade de branches de feature e impede que gates locais ou histórico remoto sejam sobrescritos.",
+        "when_to_use": "Ativo automaticamente em comandos Git executados pelo agente ao longo do desenvolvimento."
+      },
+      {
+        "id": "harness_integrity",
+        "name": "Integridade do harness",
+        "summary": "Protege runtime, baseline selada, scripts de sensores e controles obrigatórios contra edição não autorizada dentro de sessões.",
+        "problem_solved": "Sustenta a separação de deveres (ASI03) garantindo que o agente não afrouxe os próprios gates que o auditam.",
+        "when_to_use": "Ativo automaticamente em tentativas de alterar arquivos protegidos do núcleo ou a baseline criptográfica local."
+      },
+      {
+        "id": "pr_confirmation",
+        "name": "Confirmação de Pull Request",
+        "summary": "Exige confirmação explícita antes de ações externas irreversíveis de abertura de Pull Request quando a política não delegar autonomia.",
+        "problem_solved": "Mantém o humano no controle de publicações externas, revisões formais e integrações com repositórios remotos.",
+        "when_to_use": "Ativo automaticamente quando o agente tenta acionar criação ou publicação de Pull Request no fluxo de entrega."
+      }
+    ],
+    "rules": [
+      {
+        "id": "agents",
+        "name": "Diretrizes universais (AGENTS)",
+        "summary": "Contrato base carregado em todo workspace com regras de segredos, evidência computacional, simplicidade, anti-loop e fluxo em 3 Tiers.",
+        "problem_solved": "Padroniza o comportamento de engenharia entre sessões, evitando mudanças improvisadas, suposições sem prova e deriva de escopo.",
+        "when_to_use": "Carregada automaticamente em qualquer projeto; complementada pelas regras locais e mais restritivas de cada repositório."
+      },
+      {
+        "id": "ai-security",
+        "name": "Segurança para IA e agentes",
+        "summary": "Cobre riscos OWASP LLM, ASI e MCP: prompt injection, EchoLeak, PII em prompts, Authorization-First RAG, pinning MCP e menor agência.",
+        "problem_solved": "Protege agentes e produtos baseados em LLMs contra desvio de objetivo, exfiltração zero-click, rug pulls e consumo ilimitado.",
+        "when_to_use": "Carregada sempre em projetos com agentes, ferramentas externas, MCP, RAG, automações ou processamento de texto não confiável."
+      },
+      {
+        "id": "behavior",
+        "name": "Comportamento e roteamento",
+        "summary": "Detalha os 3 Tiers de trabalho, roteamento híbrido de modelos, higiene de contexto, mudança cirúrgica e critério objetivo de pronto.",
+        "problem_solved": "Reduz context rot, loops de retentativa e desperdício de tokens ao orientar escolhas de esforço e isolamento de subagentes.",
+        "when_to_use": "Consultada ao triar complexidade da tarefa, delegar a subagentes ou gerenciar sessões longas e specs extensas."
+      },
+      {
+        "id": "security",
+        "name": "Baseline de segurança de código",
+        "summary": "Estabelece padrões obrigatórios para segredos, sessões, pinning exato de dependências, validação de entrada, TLS e execução segura.",
+        "problem_solved": "Elimina vulnerabilidades recorrentes de software antes da revisão humana, cobrindo SQL, subprocessos, desserialização e CSV.",
+        "when_to_use": "Carregada sempre durante leitura, criação ou revisão de código, configurações de CI/CD, APIs e integrações de rede."
+      },
+      {
+        "id": "testing",
+        "name": "Convenções de testes",
+        "summary": "Define determinismo obrigatório, ausência de rede ou relógio real, proibição de sleep/skip sem justificativa e cobertura de regressão.",
+        "problem_solved": "Evita suítes frágeis, lentas ou mascaradas por asserções frouxas que deixam defeitos escaparem para produção.",
+        "when_to_use": "Carregada ao escrever, atualizar ou revisar testes unitários, de integração, de contrato ou de regressão."
+      }
+    ],
+    "subagents": [
+      {
+        "id": "code-reviewer",
+        "name": "Code Reviewer",
+        "summary": "Auditor independente somente leitura que executa sensores, inspeciona o diff e emite VEREDITO PASS ou FAIL com achados priorizados.",
+        "problem_solved": "Remove o viés de quem implementou a mudança garantindo validação imparcial de escopo, testes, segurança e aderência à spec.",
+        "when_to_use": "Use ao concluir tarefas Tier 2, specs ou entregas relevantes antes de abrir ou integrar um Pull Request."
+      },
+      {
+        "id": "implementer",
+        "name": "Implementer",
+        "summary": "Executor focado em uma única tarefa aprovada por vez, com ciclo Red-Green, mudança cirúrgica e verify --fast verde antes de concluir.",
+        "problem_solved": "Previne desvios de escopo e grandes diffs misturados ao manter cada alteração presa ao contrato da tarefa atômica.",
+        "when_to_use": "Use para executar tarefas delimitadas de tasks.md em specs aprovadas ou mudanças fechadas em fluxo Fast-Track."
+      },
+      {
+        "id": "planner",
+        "name": "Planner",
+        "summary": "Especialista de planejamento somente leitura que transforma pedidos abstratos em requisitos EARS, design com ameaças e tarefas ordenadas.",
+        "problem_solved": "Reduz retrabalho e decisões improvisadas ao estruturar escopo, contratos, riscos e critérios testáveis antes de codificar.",
+        "when_to_use": "Use antes de implementar features novas, mudanças de contrato, arquitetura ou refatorações que afetem múltiplos arquivos."
+      },
+      {
+        "id": "researcher",
+        "name": "Researcher",
+        "summary": "Explorador econômico somente leitura que mapeia árvore, contratos, dependências e riscos com referências exatas arquivo:linha.",
+        "problem_solved": "Economiza contexto e tokens da sessão principal ao coletar evidências objetivas em modelo leve antes do planejamento.",
+        "when_to_use": "Use no início de mudanças não triviais ou em paralelo ao planner para responder perguntas independentes sobre a base."
+      },
+      {
+        "id": "security-auditor",
+        "name": "Security Auditor",
+        "summary": "Auditor especializado em segurança somente leitura focado em segredos, auth, injeção, TLS, PII, controles do harness e OWASP LLM/ASI/MCP.",
+        "problem_solved": "Amplia a detecção de vulnerabilidades sutis e regressões de controle em diffs com maior superfície de exposição.",
+        "when_to_use": "Use antes de merge ou deploy em mudanças que toquem autenticação, rede, entrada externa, segredos, permissões ou harness."
+      }
+    ],
+    "tiers": [
+      {
+        "id": "tier-0",
+        "name": "Tier 0 · Micro",
+        "summary": "Ajustes triviais em um ou dois arquivos sem nova lógica, concluídos com edição direta, revisão rápida do diff e gate fast verde.",
+        "problem_solved": "Evita burocracia desproporcional em correções de texto, flags ou pequenos ajustes pontuais sem impacto estrutural.",
+        "when_to_use": "Use em typos, documentação curta, constantes simples ou ajustes cosméticos sem mudança de contrato ou risco.",
+        "level": 0
+      },
+      {
+        "id": "tier-1",
+        "name": "Tier 1 · Fast-Track",
+        "summary": "Fluxo ágil inline no chat para tarefas delimitadas em até cinco arquivos, com plano curto, testes e verificação rápida sem criar spec.",
+        "problem_solved": "Equilibra velocidade e disciplina de engenharia nas entregas diárias que não exigem ciclo completo de especificação.",
+        "when_to_use": "Use na maioria das tarefas cotidianas com escopo fechado, sem novos contratos externos, dependências ou risco de segurança.",
+        "level": 1
+      },
+      {
+        "id": "tier-2",
+        "name": "Tier 2 · Spec-Driven",
+        "summary": "Ciclo completo com requisitos EARS, design com ameaças, tarefas ordenadas, gate integral e revisão independente em outro contexto.",
+        "problem_solved": "Elimina ambiguidades, regressões silenciosas e viés de autoaprovação em mudanças amplas, críticas ou com superfície sensível.",
+        "when_to_use": "Use em features novas, contratos ou schemas, arquitetura, mais de cinco arquivos, autenticação, rede, PII ou harness.",
+        "level": 2
+      }
+    ]
+  },
+  "playbook": {
+    "packs": [
+      {
+        "id": "node",
+        "name": "Node.js / TypeScript",
+        "summary": "Regras e gates de lint, typecheck, testes, auditoria e código morto para Node.js e TypeScript com detecção automática de lockfile.",
+        "problem_solved": "Padroniza verificação em projetos pnpm, yarn, bun ou npm pulando scripts ausentes sem gerar falsos positivos.",
+        "when_to_use": "Use em frontends, BFFs, CLIs, bibliotecas ou serviços escritos em Node.js e TypeScript.",
+        "category": "stack",
+        "init_flag": "--packs node",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 5,
+          "hooks_count": 0,
+          "highlights": [
+            "Detecta pnpm, yarn, bun ou npm via lockfile",
+            "Lint, typecheck, testes e auditoria de deps",
+            "Verificação de código morto via knip"
+          ]
+        }
+      },
+      {
+        "id": "python",
+        "name": "Python",
+        "summary": "Conjunto completo de formatação, lint, tipagem estrita, pytest, auditoria, determinismo, integridade de testes, comentários e Alembic.",
+        "problem_solved": "Garante rigor técnico e confiabilidade em bases Python evitando testes frágeis, tipos frouxos e migrações inválidas.",
+        "when_to_use": "Use em APIs, CLIs, bibliotecas, pipelines de dados e serviços Python gerenciados com uv.",
+        "category": "stack",
+        "init_flag": "--packs python",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 9,
+          "hooks_count": 0,
+          "highlights": [
+            "Ruff format/lint e pyright/mypy em modo estrito",
+            "Determinismo e integridade anti-skip nos testes",
+            "Auditoria de dependências e checagem Alembic"
+          ]
+        }
+      },
+      {
+        "id": "terraform",
+        "name": "Terraform / OpenTofu",
+        "summary": "Guardrails para IaC com state remoto seguro, gate estático terraform-sanity e hook PreToolUse para evitar comandos arriscados.",
+        "problem_solved": "Bloqueia exposição pública indevida, geração de segredos no tfstate e acoplamentos perigosos com remote_state.",
+        "when_to_use": "Use em repositórios com módulos e ambientes Terraform ou OpenTofu gerenciados em equipe ou CI.",
+        "category": "stack",
+        "init_flag": "--packs terraform",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 1,
+          "highlights": [
+            "Gate estático contra exposição e segredos em .tf",
+            "Hook PreToolUse dedicado para comandos Terraform",
+            "Validação de lockfile e state remoto seguro"
+          ]
+        }
+      },
+      {
+        "id": "web-bff",
+        "name": "Web BFF",
+        "summary": "Fronteira Backend-for-Frontend com sessões OAuth/OIDC em cookies __Host-, proteção CSRF e arquitetura de monolito modular.",
+        "problem_solved": "Elimina tokens em localStorage, falhas de proteção CSRF e cookies inseguros em aplicações web autenticadas.",
+        "when_to_use": "Use em camadas BFF ou servidores web que gerenciam autenticação, sessão e integração com APIs internas.",
+        "category": "stack",
+        "init_flag": "--packs web-bff",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 0,
+          "highlights": [
+            "Cookies __Host- com HttpOnly, Secure e SameSite",
+            "Checagem contra CSRF desligado e JWT no storage",
+            "Regras de fronteira modular e sessões OAuth 2.1"
+          ]
+        }
+      },
+      {
+        "id": "web-ui",
+        "name": "Web UI & Acessibilidade",
+        "summary": "Regras de interface e gate estático para HTML, CSS, design tokens DTCG, contraste WCAG 2.2 AA e qualidade visual consistente.",
+        "problem_solved": "Reduz regressões de acessibilidade, inconsistência visual e tokens mal definidos em componentes e páginas web.",
+        "when_to_use": "Use em aplicações React, Vue, HTML/CSS ou bibliotecas de componentes que exijam acabamento e acessibilidade.",
+        "category": "stack",
+        "init_flag": "--packs web-ui",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 0,
+          "highlights": [
+            "Validação de tokens DTCG e camadas de estilo",
+            "Checagem estática de acessibilidade WCAG 2.2 AA",
+            "Regras de hierarquia visual e dark mode"
+          ]
+        }
+      },
+      {
+        "id": "ai-agents",
+        "name": "IA & Agentes",
+        "summary": "Regras e sanidade para integrações Claude, governança MCP, RAG Authorization-First, memória CoALA, loop durável e evals pass^k.",
+        "problem_solved": "Endurece sistemas agênticos contra prompt injection, rug pulls em MCP, loops infinitos e falhas silenciosas de avaliação.",
+        "when_to_use": "Use ao desenvolver chatbots, copilotos, servidores MCP, pipelines RAG ou aplicações com SDKs de LLM.",
+        "category": "domain",
+        "init_flag": "--packs ai-agents",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 0,
+          "highlights": [
+            "Sanidade para configs de prompt, tools e agentes",
+            "Governança MCP e pré-filtragem ACL em RAG",
+            "Loop durável, protocolos HITL e evals pass^k"
+          ]
+        }
+      },
+      {
+        "id": "api-contracts",
+        "name": "Contratos de API",
+        "summary": "Contratos inter-serviços e cross-repo com JSON Schema Draft 2020-12, OpenAPI 3.1 contract-first e sidecars SHA-256 verificados.",
+        "problem_solved": "Previne quebra silenciosa entre produtor e consumidor detectando drift de schema, OpenAPI inválido e hashes divergentes.",
+        "when_to_use": "Use em arquiteturas multi-repositório, BFFs tipados ou APIs públicas que compartilham contratos versionados.",
+        "category": "domain",
+        "init_flag": "--packs api-contracts",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 2,
+          "hooks_count": 0,
+          "highlights": [
+            "Verificação de digests SHA-256 normalizados em LF",
+            "Lint OpenAPI 3.1 e detecção de breaking changes",
+            "Padrão produtor estrito e consumidor tolerante"
+          ]
+        }
+      },
+      {
+        "id": "data-contracts",
+        "name": "Contratos de Dados",
+        "summary": "Contratos declarativos no padrão ODCS v3.x com validação de campos obrigatórios, referências locais e prevenção de schema drift.",
+        "problem_solved": "Evita quebras inesperadas em tabelas e consumidores analíticos causadas por alterações de coluna ou tipo sem aviso.",
+        "when_to_use": "Use em repositórios de dados, catálogos analíticos e pipelines que publicam ou consomem schemas compartilhados.",
+        "category": "domain",
+        "init_flag": "--packs data-contracts",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 0,
+          "highlights": [
+            "Validação de manifestos ODCS v3.x em YAML",
+            "Conferência de referências locais e digests SHA-256",
+            "Proteção proativa contra schema drift"
+          ]
+        }
+      },
+      {
+        "id": "data-engineering",
+        "name": "Engenharia de Dados",
+        "summary": "Regras para pipelines Spark/Delta e Lakeflow Medallion com gate automático contra antipadrões recorrentes de PySpark e SQL.",
+        "problem_solved": "Impede gargalos de driver, perda de qualidade em expectations sem ação e consultas perigosas como NOT IN com subselect.",
+        "when_to_use": "Use em projetos de ETL, lakehouse, Spark, Delta Lake ou SQL analítico que rodem em escala.",
+        "category": "domain",
+        "init_flag": "--packs data-engineering",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 0,
+          "highlights": [
+            "Detecta .toPandas() e .collect() sem .limit()",
+            "Sinaliza inferSchema, mergeSchema e SELECT *",
+            "Exige ON VIOLATION explícito em expectations"
+          ]
+        }
+      },
+      {
+        "id": "github",
+        "name": "GitHub & CI/CD",
+        "summary": "Governança de workflows GitHub Actions com permissões mínimas, OIDC, actions fixadas em SHA-40 e proteção contra script injection.",
+        "problem_solved": "Mitiga ataques de supply chain em CI, vazamento de credenciais em checkout e erros de sintaxe em pipelines YAML.",
+        "when_to_use": "Use em qualquer repositório com workflows em .github/workflows/, composite actions ou automações de release.",
+        "category": "ci",
+        "init_flag": "--packs github",
+        "activates": {
+          "rules_count": 1,
+          "gates_count": 1,
+          "hooks_count": 0,
+          "highlights": [
+            "Exige SHA-40 em actions externas de terceiros",
+            "Valida menor privilégio e persist-credentials: false",
+            "Regras de OIDC, Environments e higiene de issues"
+          ]
+        }
+      }
+    ],
+    "tracks": [
+      {
+        "id": "workflow-specs",
+        "name": "Fluxo, Specs & Ecossistema",
+        "summary": "Conduz tarefas do Tier 1 ao Tier 2, organiza worktrees, mapeia bases com baixo custo e coordena entregas multi-repositório.",
+        "problem_solved": "Evita planejamento improvisado, context rot em sessões longas e colisões ao trabalhar em vários repositórios.",
+        "when_to_use": "Use no dia a dia de engenharia para iniciar projetos, estruturar specs, triar issues e orquestrar entregas."
+      },
+      {
+        "id": "security-ai",
+        "name": "IA Segura, MCP & Agentes",
+        "summary": "Abrange APIs Claude, governança MCP, RAG Authorization-First, memória, loop durável, protocolos HITL, evals e coleta responsável.",
+        "problem_solved": "Reduz riscos OWASP LLM, ASI e MCP ao projetar agentes confiáveis, auditáveis e seguros em produção.",
+        "when_to_use": "Use ao construir, revisar ou endurecer produtos com LLMs, RAG, chatbots, MCP ou scraping HTTP."
+      },
+      {
+        "id": "data-databricks",
+        "name": "Dados, Lakehouse & BI",
+        "summary": "Cobre Medallion, Spark/Delta, contratos ODCS, schema drift, filas ETL, DataOps, PostgreSQL em CI, Streamlit e Power BI PBIP.",
+        "problem_solved": "Previne corrupção de dados, custos descontrolados e pipelines frágeis desde a ingestão até o consumo analítico.",
+        "when_to_use": "Use em projetos de engenharia de dados, lakehouse Databricks, bancos relacionais com pgvector ou camadas de BI."
+      },
+      {
+        "id": "web-apis",
+        "name": "Web, UI, BFF & Contratos",
+        "summary": "Reúne design tokens DTCG, acessibilidade, visual craft, monolito modular BFF, OAuth, OpenAPI, JSON Schema e testes E2E reais.",
+        "problem_solved": "Evita quebras entre frontend e backend, falhas de autenticação, regressões visuais e degradação de resiliência.",
+        "when_to_use": "Use ao desenvolver interfaces web, APIs contract-first, camadas BFF ou sistemas distribuídos orientados a contrato."
+      },
+      {
+        "id": "cloud-iac",
+        "name": "Cloud, Identidade & IaC",
+        "summary": "Padroniza infraestrutura segura com Terraform, federação OIDC sem segredos entre GitHub, Entra ID e Fabric, e arquitetura Azure WAF.",
+        "problem_solved": "Reduz drift de infraestrutura, segredos estáticos em CI/state e exposição indevida de recursos na nuvem.",
+        "when_to_use": "Use ao provisionar nuvem, módulos Terraform, identidades federadas ou automações de plataforma Azure/Fabric."
+      },
+      {
+        "id": "quality-releases",
+        "name": "Qualidade, Testes & Releases",
+        "summary": "Conecta correção de bugs, testes determinísticos, revisão, impacto, jardinagem de código, CI/CD, changelog e mídia de release.",
+        "problem_solved": "Mantém a saúde contínua da base e garante lançamentos factuais, auditáveis e apoiados por evidência real.",
+        "when_to_use": "Use para corrigir defeitos, ampliar cobertura, auditar PRs, automatizar releases e comunicar novas versões."
+      }
+    ],
+    "skills": [
+      {
+        "id": "ai-first-pipelines",
+        "name": "Pipelines AI-First",
+        "summary": "Arquitetura operável por agentes e inferência LLM em lote no Lakehouse com ai_query, padrão WAP, FinOps, quarentena LGPD e OWASP.",
+        "problem_solved": "Evita custos explosivos de inferência em lote, vazamento de PII para modelos e pipelines difíceis de testar automaticamente.",
+        "when_to_use": "Use ao projetar ou revisar pipelines Databricks que combinem processamento estruturado com etapas de IA/LLM.",
+        "track_id": "data-databricks",
+        "regime": "standalone",
+        "tags": [
+          "ai-first",
+          "databricks",
+          "ai-query",
+          "batch-inference",
+          "finops",
+          "data-pipelines"
+        ]
+      },
+      {
+        "id": "anthropic-claude-api",
+        "name": "API Anthropic Claude",
+        "summary": "Orienta integrações com Messages API, Prompt Caching, Adaptive/Extended Thinking, Tool Use e Message Batches em Python e TypeScript.",
+        "problem_solved": "Evita uso incorreto de parâmetros, perda de cache hit rate e custos excessivos em integrações com modelos Claude.",
+        "when_to_use": "Use ao projetar, implementar, revisar ou depurar integrações diretas com SDKs e APIs da Anthropic.",
+        "track_id": "security-ai",
+        "regime": "constellation",
+        "tags": [
+          "anthropic",
+          "claude",
+          "messages-api",
+          "prompt-caching",
+          "thinking",
+          "tool-use"
+        ]
+      },
+      {
+        "id": "auth-bff-oauth",
+        "name": "Auth BFF OAuth 2.1",
+        "summary": "Implementa autenticação BFF com OAuth 2.1 e PKCE, cookies __Host- HttpOnly Secure SameSite=Lax, CSRF e rotação de refresh token.",
+        "problem_solved": "Mantém tokens de acesso e refresh fora do navegador, bloqueando roubo por XSS em localStorage ou ataques CSRF.",
+        "when_to_use": "Use ao projetar login, sessão e renovação de tokens em aplicações web com camada Backend-for-Frontend.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "oauth",
+          "pkce",
+          "bff",
+          "cookies",
+          "security"
+        ]
+      },
+      {
+        "id": "azure-terraform-waf",
+        "name": "Azure Terraform WAF",
+        "summary": "Orienta arquitetura Azure (WAF/CAF) com Terraform, Azure Verified Modules, Managed Identities, Key Vault e Private Endpoints.",
+        "problem_solved": "Evita redes expostas, credenciais estáticas e configurações fora das práticas recomendadas ao provisionar recursos Azure.",
+        "when_to_use": "Use ao projetar, revisar ou automatizar infraestrutura Microsoft Azure gerenciada com Terraform.",
+        "track_id": "cloud-iac",
+        "regime": "constellation",
+        "tags": [
+          "azure",
+          "waf",
+          "caf",
+          "terraform",
+          "avm",
+          "key-vault"
+        ]
+      },
+      {
+        "id": "changelog-patch-notes",
+        "name": "Changelog e Patch Notes",
+        "summary": "Gera e valida CHANGELOG.md (Keep a Changelog 1.1.0 + SemVer 2.0.0) e patch notes factuais baseados em diffs reais do Git.",
+        "problem_solved": "Evita notas de versão imprecisas, versões fora de sincronia ou mistura de refatorações internas com entregas ao usuário.",
+        "when_to_use": "Use ao fechar releases, preparar notas de versão ou estruturar roteiros factuais de patch notes.",
+        "track_id": "quality-releases",
+        "regime": "constellation",
+        "tags": [
+          "changelog",
+          "semver",
+          "patch-notes",
+          "release"
+        ]
+      },
+      {
+        "id": "chatbot-agent-loop",
+        "name": "Loop de Agente",
+        "summary": "Define quando usar workflow vs. agente, handoffs tipados, detecção de doom loops, idempotência, cache semântico e cascade routing.",
+        "problem_solved": "Impede loops infinitos, efeitos colaterais duplicados e uso de modelos caros em etapas que fluxos simples resolvem.",
+        "when_to_use": "Use ao projetar orquestração durável, roteamento de modelos ou máquinas de estado de agentes em produção.",
+        "track_id": "security-ai",
+        "regime": "constellation",
+        "tags": [
+          "chatbot",
+          "agent-loop",
+          "routing",
+          "orchestration"
+        ]
+      },
+      {
+        "id": "chatbot-context-memory",
+        "name": "Contexto e Memória",
+        "summary": "Aplica operações Write/Select/Compress/Isolate, KV-Cache hit rate, memória CoALA em quatro camadas, invalidação bi-temporal e Dreaming.",
+        "problem_solved": "Combate context rot, alucinações por memória obsoleta e degradação de latência em conversas longas com agentes.",
+        "when_to_use": "Use ao arquitetar janelas de contexto, recuperação de ferramentas ou persistência de memória em chatbots.",
+        "track_id": "security-ai",
+        "regime": "constellation",
+        "tags": [
+          "chatbot",
+          "context-engineering",
+          "memory"
+        ]
+      },
+      {
+        "id": "chatbot-evals-llmops",
+        "name": "Evals e LLMOps",
+        "summary": "Estrutura avaliação contínua com consistência pass^k, tool calling em quatro camadas, higiene de harness e OpenTelemetry GenAI.",
+        "problem_solved": "Detecta regressões comportamentais e instabilidade de ferramentas que métricas pontuais de média costumam mascarar.",
+        "when_to_use": "Use ao montar suítes de avaliação, observabilidade ou gates de qualidade para chatbots e fluxos agênticos.",
+        "track_id": "security-ai",
+        "regime": "constellation",
+        "tags": [
+          "chatbot",
+          "evals",
+          "llmops",
+          "opentelemetry"
+        ]
+      },
+      {
+        "id": "chatbot-protocols-hitl",
+        "name": "Protocolos e HITL",
+        "summary": "Alinha agentes aos protocolos MCP, AG-UI, A2UI e A2A com isolamento CaMeL, proteção OWASP ASI01-ASI10 e aprovação humana por risco.",
+        "problem_solved": "Mitiga escalonamento de agência e execução indevida de ferramentas de alto impacto em interfaces interativas com IA.",
+        "when_to_use": "Use ao integrar chatbots a protocolos abertos de UI/agentes ou desenhar aprovações human-in-the-loop.",
+        "track_id": "security-ai",
+        "regime": "constellation",
+        "tags": [
+          "chatbot",
+          "mcp",
+          "ag-ui",
+          "hitl",
+          "owasp-asi"
+        ]
+      },
+      {
+        "id": "code-gardening",
+        "name": "Code Gardening",
+        "summary": "Conduz manutenção contínua em cinco zonas seguras com Reproduce-First, ciclo Ratchet, controle de waivers e métricas FinOps offline.",
+        "problem_solved": "Controla dívida técnica e deterioração silenciosa de testes sem introduzir refatorações amplas fora de controle.",
+        "when_to_use": "Use em rotinas periódicas de limpeza, auditoria de waivers e melhoria incremental de saúde da base.",
+        "track_id": "quality-releases",
+        "regime": "standalone",
+        "tags": [
+          "code-gardening",
+          "test-integrity",
+          "finops",
+          "ratchet",
+          "ci-cd"
+        ]
+      },
+      {
+        "id": "conventional-commits-pr",
+        "name": "Commits e PRs",
+        "summary": "Padroniza Conventional Commits 1.0.0 e descrições de Pull Request com resumo, raio de impacto, saída real de gates e rollback.",
+        "problem_solved": "Facilita revisão humana, automação de SemVer e rastreabilidade clara entre motivo da mudança, risco e verificação.",
+        "when_to_use": "Use ao redigir commits atômicos, revisar histórico de branch ou montar descrições estruturadas de Pull Request.",
+        "track_id": "quality-releases",
+        "regime": "constellation",
+        "tags": [
+          "git",
+          "commits",
+          "conventional-commits",
+          "pull-request"
+        ]
+      },
+      {
+        "id": "create-specialist",
+        "name": "Criar Especialista",
+        "summary": "Cria subagentes especialistas consultivos somente leitura em .agents/agents/ após triagem objetiva e grounding híbrido em docs oficiais.",
+        "problem_solved": "Evita especialistas genéricos, duplicados ou com privilégios de escrita excessivos quando um domínio pede análise focada.",
+        "when_to_use": "Use quando uma área técnica recorrente justificar um subagente consultivo dedicado com escopo e fontes claras.",
+        "track_id": "workflow-specs",
+        "regime": "profile",
+        "tags": [
+          "agents",
+          "specialist",
+          "architecture"
+        ]
+      },
+      {
+        "id": "cross-repo-handoff",
+        "name": "Handoff Multi-Repo",
+        "summary": "Coordena mudanças cross-repo com mapa frio de contratos, handoff brief compacto, ordem Producer-First e uma sessão dedicada por repo.",
+        "problem_solved": "Elimina context rot e quebras de compatibilidade quando uma alteração atravessa produtores e consumidores independentes.",
+        "when_to_use": "Use sempre que uma entrega precisar alterar contratos e consumidores distribuídos em mais de um repositório.",
+        "track_id": "workflow-specs",
+        "regime": "constellation",
+        "tags": [
+          "multi-repo",
+          "handoff",
+          "context-budget",
+          "contracts"
+        ]
+      },
+      {
+        "id": "data-contracts-odcs",
+        "name": "Contratos ODCS",
+        "summary": "Define e valida contratos de dados ODCS v3.2.0 em YAML com esquemas tipados, semântica, regras DQX, Metric Views e SemVer.",
+        "problem_solved": "Elimina ambiguidades de significado e quebras silenciosas entre produtores de tabelas e consumidores analíticos ou de IA.",
+        "when_to_use": "Use ao criar, evoluir ou revisar contratos formais de datasets, tabelas Gold ou produtos de dados compartilhados.",
+        "track_id": "data-databricks",
+        "regime": "constellation",
+        "tags": [
+          "odcs",
+          "data-contracts",
+          "yaml",
+          "sla"
+        ]
+      },
+      {
+        "id": "dataops-ci-cd",
+        "name": "DataOps CI/CD",
+        "summary": "Estrutura CI/CD no Lakehouse com Databricks Asset Bundles estritos, promoção WAP, PR Data Diff em SHALLOW CLONE e pyspark.testing.",
+        "problem_solved": "Reduz incidentes em produção de dados permitindo validar transformações e permissões antes de promover tabelas críticas.",
+        "when_to_use": "Use ao automatizar build, testes, deploy e promoções de jobs ou bundles no Databricks e em ecossistemas Delta.",
+        "track_id": "data-databricks",
+        "regime": "standalone",
+        "tags": [
+          "dataops",
+          "ci-cd",
+          "databricks",
+          "wap",
+          "delta-lake"
+        ]
+      },
+      {
+        "id": "dataviz-accessibility-darkmode",
+        "name": "Dataviz e Dark Mode",
+        "summary": "Orienta visualizações acessíveis com paletas Okabe-Ito e Viridis, contraste WCAG 2.2 AA com APCA, elevação tonal e leis de Gestalt.",
+        "problem_solved": "Impede gráficos ilegíveis para pessoas daltônicas, baixo contraste em modo escuro e poluição visual que distorce leitura.",
+        "when_to_use": "Use ao criar dashboards, gráficos, séries temporais ou temas escuros em aplicações web e relatórios.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "accessibility",
+          "wcag",
+          "dark-mode",
+          "dataviz"
+        ]
+      },
+      {
+        "id": "dtcg-design-tokens",
+        "name": "Design Tokens DTCG",
+        "summary": "Organiza tokens W3C DTCG ($value, $type, $description) em camadas primitiva, semântica e componente usando OKLCH e SemVer.",
+        "problem_solved": "Elimina valores de cor e espaçamento espalhados em CSS e facilita evolução segura de temas entre múltiplos projetos.",
+        "when_to_use": "Use ao definir, versionar ou auditar sistemas de tokens de design compartilhados entre interfaces web.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "design-tokens",
+          "dtcg",
+          "css",
+          "oklch"
+        ]
+      },
+      {
+        "id": "ecosystem-audit-triage",
+        "name": "Triagem de Ecossistema",
+        "summary": "Audita issues GitHub e paridade Git em múltiplos repositórios (somente leitura), calibrando severidade P0-P3 e impacto FinOps.",
+        "problem_solved": "Traz visão consolidada de backlog, desvios e riscos entre vários repositórios sem misturar contas ou alterar código.",
+        "when_to_use": "Use antes de planejar lotes de manutenção, auditorias periódicas ou ondas de correção em um ecossistema.",
+        "track_id": "workflow-specs",
+        "regime": "standalone",
+        "tags": [
+          "ecosystem",
+          "multi-repo",
+          "audit",
+          "triage",
+          "finops",
+          "github"
+        ]
+      },
+      {
+        "id": "ecosystem-delivery-orchestrator",
+        "name": "Orquestrador Multi-Repo",
+        "summary": "Orquestra entregas em lotes de código e IaC usando plano topológico, serialização de hotspots e um executor por repositório.",
+        "problem_solved": "Impede condições de corrida, conflitos em arquivos compartilhados e deploys fora de ordem em ondas multi-repositório.",
+        "when_to_use": "Use para executar lotes coordenados de correções ou mudanças de infraestrutura após concluir a triagem do ecossistema.",
+        "track_id": "workflow-specs",
+        "regime": "standalone",
+        "tags": [
+          "ecosystem",
+          "multi-repo",
+          "delivery",
+          "worktree",
+          "rollout",
+          "iac"
+        ]
+      },
+      {
+        "id": "entra-fabric-oidc",
+        "name": "Entra e Fabric OIDC",
+        "summary": "Provisiona federação OIDC sem segredos entre GitHub Actions, Microsoft Entra ID e Microsoft Fabric com ambientes e rulesets.",
+        "problem_solved": "Elimina client secrets de longa duração em pipelines CI/CD e padroniza permissões mínimas entre cloud e repositório.",
+        "when_to_use": "Use ao configurar deploy federado de GitHub Actions para workspaces Fabric ou aplicações no Entra ID.",
+        "track_id": "cloud-iac",
+        "regime": "constellation",
+        "tags": [
+          "oidc",
+          "entra-id",
+          "fabric",
+          "federated-identity"
+        ]
+      },
+      {
+        "id": "etl-queue-wip",
+        "name": "Filas ETL e WIP",
+        "summary": "Dimensiona filas ETL e streaming com Lei de Little, aproximação de Kingman, limites de WIP, backpressure e controle de starvation.",
+        "problem_solved": "Previne saturação de workers, crescimento descontrolado de backlog e latência imprevisível sob picos de ingestão.",
+        "when_to_use": "Use ao ajustar concorrência, particionamento por chave ou estratégias de backoff em pipelines em fila ou streaming.",
+        "track_id": "data-databricks",
+        "regime": "standalone",
+        "tags": [
+          "etl",
+          "queue",
+          "streaming",
+          "wip",
+          "backpressure"
+        ]
+      },
+      {
+        "id": "explainer-video",
+        "name": "Vídeo Explicativo",
+        "summary": "Produz vídeos explicativos 16:9 em palco único HTML/CSS/SVG com supersampling 2x e pipeline audio-first em dois estágios.",
+        "problem_solved": "Transforma arquiteturas e conceitos técnicos complexos em explicações visuais consistentes e reproduzíveis offline.",
+        "when_to_use": "Use ao criar apresentações técnicas animadas, onboarding conceitual ou comparativos editoriais sem UI viva.",
+        "track_id": "quality-releases",
+        "regime": "standalone",
+        "tags": [
+          "video",
+          "explainer",
+          "editorial",
+          "motion-graphics",
+          "svg",
+          "ffmpeg"
+        ]
+      },
+      {
+        "id": "fix-bug",
+        "name": "Corrigir Bug",
+        "summary": "Investiga defeitos com reprodução, teste de regressão que falha primeiro, causa raiz, mudança mínima e parada após duas falhas.",
+        "problem_solved": "Evita remendos superficiais, regressões recorrentes e loops de tentativa e erro sem diagnóstico da origem real.",
+        "when_to_use": "Use sempre que algo quebrar, um teste falhar inesperadamente ou um usuário reportar comportamento incorreto.",
+        "track_id": "quality-releases",
+        "regime": "core",
+        "tags": [
+          "debugging",
+          "regression",
+          "tdd"
+        ]
+      },
+      {
+        "id": "frontend-visual-craft",
+        "name": "Frontend Visual Craft",
+        "summary": "Guia composição visual, tipografia fluida, paleta intencional, corte de ornamentos, higiene de motion/copy e crítica visual real.",
+        "problem_solved": "Supera interfaces genéricas ou sobrecarregadas garantindo hierarquia clara, legibilidade e consistência em diferentes telas.",
+        "when_to_use": "Use ao construir ou refinar landing pages, painéis, componentes visuais e revisões estéticas no navegador.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "frontend",
+          "ui-craft",
+          "typography",
+          "layout",
+          "motion",
+          "visual-qa"
+        ]
+      },
+      {
+        "id": "git-worktree-flow",
+        "name": "Fluxo Git e Worktree",
+        "summary": "Padroniza branches de feature, worktrees dedicadas opcionais, commits atômicos com gate fast verde e pedido explícito para PR.",
+        "problem_solved": "Evita edições acidentais em main, mistura de frentes paralelas e push ou publicação sem verificação prévia.",
+        "when_to_use": "Use durante o ciclo Git de qualquer entrega para isolar trabalho, registrar commits e preparar Pull Requests.",
+        "track_id": "workflow-specs",
+        "regime": "core",
+        "tags": [
+          "git",
+          "branch",
+          "worktree"
+        ]
+      },
+      {
+        "id": "harness-setup",
+        "name": "Setup do Harness",
+        "summary": "Diagnostica o porte do repositório (Perfis 1 a 3), instala o kit local com packs e organiza camadas quente, morna e fria de contexto.",
+        "problem_solved": "Impede inicializações genéricas ou pesadas demais que geram ruído, falsos positivos ou lacunas de segurança no projeto.",
+        "when_to_use": "Use ao adotar o Kûara em um novo repositório, ativar packs adicionais ou migrar a arquitetura de contexto local.",
+        "track_id": "workflow-specs",
+        "regime": "meta",
+        "tags": [
+          "setup",
+          "onboarding",
+          "harness",
+          "context"
+        ]
+      },
+      {
+        "id": "issue-craft",
+        "name": "Issue Craft",
+        "summary": "Padroniza issues com triagem anti-LLM01, higiene open source, critérios verificáveis e rastreabilidade completa Issue-Spec-PR.",
+        "problem_solved": "Reduz issues vagas, prompts maliciosos em relatos externos e perda de contexto entre triagem, especificação e entrega.",
+        "when_to_use": "Use ao criar, revisar, classificar, refinar ou encerrar issues no backlog de repositórios próprios ou abertos.",
+        "track_id": "workflow-specs",
+        "regime": "constellation",
+        "tags": [
+          "github",
+          "issues",
+          "triage",
+          "backlog",
+          "llm01",
+          "oss"
+        ]
+      },
+      {
+        "id": "json-schema-cross-repo",
+        "name": "JSON Schema Cross-Repo",
+        "summary": "Estabelece fluxo produtor estrito e consumidor tolerante com JSON Schema Draft 2020-12 sem eval ou Ajv pesado no bundle do navegador.",
+        "problem_solved": "Permite evoluir contratos entre repositórios mantendo segurança de CSP, validação offline confiável e baixo acoplamento.",
+        "when_to_use": "Use ao publicar ou consumir artefatos JSON versionados compartilhados por serviços, CLIs ou frontends.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "json-schema",
+          "contracts",
+          "csp",
+          "cross-repo"
+        ]
+      },
+      {
+        "id": "mcp-governance",
+        "name": "Governança MCP",
+        "summary": "Audita servidores MCP com versões exatas, hash pinning de tools/list, TLS 1.2+, URL Mode Elicitation, stdio seguro e OAuth 2.1.",
+        "problem_solved": "Bloqueia shadow MCP, rug pulls em descrições de ferramentas, vazamento de tokens em formulários e excesso de contexto.",
+        "when_to_use": "Use ao aprovar, configurar, auditar ou revisar qualquer servidor MCP local ou remoto em uso por agentes.",
+        "track_id": "security-ai",
+        "regime": "standalone",
+        "tags": [
+          "mcp",
+          "security",
+          "oauth",
+          "stdio",
+          "owasp"
+        ]
+      },
+      {
+        "id": "medallion-lakeflow",
+        "name": "Medallion e Lakeflow",
+        "summary": "Organiza camadas Bronze, Silver e Gold com Lakeflow Expectations, DQX, Metric Views, Deletion Vectors para LGPD e Functional Core.",
+        "problem_solved": "Evita mistura de regras de negócio com ingestão bruta e mantém quarentena rastreável para registros inválidos ou sensíveis.",
+        "when_to_use": "Use ao modelar ou refatorar arquiteturas Medallion e fluxos declarativos em Databricks Lakeflow.",
+        "track_id": "data-databricks",
+        "regime": "constellation",
+        "tags": [
+          "medallion",
+          "lakeflow",
+          "delta",
+          "quarantine"
+        ]
+      },
+      {
+        "id": "modular-monolith-bff",
+        "name": "Monólito Modular BFF",
+        "summary": "Define fronteiras de domínio sem joins cruzados entre schemas, contratos internos tipados, pool central e paginação por cursor.",
+        "problem_solved": "Evita acoplamento espaguete e degradação de banco mantendo a simplicidade operacional de um monólito bem modularizado.",
+        "when_to_use": "Use ao arquitetar backends web, BFFs ou serviços que atendam múltiplos módulos de negócio no mesmo deploy.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "bff",
+          "architecture",
+          "modular-monolith"
+        ]
+      },
+      {
+        "id": "openapi-contract-first",
+        "name": "OpenAPI Contract-First",
+        "summary": "Sincroniza backend Python e frontend TypeScript via OpenAPI 3.1 exportado offline, geração tipada e gate de zero drift no CI.",
+        "problem_solved": "Impede divergências silenciosas entre rotas da API e clientes TypeScript antes que quebrem em tempo de execução.",
+        "when_to_use": "Use ao expor APIs REST tipadas entre servidores Python e consumidores web ou BFFs em TypeScript.",
+        "track_id": "web-apis",
+        "regime": "constellation",
+        "tags": [
+          "openapi",
+          "contract-first",
+          "typescript",
+          "bff"
+        ]
+      },
+      {
+        "id": "pipeline-ci-cd",
+        "name": "Pipeline CI/CD",
+        "summary": "Estrutura workflows seguros no GitHub Actions com OIDC, actions fixadas em SHA-40, anti-script-injection, Environments e FinOps.",
+        "problem_solved": "Elimina riscos de execução arbitrária em eventos de PR, tokens amplos e desperdício de minutos em builds redundantes.",
+        "when_to_use": "Use ao criar ou revisar arquivos em .github/workflows/, composite actions e controles de automação de CI.",
+        "track_id": "quality-releases",
+        "regime": "constellation",
+        "tags": [
+          "ci-cd",
+          "github-actions",
+          "oidc",
+          "dataops"
+        ]
+      },
+      {
+        "id": "playwright-edge-synthetic",
+        "name": "Playwright Edge e Sintético",
+        "summary": "Configura E2E de borda e monitoramento sintético com bypassCSP: false, page.clock determinístico e validação via APIRequestContext.",
+        "problem_solved": "Detecta falhas reais de CSP, timeouts e fluxos críticos sem introduzir flakiness ou esperas cegas com waitForTimeout.",
+        "when_to_use": "Use ao criar testes de borda, smoke sintético pós-deploy ou verificações de CSP em aplicações web.",
+        "track_id": "web-apis",
+        "regime": "standalone",
+        "tags": [
+          "playwright",
+          "e2e",
+          "csp",
+          "synthetic",
+          "bff"
+        ]
+      },
+      {
+        "id": "postgres-ci-integration",
+        "name": "PostgreSQL em CI",
+        "summary": "Integra testes reais com PostgreSQL, pgvector e Alembic em CI usando container em tmpfs, mascaramento e ciclo check/downgrade.",
+        "problem_solved": "Captura erros de migração, índices vetoriais, locks e revisões Alembic longas antes que cheguem ao ambiente principal.",
+        "when_to_use": "Use em serviços Python que dependem de PostgreSQL, pgvector, SQLAlchemy ou migrações versionadas com Alembic.",
+        "track_id": "data-databricks",
+        "regime": "standalone",
+        "tags": [
+          "postgresql",
+          "pgvector",
+          "alembic",
+          "outbox",
+          "ci-cd"
+        ]
+      },
+      {
+        "id": "powerbi-pbip-tmdl",
+        "name": "Power BI PBIP/TMDL",
+        "summary": "Aplica boas práticas em projetos Power BI PBIP/PBIR/TMDL com Star Schema, DAX legível, Power Query seguro e limpeza de PII.",
+        "problem_solved": "Reduz conflitos de versionamento, medidas DAX lentas e vazamento acidental de dados pessoais em filtros salvos em JSON.",
+        "when_to_use": "Use ao versionar, revisar ou automatizar modelos semânticos e relatórios Power BI no formato PBIP/TMDL.",
+        "track_id": "data-databricks",
+        "regime": "constellation",
+        "tags": [
+          "powerbi",
+          "pbip",
+          "tmdl",
+          "dax"
+        ]
+      },
+      {
+        "id": "pr-impact-analysis",
+        "name": "Análise de Impacto",
+        "summary": "Mapeia raio de impacto, contratos quebrados, migrações e riscos operacionais antes de entregas Tier 2 sem substituir a auditoria.",
+        "problem_solved": "Reduz surpresas tardias revelando consumidores afetados e necessidades de rollback antes do fechamento do Pull Request.",
+        "when_to_use": "Use antes de concluir entregas amplas, mudanças de contrato, migrações de banco ou alterações críticas.",
+        "track_id": "quality-releases",
+        "regime": "profile",
+        "tags": [
+          "impact",
+          "contracts",
+          "review"
+        ]
+      },
+      {
+        "id": "pr-via-rest-api",
+        "name": "PR via API REST",
+        "summary": "Abre Pull Requests no GitHub por API REST HTTPS usando credencial em memória quando o CLI gh ou o MCP retornam indisponibilidade.",
+        "problem_solved": "Garante abertura segura de PRs sem gravar tokens em disco ou expor segredos em logs, linha de comando ou chat.",
+        "when_to_use": "Use apenas para abrir Pull Requests quando não houver gh nem MCP operacional, após autorização aplicável.",
+        "track_id": "workflow-specs",
+        "regime": "standalone",
+        "tags": [
+          "github",
+          "pull-request",
+          "rest-api",
+          "git"
+        ]
+      },
+      {
+        "id": "product-video-tutorial",
+        "name": "Vídeo Tutorial de Produto",
+        "summary": "Gera tutoriais de produto e patch notes em vídeo determinísticos em duas camadas com adapters web e narração audio-first.",
+        "problem_solved": "Reduz gravações manuais frágeis e retrabalho visual mantendo demonstrações sincronizadas com o estado real da interface.",
+        "when_to_use": "Use ao produzir demonstrações guiadas de produto ou vídeos de patch notes baseados em fluxos reais.",
+        "track_id": "quality-releases",
+        "regime": "standalone",
+        "tags": [
+          "video",
+          "tutorial",
+          "patch-notes",
+          "playwright",
+          "ffmpeg",
+          "vertex-ai"
+        ]
+      },
+      {
+        "id": "repo-map",
+        "name": "Repo Map",
+        "summary": "Mapeia árvore relevante, entradas, assinaturas e contratos via researcher em modelo leve respeitando orçamento estrito de tokens.",
+        "problem_solved": "Evita carregar arquivos inteiros desnecessariamente na sessão principal, preservando contexto e reduzindo custo.",
+        "when_to_use": "Use ao explorar uma base desconhecida ou levantar dependências antes de planejar uma mudança não trivial.",
+        "track_id": "workflow-specs",
+        "regime": "profile",
+        "tags": [
+          "exploration",
+          "context",
+          "architecture"
+        ]
+      },
+      {
+        "id": "resilience-patterns",
+        "name": "Padrões de Resiliência",
+        "summary": "Aplica timeout explícito, backoff exponencial com jitter, circuit breaker, bulkhead, outbox transacional, saga e anti-stampede.",
+        "problem_solved": "Reduz cascatas de indisponibilidade, duplicação de eventos e sobrecarga em bancos ou caches sob falhas parciais.",
+        "when_to_use": "Use ao integrar APIs externas, filas, Redis, webhooks ou transações distribuídas que precisem tolerar falhas.",
+        "track_id": "web-apis",
+        "regime": "standalone",
+        "tags": [
+          "resilience",
+          "cache",
+          "circuit-breaker",
+          "outbox",
+          "saga"
+        ]
+      },
+      {
+        "id": "responsible-scraping",
+        "name": "Coleta Web Responsável",
+        "summary": "Padroniza conformidade com robots.txt (RFC 9309), minimização LGPD, timeout explícito, backoff com jitter em 429 e higiene de sessão.",
+        "problem_solved": "Evita bloqueios abusivos, coleta excessiva de dados pessoais e crawlers frágeis sem limite de taxa ou retentativas.",
+        "when_to_use": "Use ao construir coletores HTTP, scrapers ou ingestões web sujeitas a limites de uso e privacidade.",
+        "track_id": "security-ai",
+        "regime": "standalone",
+        "tags": [
+          "scraping",
+          "http",
+          "robots-txt",
+          "lgpd",
+          "rate-limit"
+        ]
+      },
+      {
+        "id": "review",
+        "name": "Revisão Independente",
+        "summary": "Executa auditoria independente baseada em evidências com sensores, diff, escopo, testes, OWASP LLM/ASI/MCP e veredito PASS/FAIL.",
+        "problem_solved": "Garante avaliação imparcial em outro contexto antes da entrega, evitando aprovação baseada apenas em relato otimista.",
+        "when_to_use": "Use ao finalizar entregas Tier 2, Pull Requests relevantes, specs concluídas ou mudanças em superfícies sensíveis.",
+        "track_id": "quality-releases",
+        "regime": "core",
+        "tags": [
+          "audit",
+          "quality",
+          "security"
+        ]
+      },
+      {
+        "id": "schema-drift-gatekeeper",
+        "name": "Schema Drift Gatekeeper",
+        "summary": "Detecta drift de esquema entre produtor e consumidor usando validação estrita na fronteira, StructType, pyspark.testing e Column Mapping.",
+        "problem_solved": "Impede falhas tardias em produção e perda silenciosa de nulabilidade ou tipos quando fontes externas alteram colunas.",
+        "when_to_use": "Use ao proteger pipelines contra mudanças estruturais em ingestões, APIs ou tabelas upstream compartilhadas.",
+        "track_id": "data-databricks",
+        "regime": "constellation",
+        "tags": [
+          "schema-drift",
+          "validation",
+          "lineage"
+        ]
+      },
+      {
+        "id": "secure-rag-design",
+        "name": "RAG Seguro",
+        "summary": "Aplica Authorization-First Retrieval com pré-filtragem ACL antes do top-K, índices segregados, proveniência e pseudonimização pré-vetor.",
+        "problem_solved": "Impede vazamento entre tenants (LLM08), inversão de embeddings com PII e ingestão de conteúdo hostil em índices vetoriais.",
+        "when_to_use": "Use ao desenhar ou revisar pipelines RAG, buscas semânticas ou bases vetoriais com controle de acesso.",
+        "track_id": "security-ai",
+        "regime": "standalone",
+        "tags": [
+          "rag",
+          "security",
+          "acl",
+          "owasp-llm",
+          "vector-db"
+        ]
+      },
+      {
+        "id": "spark-delta-optimization",
+        "name": "Otimização Spark/Delta",
+        "summary": "Diagnostica e otimiza jobs PySpark e Delta Lake com AQE, Liquid Clustering, Deletion Vectors, UniForm, CDF e modo ANSI do Spark 4.",
+        "problem_solved": "Elimina shuffles desnecessários, small files e recomputações caras preservando compatibilidade e desempenho previsível.",
+        "when_to_use": "Use ao investigar lentidão no Spark UI, ajustar tabelas Delta grandes ou migrar pipelines para Spark 4.x.",
+        "track_id": "data-databricks",
+        "regime": "constellation",
+        "tags": [
+          "pyspark",
+          "delta-lake",
+          "performance"
+        ]
+      },
+      {
+        "id": "spec-driven",
+        "name": "Spec-Driven (Tier 2)",
+        "summary": "Conduz mudanças Tier 2 por Specify, Design, Tasks e Implement em specs/<feature>/ com gates determinísticos e revisão independente.",
+        "problem_solved": "Reduz retrabalho, escopo difuso e regressões arquiteturais garantindo aprovação explícita em cada fase crítica.",
+        "when_to_use": "Use em features novas, contratos, arquitetura, superfícies sensíveis ou entregas que ultrapassem cinco arquivos.",
+        "track_id": "workflow-specs",
+        "regime": "core",
+        "tags": [
+          "workflow",
+          "tier-2",
+          "spec"
+        ]
+      },
+      {
+        "id": "spec-fast-track",
+        "name": "Spec Fast-Track (Tier 1)",
+        "summary": "Executa tarefas delimitadas em poucos arquivos com plano curto no chat, zero arquivos em specs/ e verificação rápida obrigatória.",
+        "problem_solved": "Mantém cadência alta nas tarefas rotineiras sem abrir mão de escopo explícito, testes e validação automatizada.",
+        "when_to_use": "Use em mudanças pequenas e claras sem novo contrato externo, nova dependência ou superfície sensível de segurança.",
+        "track_id": "workflow-specs",
+        "regime": "core",
+        "tags": [
+          "workflow",
+          "tier-1",
+          "planning"
+        ]
+      },
+      {
+        "id": "streamlit-production",
+        "name": "Streamlit em Produção",
+        "summary": "Estrutura apps Streamlit em quatro camadas com cache correto e TTL, @st.fragment, session_state isolado, paginação e AppTest.",
+        "problem_solved": "Evita vazamento de estado entre usuários, reruns lentos e falhas de memória em aplicações de dados interativas.",
+        "when_to_use": "Use ao desenvolver, escalar ou testar painéis internos e ferramentas analíticas escritas em Streamlit.",
+        "track_id": "data-databricks",
+        "regime": "standalone",
+        "tags": [
+          "streamlit",
+          "python",
+          "dashboard",
+          "ui"
+        ]
+      },
+      {
+        "id": "terraform-iac",
+        "name": "Terraform IaC Seguro",
+        "summary": "Padroniza state remoto com lock, lockfile versionado, zero segredos no tfstate via OIDC/ephemeral e desacoplamento entre stacks.",
+        "problem_solved": "Previne vazamento de credenciais dentro do state remoto, concorrência destrutiva e dependências rígidas entre módulos.",
+        "when_to_use": "Use ao criar, revisar ou refatorar código Terraform ou OpenTofu em qualquer provedor de nuvem.",
+        "track_id": "cloud-iac",
+        "regime": "constellation",
+        "tags": [
+          "terraform",
+          "iac",
+          "state",
+          "security"
+        ]
+      },
+      {
+        "id": "vault-graph-rag",
+        "name": "Vault Graph RAG",
+        "summary": "Navega grafos de conhecimento Markdown/Obsidian em camadas (catálogo, hubs, notas atômicas e trechos exatos) economizando tokens.",
+        "problem_solved": "Reduz consumo de contexto e leitura cega de dezenas de notas quando se precisa consultar conhecimento estruturado.",
+        "when_to_use": "Use ao consultar vaults Obsidian, wikis Markdown ou documentações interligadas por wikilinks e índices.",
+        "track_id": "security-ai",
+        "regime": "standalone",
+        "tags": [
+          "markdown",
+          "obsidian",
+          "knowledge-graph",
+          "rag"
+        ]
+      },
+      {
+        "id": "verify-app",
+        "name": "Verify App",
+        "summary": "Executa protocolo em cinco etapas em navegador real com porta isolada por worktree e emite veredito estrito PASS, FAIL ou BLOCKED.",
+        "problem_solved": "Comprova que interfaces e serviços realmente funcionam em execução, indo além de testes unitários ou build verde.",
+        "when_to_use": "Use após alterar fluxos visuais, rotas web ou integrações frontend-backend que exijam inspeção real no browser.",
+        "track_id": "web-apis",
+        "regime": "standalone",
+        "tags": [
+          "browser",
+          "ui",
+          "e2e",
+          "verification"
+        ]
+      },
+      {
+        "id": "write-tests",
+        "name": "Escrever Testes",
+        "summary": "Escreve testes automatizados determinísticos com asserções de comportamento, dados sintéticos e independência total entre casos.",
+        "problem_solved": "Substitui testes frágeis ou ausentes por verificações confiáveis que protegem requisitos sem rede, relógio real ou sleep.",
+        "when_to_use": "Use ao cobrir código novo, critérios de aceite sem teste, regressões corrigidas ou atualizar casos legítimos.",
+        "track_id": "quality-releases",
+        "regime": "core",
+        "tags": [
+          "testing",
+          "determinism",
+          "coverage"
+        ]
+      }
+    ]
+  }
+}
