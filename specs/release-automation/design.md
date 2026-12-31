@@ -37,10 +37,10 @@ flowchart TD
 ### Workflow e Template
 
 - Gatilhos: `push` em `branches: [main]` com `paths: [pyproject.toml, CHANGELOG.md]` (atende `FINOPS-004`) e `workflow_dispatch` com input booleano `draft` (padrão `false`).
-- `permissions: contents: read` no topo; job `release` com `contents: write`; `concurrency: { group: release-${{ github.ref }}, cancel-in-progress: false }`; `runs-on: ubuntu-24.04`; `timeout-minutes: 10`.
+- `permissions: contents: read` no topo; job `release` com `contents: write`; `concurrency: { group: release, cancel-in-progress: false }` (literal, o workflow só roda em `main`); `runs-on: ubuntu-24.04`; `timeout-minutes: 10`.
 - Único action externo: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` (mesmo pin do `ci.yml`), `persist-credentials: false`.
-- Todos os valores dinâmicos (`github.token`, `github.sha`, `github.repository`, `inputs.draft`, `steps.notes.outputs.version`) entram via `env:` do step e são lidos como `"$VAR"` no shell (`set -euo pipefail`). Nenhum `${{ }}` em `run:`.
-- Idempotência: `gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.tag_name == env.TAG) | .id'` (enxerga publicadas e rascunhos) não vazio -> no-op; senão `gh api repos/$REPO/git/ref/tags/$TAG` decide: sucesso = tag existe; saída com `HTTP 404` = tag ausente, cria a tag anotada (`POST git/tags` + `POST git/refs`); qualquer outro erro = falha. Depois `gh release create "$TAG" --verify-tag --title "$TAG" --notes-file ...` com `--draft` opcional e `--prerelease` quando `VERSION` contiver `-`.
+- Valores dinâmicos (`github.token`, `inputs.draft`, `steps.notes.outputs.version`) entram via `env:` do step; repositório e SHA vêm das variáveis padrão `GITHUB_REPOSITORY` e `GITHUB_SHA`; tudo é lido como `"$VAR"` no shell (`set -euo pipefail`). Nenhum `${{ }}` em `run:`.
+- Idempotência: `gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "<tag>") | .id'` (tag derivada de versão já validada por SemVer) (enxerga publicadas e rascunhos) não vazio -> no-op; senão `gh api repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG` decide: sucesso = tag existe; saída com `HTTP 404` = tag ausente, cria a tag anotada (`POST git/tags` + `POST git/refs`); qualquer outro erro = falha. Depois `gh release create "$TAG" --verify-tag --title "$TAG" --notes-file ...` com `--draft` opcional e `--prerelease` quando `VERSION` contiver `-`.
 - Template: mesmas linhas, mais `env:` de job `RELEASE_NOTES_SCRIPT` (padrão `.harness/policies/release/scripts/extract_release_notes.py`) e `RELEASE_DEFAULT_DRAFT` (`"false"`); o modo efetivo é `inputs.draft` quando presente, senão `RELEASE_DEFAULT_DRAFT`.
 
 ### Aviso `release-tag` no `doctor.py`
@@ -62,6 +62,7 @@ flowchart TD
 | D6 | 2026-12-31 | Aviso usa a versão do working tree e tags locais | Diagnóstico offline e barato; em branch com bump o aviso é esperado e inofensivo | Consultar a API do GitHub (rede no doctor) |
 | D7 | 2026-12-31 | Template adotado por cópia manual | Escopo mínimo e opt-in explícito | Scaffolder novo no `cli.py init` |
 | D8 | 2026-12-31 | Existência da Release pela listagem `repos/<repo>/releases` (revisão externa) | `gh release view` não enxerga rascunhos e geraria rascunhos duplicados | `gh release view <tag>` |
+| D10 | 2026-12-31 | Contrato de workflows passa a `ci.yml` + `release.yml` e o teste de vazamento isenta só expressões `${{ }}` em `templates/workflows/*.yml` (ADR-0012) | Workflow de release exige `contents: write` no job e expressões do GitHub Actions; o gate de produção `check_leaks` não muda | Template fora do pack ou sem `GITHUB_TOKEN` |
 | D9 | 2026-12-31 | Só `HTTP 404` significa tag ausente; `--prerelease` para versões com `-` (revisão externa) | Erro `403`/`5xx` não pode cair no ramo de criação; prerelease não vira Latest | Tratar todo erro como ausência |
 
 ## Tratamento de Erros

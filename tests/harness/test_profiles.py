@@ -145,6 +145,18 @@ def load(name: str) -> Pack:
     return config.load_pack(config.REPO_ROOT, name)
 
 
+# GitHub Actions needs dollar-double-brace expressions (ADR-0012); only templates/workflows/*.yml
+# are exempted, and only for complete expressions. Any other leak term still fails.
+WORKFLOW_TEMPLATE_RE = re.compile(r"(?:^|/)templates/workflows/[^/]+\.yml$")
+ACTIONS_EXPRESSION_RE = re.compile(r"\$\{\{\s*[A-Za-z0-9_.\-|' ]+\s*\}\}")
+
+
+def _mask_workflow_expressions(rel_path: str, line: str) -> str:
+    if WORKFLOW_TEMPLATE_RE.search(rel_path) is None:
+        return line
+    return ACTIONS_EXPRESSION_RE.sub("", line)
+
+
 def pack_files() -> list[Path]:
     files: list[Path] = []
     for base in (PACKS_DIR, PACKS_CONTRIB_DIR, POLICIES_DIR):
@@ -334,9 +346,31 @@ def test_ai_agents_rule_uses_model_decision() -> None:
 )
 def test_pack_file_has_no_project_leaks(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
+    rel_path = path.relative_to(config.REPO_ROOT).as_posix()
 
-    leaks = [term for line in text.splitlines() for term in check_structure.find_line_leaks(line)]
+    leaks = [
+        term
+        for line in text.splitlines()
+        for term in check_structure.find_line_leaks(_mask_workflow_expressions(rel_path, line))
+    ]
     assert not leaks, f"{path.name} mentions project-specific or other-IDE terms: {leaks}"
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "line", "leaks"),
+    [
+        ("harness/packs/x/templates/workflows/a.yml", "  token: $" + "{{ github.token }}", False),
+        ("harness/packs/x/templates/workflows/a.yml", "  name: {" + "{ placeholder }}", True),
+        ("harness/packs/x/templates/workflows/a.yml", "  run: cat .kiro/x", True),
+        ("harness/packs/x/rules/a.md", "  token: $" + "{{ github.token }}", True),
+    ],
+)
+def test_workflow_expression_mask_only_exempts_actions_expressions_in_templates(
+    rel_path: str, line: str, leaks: bool
+) -> None:
+    found = check_structure.find_line_leaks(_mask_workflow_expressions(rel_path, line))
+
+    assert bool(found) is leaks, found
 
 
 @pytest.mark.parametrize(

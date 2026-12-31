@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -39,24 +39,22 @@ jobs:
       - name: Create annotated tag and GitHub Release (idempotent)
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TARGET_SHA: ${{ github.sha }}
           VERSION: ${{ steps.notes.outputs.version }}
           DRAFT: ${{ inputs.draft || 'false' }}
         run: |
           set -euo pipefail
           tag="v${VERSION}"
           # VERSION is SemVer-validated by extract_release_notes.py, so jq interpolation is safe.
-          existing="$(gh api --paginate "repos/${REPO}/releases" --jq ".[] | select(.tag_name == \"${tag}\") | .id")"
+          existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"${tag}\") | .id")"
           if [ -n "${existing}" ]; then
             echo "Release ${tag} already exists; nothing to do."
             exit 0
           fi
-          if ref_err="$(gh api "repos/${REPO}/git/ref/tags/${tag}" --silent 2>&1)"; then
+          if ref_err="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --silent 2>&1)"; then
             echo "Tag ${tag} already exists; publishing the missing release only."
           elif printf '%s' "${ref_err}" | grep -q "HTTP 404"; then
-            tag_sha="$(gh api "repos/${REPO}/git/tags" -f tag="${tag}" -f message="Release ${tag}" -f object="${TARGET_SHA}" -f type=commit --jq .sha)"
-            gh api "repos/${REPO}/git/refs" -f ref="refs/tags/${tag}" -f sha="${tag_sha}" --silent
+            tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" -f tag="${tag}" -f message="Release ${tag}" -f object="${GITHUB_SHA}" -f type=commit --jq .sha)"
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${tag}" -f sha="${tag_sha}" --silent
           else
             echo "Cannot check tag ${tag}: ${ref_err}" >&2
             exit 1
@@ -64,4 +62,4 @@ jobs:
           flags=()
           if [ "${DRAFT}" = "true" ]; then flags+=(--draft); fi
           case "${VERSION}" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "${tag}" --repo "${REPO}" --verify-tag --title "${tag}" --notes-file "${RUNNER_TEMP}/release-notes.md" "${flags[@]}"
+          gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "${RUNNER_TEMP}/release-notes.md" "${flags[@]}"

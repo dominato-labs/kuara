@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Protocol, cast
 
+import check_structure
 import config
 import pytest
 
@@ -169,6 +170,8 @@ def test_release_workflow_permissions_concurrency_timeout_and_checkout(
 
     concurrency_block = _section_block(text, "concurrency:")
     assert "cancel-in-progress: false" in concurrency_block
+    assert re.search(r"(?m)^\s+group:\s*release\s*$", concurrency_block) is not None
+    assert EXPR_OPEN not in concurrency_block
 
     assert CHECKOUT_SHA40_RE.search(text) is not None
     assert "persist-credentials: false" in text
@@ -185,6 +188,13 @@ def test_release_workflow_no_expr_in_run_and_no_secrets(workflow_path: Path) -> 
 
     assert "secrets." not in text
     assert f"GH_TOKEN: {EXPR_OPEN} github.token {EXPR_CLOSE}" in text
+    assert f"{EXPR_OPEN} github.repository {EXPR_CLOSE}" not in text
+    assert f"{EXPR_OPEN} github.sha {EXPR_CLOSE}" not in text
+    script = "\n".join(run_blocks)
+    assert "${GITHUB_REPOSITORY}" in script
+    assert "${GITHUB_SHA}" in script
+    assert "${REPO}" not in script
+    assert "${TARGET_SHA}" not in script
 
 
 @pytest.mark.parametrize("workflow_path", WORKFLOW_CASES)
@@ -242,7 +252,14 @@ def test_release_docs_cover_template_draft_and_token_limits(doc_path: Path) -> N
     assert doc_path.is_file(), f"missing rule doc: {doc_path}"
     text = doc_path.read_text(encoding="utf-8")
     lowered = text.lower()
-    assert "templates/workflows/release.yml" in text
+    if doc_path == RELEASE_CRAFT_RULE_PATH:
+        # Policy docs are projected without the `github` pack: no resolvable pack path refs.
+        assert "`release.yml`" in text
+        assert "pack `github`" in text
+        assert "templates/workflows" in text
+        assert [ref for ref in check_structure.PATH_REF.findall(text) if "packs/" in ref] == []
+    else:
+        assert "templates/workflows/release.yml" in text
     assert "draft" in lowered or "rascunho" in lowered
     assert "GITHUB_TOKEN" in text
     assert "tag rulesets" in lowered
