@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import importlib.util
 import json
+import re
+import shutil
+import stat
+import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -387,3 +394,332 @@ def test_load_schema_rejects_symlink(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="symlink"):
         public_catalog.load_schema(link_schema)
+
+
+EXPECTED_TRACK_ORDER = [
+    "workflow-specs",
+    "security-ai",
+    "data-databricks",
+    "web-apis",
+    "cloud-iac",
+    "quality-releases",
+]
+EXPECTED_CATEGORY_ORDER = {"stack": 0, "domain": 1, "ci": 2}
+EXCLUDED_CONTRIB_PACKS = {"azure-cloud", "bi-pbip", "databricks"}
+SIDECAR_LINE_RE = re.compile(r"^[0-9a-f]{64}  contracts/[A-Za-z0-9._-]+\n$")
+
+
+def _copy_repo_inputs(dst: Path) -> None:
+    """Copy minimal canonical inputs from REPO_ROOT into dst for fast offline tests."""
+    for rel in ("pyproject.toml", "harness/core.toml", "harness/catalog.toml"):
+        src_file = REPO_ROOT / rel
+        target = dst / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_file, target)
+
+    schema_dst = dst / "contracts" / "catalog.v1.schema.json"
+    schema_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(SCHEMA_PATH, schema_dst)
+
+    editorial_src = REPO_ROOT / "tools" / "public_catalog_editorial.pt-BR.toml"
+    if editorial_src.is_file():
+        editorial_dst = dst / "tools" / "public_catalog_editorial.pt-BR.toml"
+        editorial_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(editorial_src, editorial_dst)
+
+    for pack_toml in sorted((REPO_ROOT / "harness" / "packs").glob("*/pack.toml")):
+        rel_pack = pack_toml.relative_to(REPO_ROOT)
+        target = dst / rel_pack
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pack_toml, target)
+
+    for rule_md in sorted((REPO_ROOT / "plugin" / "rules").glob("*.md")):
+        target = dst / rule_md.relative_to(REPO_ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# stub\n", encoding="utf-8")
+
+    for agent_md in sorted((REPO_ROOT / "plugin" / "agents").glob("*.md")):
+        target = dst / agent_md.relative_to(REPO_ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# stub\n", encoding="utf-8")
+
+    for skill_md in sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md")):
+        target = dst / skill_md.relative_to(REPO_ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# stub\n", encoding="utf-8")
+
+
+def _load_contract_hashes_module() -> Callable[[Path], list[str]]:
+    script = (
+        REPO_ROOT / "harness" / "packs" / "api-contracts" / "scripts" / "check_contract_hashes.py"
+    )
+    spec = importlib.util.spec_from_file_location("check_contract_hashes_public_catalog", script)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["check_contract_hashes_public_catalog"] = mod
+    spec.loader.exec_module(mod)
+    check_paths_fn = getattr(mod, "check_paths", None)
+    assert callable(check_paths_fn)
+    return cast(Callable[[Path], list[str]], check_paths_fn)
+
+
+def test_generator_is_stdlib_deterministic_and_idempotent(tmp_path: Path) -> None:
+    _copy_repo_inputs(tmp_path)
+
+    written_first = public_catalog.write_catalog(tmp_path, locale="pt-BR")
+    assert set(written_first) == {
+        "contracts/catalog.pt-BR.json",
+        "contracts/catalog.v1.schema.sha256",
+        "contracts/catalog.pt-BR.sha256",
+    }
+
+    catalog_path = tmp_path / "contracts" / "catalog.pt-BR.json"
+    schema_sc = tmp_path / "contracts" / "catalog.v1.schema.sha256"
+    catalog_sc = tmp_path / "contracts" / "catalog.pt-BR.sha256"
+
+    first_catalog_bytes = catalog_path.read_bytes()
+    first_schema_sc_bytes = schema_sc.read_bytes()
+    first_catalog_sc_bytes = catalog_sc.read_bytes()
+
+    assert not first_catalog_bytes.startswith(b"\xef\xbb\xbf")
+    assert b"\r" not in first_catalog_bytes
+    assert first_catalog_bytes.endswith(b"\n")
+    assert stat.S_IMODE(catalog_path.stat().st_mode) == 0o644
+    assert stat.S_IMODE(schema_sc.stat().st_mode) == 0o644
+    assert stat.S_IMODE(catalog_sc.stat().st_mode) == 0o644
+
+    decoded = first_catalog_bytes.decode("utf-8")
+    for forbidden in ("generated_at", "timestamp", "updated_at", "/data/", "/Users/", "/home/"):
+        assert forbidden not in decoded
+
+    public_catalog.write_catalog(tmp_path, locale="pt-BR")
+
+    assert catalog_path.read_bytes() == first_catalog_bytes
+    assert schema_sc.read_bytes() == first_schema_sc_bytes
+    assert catalog_sc.read_bytes() == first_catalog_sc_bytes
+
+
+def test_derives_version_counts_and_excludes_contrib_packs(tmp_path: Path) -> None:
+    payload = public_catalog.build_catalog(REPO_ROOT, locale="pt-BR")
+    project = _as_dict(payload["project"])
+    install = _as_dict(project["install"])
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pyproject_project = cast(dict[str, object], pyproject["project"])
+
+    assert project["version"] == pyproject_project["version"]
+    assert install["runtime_dependencies"] == 0
+
+    counts = _as_dict(payload["counts"])
+    assert counts == {
+        "gates": 6,
+        "guards": 10,
+        "rules": 5,
+        "subagents": 5,
+        "tiers": 3,
+        "packs": 10,
+        "tracks": 6,
+        "skills": 53,
+    }
+
+    playbook = _as_dict(payload["playbook"])
+    packs = [_as_dict(item) for item in _as_list(playbook["packs"])]
+    pack_ids = {str(p["id"]) for p in packs}
+    assert pack_ids.isdisjoint(EXCLUDED_CONTRIB_PACKS)
+
+    skills = {_as_dict(item)["id"]: _as_dict(item) for item in _as_list(playbook["skills"])}
+    assert _as_list(skills["explainer-video"]["tags"]) == [
+        "video",
+        "explainer",
+        "editorial",
+        "motion-graphics",
+        "svg",
+        "ffmpeg",
+    ]
+    assert _as_list(skills["ai-first-pipelines"]["tags"]) == [
+        "ai-first",
+        "databricks",
+        "ai-query",
+        "batch-inference",
+        "finops",
+        "data-pipelines",
+    ]
+    assert _as_list(skills["azure-terraform-waf"]["tags"]) == [
+        "azure",
+        "waf",
+        "caf",
+        "terraform",
+        "avm",
+        "key-vault",
+    ]
+
+    _copy_repo_inputs(tmp_path)
+    cat_path = tmp_path / "harness" / "catalog.toml"
+    cat_text = cat_path.read_text(encoding="utf-8")
+    target_block = 'tags = ["workflow", "tier-1", "planning"]'
+    assert target_block in cat_text
+    cat_path.write_text(
+        cat_text.replace(
+            target_block,
+            'tags = ["alpha", "beta", "alpha", "gamma", "delta", "epsilon", "zeta", "eta"]',
+        ),
+        encoding="utf-8",
+    )
+    pyproject_path = tmp_path / "pyproject.toml"
+    pyproject_text = pyproject_path.read_text(encoding="utf-8")
+    pyproject_path.write_text(
+        pyproject_text.replace(
+            f'version = "{pyproject_project["version"]}"',
+            'version = "1.2.3"',
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    mutated_payload = public_catalog.build_catalog(tmp_path, locale="pt-BR")
+    assert _as_dict(mutated_payload["project"])["version"] == "1.2.3"
+    mutated_skills = {
+        _as_dict(item)["id"]: _as_dict(item)
+        for item in _as_list(_as_dict(mutated_payload["playbook"])["skills"])
+    }
+    assert _as_list(mutated_skills["spec-fast-track"]["tags"]) == [
+        "alpha",
+        "beta",
+        "gamma",
+        "delta",
+        "epsilon",
+        "zeta",
+    ]
+
+
+def test_canonical_ordering_of_tiers_tracks_and_arrays() -> None:
+    payload = public_catalog.build_catalog(REPO_ROOT, locale="pt-BR")
+    core = _as_dict(payload["core"])
+    playbook = _as_dict(payload["playbook"])
+    core_toml = tomllib.loads((REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8"))
+    controls = cast(dict[str, object], core_toml["controls"])
+
+    gate_ids = [_as_dict(item)["id"] for item in _as_list(core["gates"])]
+    assert gate_ids == cast(list[object], controls["required_gates"])
+
+    guard_ids = [_as_dict(item)["id"] for item in _as_list(core["guards"])]
+    assert guard_ids == cast(list[object], controls["required_guards"])
+
+    rule_ids = [str(_as_dict(item)["id"]) for item in _as_list(core["rules"])]
+    assert rule_ids == sorted(rule_ids)
+
+    subagent_ids = [str(_as_dict(item)["id"]) for item in _as_list(core["subagents"])]
+    assert subagent_ids == sorted(subagent_ids)
+
+    tier_levels = [_as_dict(item)["level"] for item in _as_list(core["tiers"])]
+    assert tier_levels == [0, 1, 2]
+
+    track_ids = [str(_as_dict(item)["id"]) for item in _as_list(playbook["tracks"])]
+    assert track_ids == EXPECTED_TRACK_ORDER
+
+    skill_ids = [str(_as_dict(item)["id"]) for item in _as_list(playbook["skills"])]
+    assert skill_ids == sorted(skill_ids)
+
+    packs = [_as_dict(item) for item in _as_list(playbook["packs"])]
+    pack_sort_keys = [(EXPECTED_CATEGORY_ORDER[str(p["category"])], str(p["id"])) for p in packs]
+    assert pack_sort_keys == sorted(pack_sort_keys)
+
+
+def test_sidecars_lf_sha256_and_contract_hashes_compat() -> None:
+    schema_sc = REPO_ROOT / "contracts" / "catalog.v1.schema.sha256"
+    catalog_sc = REPO_ROOT / "contracts" / "catalog.pt-BR.sha256"
+    catalog_json = REPO_ROOT / "contracts" / "catalog.pt-BR.json"
+
+    for sc_path, target_path in ((schema_sc, SCHEMA_PATH), (catalog_sc, catalog_json)):
+        raw = sc_path.read_bytes()
+        assert b"\r" not in raw
+        text = raw.decode("utf-8")
+        assert SIDECAR_LINE_RE.fullmatch(text), f"unexpected sidecar format: {text!r}"
+        expected_digest, expected_rel = text.rstrip("\n").split("  ", 1)
+        assert expected_rel == f"contracts/{target_path.name}"
+        normalized = target_path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        actual_digest = hashlib.sha256(normalized).hexdigest()
+        assert actual_digest == expected_digest
+
+    check_paths = _load_contract_hashes_module()
+    assert check_paths(REPO_ROOT) == []
+
+
+def test_check_catalog_detects_drift_and_tampered_sidecars(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert public_catalog.main(["--check", "--root", str(REPO_ROOT)]) == 0
+    assert public_catalog.main(["--check", "--root", str(REPO_ROOT), "--json"]) == 0
+    json_out = capsys.readouterr().out
+    parsed_out = _as_dict(json.loads(json_out.strip().splitlines()[-1]))
+    assert parsed_out.get("ok") is True
+
+    assert public_catalog.main([]) == 2
+    assert public_catalog.main(["--check", "--write", "--root", str(REPO_ROOT)]) == 2
+
+    # (a) Drifted catalog.pt-BR.json
+    repo_a = tmp_path / "drift"
+    _copy_repo_inputs(repo_a)
+    public_catalog.write_catalog(repo_a, locale="pt-BR")
+    cat_a = repo_a / "contracts" / "catalog.pt-BR.json"
+    cat_a.write_text(
+        cat_a.read_text(encoding="utf-8").replace('"0.8.0"', '"0.9.9"', 1),
+        encoding="utf-8",
+    )
+    assert public_catalog.main(["--check", "--root", str(repo_a)]) == 1
+
+    # (b) Missing editorial entry for new canonical skill
+    repo_b1 = tmp_path / "missing_editorial"
+    _copy_repo_inputs(repo_b1)
+    public_catalog.write_catalog(repo_b1, locale="pt-BR")
+    new_skill = repo_b1 / "plugin" / "skills" / "brand-new-skill" / "SKILL.md"
+    new_skill.parent.mkdir(parents=True, exist_ok=True)
+    new_skill.write_text("# stub\n", encoding="utf-8")
+    assert public_catalog.main(["--check", "--root", str(repo_b1)]) == 1
+
+    # (b2) Orphan editorial entry
+    repo_b2 = tmp_path / "orphan_editorial"
+    _copy_repo_inputs(repo_b2)
+    editorial_b2 = repo_b2 / "tools" / "public_catalog_editorial.pt-BR.toml"
+    editorial_b2.write_text(
+        editorial_b2.read_text(encoding="utf-8")
+        + "\n[skills.orphan-skill]\n"
+        + 'name = "Orphan"\n'
+        + 'track_id = "workflow-specs"\n'
+        + 'summary = "Orphan entry for validation test."\n'
+        + 'problem_solved = "Ensures orphan editorial entries fail closed."\n'
+        + 'when_to_use = "Never used."\n',
+        encoding="utf-8",
+    )
+    assert public_catalog.main(["--check", "--root", str(repo_b2)]) == 1
+
+    # (c) Missing and tampered sidecar
+    repo_c = tmp_path / "sidecar"
+    _copy_repo_inputs(repo_c)
+    public_catalog.write_catalog(repo_c, locale="pt-BR")
+    sc_c = repo_c / "contracts" / "catalog.pt-BR.sha256"
+    orig_sc = sc_c.read_text(encoding="utf-8")
+    sc_c.unlink()
+    assert public_catalog.main(["--check", "--root", str(repo_c)]) == 1
+    sc_c.write_text("0" * 64 + "  contracts/catalog.pt-BR.json\n", encoding="utf-8")
+    assert public_catalog.main(["--check", "--root", str(repo_c)]) == 1
+    sc_c.write_text(orig_sc, encoding="utf-8")
+    assert public_catalog.main(["--check", "--root", str(repo_c)]) == 0
+
+    # (d) Symlink inside contracts/
+    repo_d = tmp_path / "symlink"
+    _copy_repo_inputs(repo_d)
+    public_catalog.write_catalog(repo_d, locale="pt-BR")
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    cat_d = repo_d / "contracts" / "catalog.pt-BR.json"
+    cat_d.unlink()
+    cat_d.symlink_to(outside)
+    assert public_catalog.main(["--check", "--root", str(repo_d)]) == 2
+
+    # (e) Invalid --locale (including trailing newline)
+    for bad_locale in ("pt-BR\n", "pt_BR", "../etc", "en-us"):
+        exit_code = public_catalog.main(
+            ["--check", "--root", str(REPO_ROOT), "--locale", bad_locale]
+        )
+        assert exit_code == 2
