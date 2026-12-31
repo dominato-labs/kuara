@@ -2004,7 +2004,7 @@ def _has_mcp_servers_key(obj: object) -> bool:
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
     expected_url = "https://github.com/dominato-labs/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.7.3"
+    expected_version = "0.8.0"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
@@ -2390,7 +2390,7 @@ def test_adr_0007_exists_and_invariants_preserved() -> None:
     assert "Status: Accepted" in adr_text
 
     skills = sorted((cs.REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skills) == 52
+    assert len(skills) == 53
 
     core_toml = tomllib.loads((cs.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8"))
     controls = cast(dict[str, object], core_toml["controls"])

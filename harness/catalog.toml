@@ -247,6 +247,13 @@ group = "github"
 composes_with = ["entra-fabric-oidc", "spark-delta-optimization", "data-contracts-odcs", "dataops-ci-cd"]
 tags = ["ci-cd", "github-actions", "oidc", "dataops"]
 
+[skills.issue-craft]
+regime = "constellation"
+min_profile = 1
+group = "github"
+composes_with = ["spec-driven", "fix-bug", "conventional-commits-pr", "git-worktree-flow", "pipeline-ci-cd"]
+tags = ["github", "issues", "triage", "backlog", "llm01", "oss"]
+
 [skills.conventional-commits-pr]
 regime = "constellation"
 min_profile = 1

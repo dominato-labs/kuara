@@ -14,7 +14,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 > [!NOTE]
 > Todos os perfis incluem automaticamente o **Core Bundle** de `6` skills universais (`regime = core`), `4` regras core e `5` subagentes core (`researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor`).
-> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `52/52` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `21` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
+> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `53/53` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `22` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
 
 ---
 
@@ -43,7 +43,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 | Pack | Regras | Skills | Agentes | Gates / Hooks |
 | :--- | :--- | :--- | :--- | :--- |
-| `github` | `github.md` | `pipeline-ci-cd` | — | Gate: `github-workflows-lint` (`zizmor`/`actionlint` opcionais + OIDC, SHA-40, `FINOPS-001`..`010` e `AGENT-CI-001`..`004`). |
+| `github` | `github.md` | `pipeline-ci-cd`, `issue-craft` | — | Gate: `github-workflows-lint` (`zizmor`/`actionlint` opcionais + OIDC, SHA-40, `FINOPS-001`..`010` e `AGENT-CI-001`..`004`). |
 
 ### Contrib (`harness/packs-contrib/`, `3`)
 
@@ -62,7 +62,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 ---
 
-## Skills do Catálogo (`52` em `plugin/skills/`)
+## Skills do Catálogo (`53` em `plugin/skills/`)
 
 ### Regime `core` (`6` universais)
 
@@ -83,7 +83,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | `pr-impact-analysis` | `profile` | `2` | `review`, `spec-driven` | Análise de raio de impacto, contratos quebrados e riscos operacionais. |
 | `create-specialist` | `profile` | `3` | `repo-map`, `mcp-governance` | Criação padronizada de subagentes especialistas locais somente leitura (`.agents/agents/<dominio>-architect.md`). |
 
-### Regime `constellation` (`24`, vinculadas a packs)
+### Regime `constellation` (`25`, vinculadas a packs)
 
 | Skill | Regime | `min_profile` | `group` | `requires_skills` | Compõe com | Propósito |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -105,6 +105,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | `chatbot-protocols-hitl` | `constellation` | `2` | `ai-agents` | `mcp-governance` | `chatbot-agent-loop`, `chatbot-evals-llmops` | Protocolos MCP/AG-UI/A2A, isolamento CaMeL e Human-in-the-Loop graduado por risco. |
 | `chatbot-evals-llmops` | `constellation` | `2` | `ai-agents` | — | `chatbot-agent-loop`, `write-tests` | Avaliação contínua `pass^k`, OpenTelemetry GenAI e higiene de eval harness. |
 | `pipeline-ci-cd` | `constellation` | `2` | `github` | — | `entra-fabric-oidc`, `spark-delta-optimization`, `data-contracts-odcs`, `dataops-ci-cd` | CI/CD universal no GitHub Actions com OIDC, SHA-40, concurrency, GitHub App cross-repo e canários. |
+| `issue-craft` | `constellation` | `1` | `github` | — | `spec-driven`, `fix-bug`, `conventional-commits-pr`, `git-worktree-flow`, `pipeline-ci-cd` | Padronização universal de issues, triagem humana anti-`LLM01`, higiene OSS e rastreabilidade `Issue <-> Spec <-> PR`. |
 | `json-schema-cross-repo` | `constellation` | `2` | `api-contracts` | — | `openapi-contract-first`, `cross-repo-handoff`, `write-tests` | Produtor estrito Draft 2020-12 (`FormatChecker` RFC 3339), consumidor tolerante sem Ajv no bundle CSP e `.sha256`. |
 | `openapi-contract-first` | `constellation` | `2` | `api-contracts` | — | `json-schema-cross-repo`, `modular-monolith-bff`, `cross-repo-handoff` | Exportação determinística offline OpenAPI 3.1, `openapi-typescript`, zero drift, `openapi-fetch` e `openapi-msw`. |
 | `cross-repo-handoff` | `constellation` | `2` | `api-contracts` | — | `spec-driven`, `pr-impact-analysis`, `git-worktree-flow`, `json-schema-cross-repo`, `ecosystem-audit-triage`, `ecosystem-delivery-orchestrator` | Mapa frio (<= 1024 tokens), Handoff Brief extrativo (<= 1500 tokens), ordem Producer-First e isolamento por repositório. |

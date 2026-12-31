@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar vulnerabilidade de segurança (privado)
+    url: https://github.com/<owner>/<repo>/security/advisories/new
+    about: Não abra issues públicas para falhas de segurança. Consulte SECURITY.md e utilize o reporte privado (Private Vulnerability Reporting).
