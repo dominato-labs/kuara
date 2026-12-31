@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
+import re
 import shutil
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 import doctor
 import init
@@ -421,8 +425,8 @@ def test_doctor_reports_version_0_7_0_and_exits_zero(
     monkeypatch.setenv("HOME", str(empty_home))
     monkeypatch.setenv("USERPROFILE", str(empty_home))
 
-    assert doctor.KIT_VERSION == "0.11.0"
-    assert doctor.check_version() == doctor.Check("kit-version", True, "kuara 0.11.0 (standalone)")
+    assert doctor.KIT_VERSION == "0.12.0"
+    assert doctor.check_version() == doctor.Check("kit-version", True, "kuara 0.12.0 (standalone)")
 
     repo = tmp_path / "repo"
     path = write_repo(repo)
@@ -432,8 +436,8 @@ def test_doctor_reports_version_0_7_0_and_exits_zero(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "0.11.0" in out
-    assert "[PASS] kit-version: kuara 0.11.0 (standalone)" in out
+    assert "0.12.0" in out
+    assert "[PASS] kit-version: kuara 0.12.0 (standalone)" in out
     assert "[PASS] core-bundle:" in out
     assert out.splitlines()[-1] == "DOCTOR PASSED"
 
@@ -1019,3 +1023,360 @@ def test_doctor_verify_mcp_schemas_fails_on_drift_and_symlink(
     assert code_invalid == 1
     assert "[FAIL] mcp-schemas:" in out_invalid
     assert out_invalid.splitlines()[-1] == "DOCTOR FAILED"
+
+
+def uv_and_git(name: str) -> str | None:
+    if name == "uv":
+        return "C:/tools/uv.exe"
+    if name == "git":
+        return "C:/tools/git.exe"
+    return None
+
+
+def _setup_git_pyproject(
+    root: Path,
+    version: str = "0.13.0",
+    *,
+    create_git: bool = True,
+    raw_pyproject: str | None = None,
+) -> None:
+    if create_git:
+        (root / ".git").mkdir(exist_ok=True)
+    if raw_pyproject is not None:
+        (root / "pyproject.toml").write_text(raw_pyproject, encoding="utf-8")
+    else:
+        (root / "pyproject.toml").write_text(
+            f'[project]\nname = "demo"\nversion = "{version}"\n',
+            encoding="utf-8",
+        )
+
+
+def test_release_tag_warns_when_version_exceeds_latest_tag(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.11.0\n")})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.name == "release-tag"
+    assert check.ok is True
+    assert check.warn is True
+    assert "v0.13.0" in check.detail
+    assert "v0.11.0" in check.detail
+    assert check.hint
+    assert runner.calls == [tag_cmd]
+
+
+@pytest.mark.parametrize("tags_output", ["", "vlatest\nrelease-1\nnot-a-tag\n"])
+def test_release_tag_warns_when_no_semver_tags_exist(tmp_path: Path, tags_output: str) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, tags_output)})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.ok is True
+    assert check.warn is True
+    assert "v0.13.0" in check.detail
+    assert check.hint
+
+
+def test_release_tag_passes_when_matching_tag_exists(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.13.0\n")})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.name == "release-tag"
+    assert check.ok is True
+    assert check.warn is False
+    assert check.detail == "v0.13.0 tagged"
+    assert check.hint == ""
+
+
+@pytest.mark.parametrize(
+    ("version", "tags_output", "expected_warn"),
+    [
+        ("0.10.0", "v0.11.0\nv0.9.0\n", False),
+        ("0.2.0", "v0.10.0\n", False),
+        ("0.10.0", "v0.9.0\n", True),
+        ("0.13.0-rc.1", "v0.13.0\n", False),
+        ("0.13.0", "v0.13.0-rc.1\n", True),
+    ],
+)
+def test_release_tag_semver_numeric_and_prerelease_comparison(
+    tmp_path: Path,
+    version: str,
+    tags_output: str,
+    expected_warn: bool,
+) -> None:
+    _setup_git_pyproject(tmp_path, version)
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, tags_output)})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.ok is True
+    assert check.warn is expected_warn
+
+
+def test_release_tag_omitted_without_git_dir_or_git_binary(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0", create_git=False)
+    runner_no_dir = FakeRunner()
+    assert doctor.check_release_tag(tmp_path, runner_no_dir, uv_and_git) is None
+    assert runner_no_dir.calls == []
+
+    (tmp_path / ".git").mkdir()
+    runner_no_bin = FakeRunner()
+    assert doctor.check_release_tag(tmp_path, runner_no_bin, only_uv) is None
+    assert runner_no_bin.calls == []
+
+
+@pytest.mark.parametrize(
+    "raw_pyproject",
+    [
+        None,
+        "[project\nversion = '0.13.0'",
+        "[tool.ruff]\nline-length = 100\n",
+        '[project]\nname = "demo"\n',
+        "[project]\nversion = 123\n",
+        '[project]\nversion = "invalid-version"\n',
+    ],
+)
+def test_release_tag_omitted_for_missing_or_invalid_pyproject(
+    tmp_path: Path, raw_pyproject: str | None
+) -> None:
+    (tmp_path / ".git").mkdir()
+    if raw_pyproject is not None:
+        (tmp_path / "pyproject.toml").write_text(raw_pyproject, encoding="utf-8")
+    runner = FakeRunner()
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("version", ["\u0661.\u0662.\u0663", "1.\uff12.3"])
+def test_release_tag_omitted_for_unicode_digit_versions(tmp_path: Path, version: str) -> None:
+    _setup_git_pyproject(tmp_path, version)
+    runner = FakeRunner()
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("version", [" 0.13.0", "0.13.0 ", " 0.13.0 "])
+def test_release_tag_omitted_for_whitespace_padded_versions(tmp_path: Path, version: str) -> None:
+    _setup_git_pyproject(tmp_path, version)
+    runner = FakeRunner()
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == []
+
+
+def test_release_tag_hint_names_optional_release_workflow(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.11.0\n")})
+
+    check = doctor.check_release_tag(tmp_path, runner, uv_and_git)
+
+    assert check is not None
+    assert check.warn is True
+    assert "release workflow" in check.hint
+    assert "opt-in" in check.hint
+    assert "github" in check.hint
+    assert ".github/workflows/release.yml" in check.hint
+    assert "v0.13.0" in check.hint
+
+
+def test_release_tag_omitted_when_git_tag_fails(tmp_path: Path) -> None:
+    _setup_git_pyproject(tmp_path, "0.13.0")
+    tag_cmd = ("git", "-C", str(tmp_path), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(128, "fatal: not a git repository\n")})
+
+    assert doctor.check_release_tag(tmp_path, runner, uv_and_git) is None
+    assert runner.calls == [tag_cmd]
+
+
+def test_render_prints_warn_and_keeps_doctor_passed() -> None:
+    rendered = doctor.render(
+        (
+            doctor.Check("kit-version", True, "kuara 0.11.0 (standalone)"),
+            doctor.Check(
+                "release-tag",
+                True,
+                "v0.13.0 has no git tag yet (latest tag: v0.11.0)",
+                "Merging the version bump to main runs .github/workflows/release.yml.",
+                warn=True,
+            ),
+        )
+    )
+
+    assert rendered.splitlines() == [
+        "[PASS] kit-version: kuara 0.11.0 (standalone)",
+        "[WARN] release-tag: v0.13.0 has no git tag yet (latest tag: v0.11.0)",
+        "  Fix: Merging the version bump to main runs .github/workflows/release.yml.",
+        "DOCTOR PASSED",
+    ]
+
+    failed = doctor.render(
+        (
+            doctor.Check("release-tag", True, "warn", "fix", warn=True),
+            doctor.Check("python", False, "too old", "upgrade"),
+        )
+    )
+    assert failed.splitlines()[-1] == "DOCTOR FAILED"
+
+
+def test_main_with_release_tag_warn_exits_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    path = write_repo(repo)
+    write_core_bundle(repo)
+    _setup_git_pyproject(repo, "0.13.0")
+    tag_cmd = ("git", "-C", str(repo), "tag", "--list", "v*")
+    runner = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.11.0\n")})
+
+    checks = doctor.run_checks(runner=runner, which=uv_and_git, root=repo, config_path=path)
+    assert [c.name for c in checks[:2]] == ["kit-version", "release-tag"]
+    assert checks[1].ok is True
+    assert checks[1].warn is True
+
+    runner_main = FakeRunner({tag_cmd: RunResult(0, "v0.7.2\nv0.11.0\n")})
+    code = doctor.main([], runner=runner_main, which=uv_and_git, root=repo, config_path=path)
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "[WARN] release-tag:" in out
+    assert "v0.13.0" in out
+    assert "v0.11.0" in out
+    assert "  Fix:" in out
+    assert out.splitlines()[-1] == "DOCTOR PASSED"
+    assert runner_main.calls == [tag_cmd]
+
+
+def test_resolve_kit_version_reads_pyproject(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "kuara"\nversion = "1.2.3"\n',
+        encoding="utf-8",
+    )
+    assert doctor.resolve_kit_version(tmp_path) == "1.2.3"
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "4.5.6"\n',
+        encoding="utf-8",
+    )
+    assert doctor.resolve_kit_version(tmp_path) == "4.5.6"
+
+
+def test_resolve_kit_version_falls_back_to_metadata_version(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    def fake_metadata(dist_name: str) -> str:
+        calls.append(dist_name)
+        return "9.8.7"
+
+    # Missing pyproject.toml
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=fake_metadata) == "9.8.7"
+    assert calls == ["kuara"]
+
+    # pyproject.toml belongs to another project
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "other-app"\nversion = "0.0.1"\n',
+        encoding="utf-8",
+    )
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=fake_metadata) == "9.8.7"
+    assert calls == ["kuara", "kuara"]
+
+
+def test_resolve_kit_version_returns_unknown_on_missing_invalid_or_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def not_found(dist_name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(dist_name)
+
+    # Missing pyproject.toml + PackageNotFoundError
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+    # Invalid TOML
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text("[project\nversion = '1.0.0'", encoding="utf-8")
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+    # Blank / whitespace-padded version
+    pyproject.write_text('[project]\nname = "kuara"\nversion = " 1.0.0 "\n', encoding="utf-8")
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+    # Symlink pyproject.toml
+    real_pyproject = tmp_path / "real-pyproject.toml"
+    real_pyproject.write_text('[project]\nname = "kuara"\nversion = "2.0.0"\n', encoding="utf-8")
+    pyproject.unlink()
+    try:
+        pyproject.symlink_to(real_pyproject)
+    except OSError:
+        pyproject.write_text('[project]\nname = "kuara"\nversion = "2.0.0"\n', encoding="utf-8")
+        orig_is_symlink = Path.is_symlink
+        orig_islink = os.path.islink
+
+        def _fake_is_symlink(self: Path) -> bool:
+            return self == pyproject or orig_is_symlink(self)
+
+        def _fake_islink(path: str | os.PathLike[str]) -> bool:
+            return Path(path) == pyproject or orig_islink(path)
+
+        monkeypatch.setattr(Path, "is_symlink", _fake_is_symlink)
+        monkeypatch.setattr(os.path, "islink", _fake_islink)
+    assert doctor.resolve_kit_version(tmp_path, metadata_version=not_found) == "unknown"
+
+
+def test_check_version_uses_root_and_unknown_fallback(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "kuara"\nversion = "2.3.4"\n',
+        encoding="utf-8",
+    )
+    assert doctor.check_version(tmp_path) == doctor.Check(
+        "kit-version", True, "kuara 2.3.4 (standalone)"
+    )
+
+    empty_root = tmp_path / "empty"
+    empty_root.mkdir()
+
+    def not_found(dist_name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(dist_name)
+
+    assert doctor.check_version(empty_root, metadata_version=not_found) == doctor.Check(
+        "kit-version", True, "kuara unknown (standalone)"
+    )
+
+
+def test_baseline_protected_files_do_not_hardcode_version() -> None:
+    repo_root = doctor.REPO_ROOT
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    current_version = pyproject["project"]["version"]
+    assert isinstance(current_version, str) and current_version
+
+    baseline = json.loads((repo_root / "harness" / "baseline.json").read_text(encoding="utf-8"))
+    raw_files: object = baseline["files"]
+    assert isinstance(raw_files, dict) and raw_files
+    files = cast(dict[str, str], raw_files)
+
+    kit_ver_re = re.compile(r'KIT_VERSION\s*=\s*["\']\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?["\']')
+    dunder_ver_re = re.compile(r'__version__\s*=\s*["\']\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?["\']')
+
+    offenders: list[str] = []
+    for rel_path in sorted(files):
+        text = (repo_root / rel_path).read_text(encoding="utf-8")
+        if kit_ver_re.search(text):
+            offenders.append(f"{rel_path}: hardcoded KIT_VERSION")
+        if dunder_ver_re.search(text):
+            offenders.append(f"{rel_path}: hardcoded __version__")
+        if current_version in text:
+            offenders.append(f"{rel_path}: literal current version {current_version}")
+
+    assert offenders == [], f"Protected files contain hardcoded version(s): {offenders}"

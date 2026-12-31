@@ -1,9 +1,10 @@
 """Static security checks of the repository's GitHub Actions workflows (stdlib text checks).
 
-- only the declared `ci.yml` workflow exists (ADR-0012, ADR-0055, ADR-0066, ADR-0076);
+- only `ci.yml` and `release.yml` exist (docs/adr/0012-release-automation-workflow.md);
 - every external `uses:` is pinned to a full 40-hex commit SHA (local reusable workflows are
   restricted to `./.github/workflows/<name>.yml`);
-- every workflow declares top-level read-only `permissions:`;
+- every workflow declares top-level read-only `permissions:`; `ci.yml` has no `write` at all and
+  `release.yml` grants only `contents: write`, once, inside the `release` job (ADR-0012);
 - no `${{ ... }}` expression is interpolated inside a `run:` script;
 - checkout does not persist credentials, `setup-uv` caches dependencies, and CI avoids
   duplicating `push` on `main`.
@@ -52,8 +53,8 @@ def run_scripts(text: str) -> list[str]:
     return scripts
 
 
-def test_only_the_local_ci_workflow_exists() -> None:
-    assert [p.name for p in WORKFLOWS] == ["ci.yml"]
+def test_only_the_declared_workflows_exist() -> None:
+    assert [p.name for p in WORKFLOWS] == ["ci.yml", "release.yml"]
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
@@ -67,9 +68,19 @@ def test_every_action_is_pinned_to_a_commit_sha(path: Path) -> None:
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
 def test_workflow_declares_read_only_permissions(path: Path) -> None:
     text = read(path)
+    write_lines = re.findall(r"(?m)^.*\bwrite\b.*$", text)
 
     assert re.search(r"(?m)^permissions:\s*\n\s+contents:\s*read\s*$", text)
-    assert not re.search(r"(?m)^\s+\w[\w-]*:\s*write\s*$", text)
+    if path.name != "release.yml":
+        assert not re.search(r"(?m)^\s+\w[\w-]*:\s*write\s*$", text)
+        assert write_lines == []
+        return
+    assert [line.strip() for line in write_lines] == ["contents: write"]
+    assert re.search(
+        r"(?m)^jobs:\n  release:\n(?:    .*\n)*?    permissions:\n      contents: write$", text
+    )
+    for forbidden in ("write-all", "id-token", "packages:", "actions:"):
+        assert forbidden not in text
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)

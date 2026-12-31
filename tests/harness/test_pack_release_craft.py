@@ -528,6 +528,9 @@ def test_version_sync_covers_native_manifests_marketplace_and_package_init(
     assert versions[".claude-plugin/marketplace.json:metadata.version"] == "0.2.0"
     assert versions[".claude-plugin/marketplace.json:plugins[0].version"] == "0.2.0"
     assert mod.check_repo(tmp_path, check_version_sync=True) == (0, "CHANGELOG SANITY PASSED")
+    versions, errors = mod._collect_manifest_versions(tmp_path.resolve())
+    assert errors == []
+    assert "scripts/harness/doctor.py" not in versions
 
     # Drift in gemini-extension.json, src/kuara/__init__.py, and marketplace.json fails sync
     (tmp_path / "gemini-extension.json").write_text(
@@ -621,3 +624,36 @@ def test_version_sync_covers_native_manifests_marketplace_and_package_init(
         )
         == "0.2.0"
     )
+
+
+def test_version_sync_allows_dynamic_doctor_and_catches_manifest_drift(tmp_path: Path) -> None:
+    mod = _load_changelog_module()
+    _write_versioned_repo(tmp_path, "0.12.0")
+    (tmp_path / "src" / "kuara").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "src" / "kuara" / "__init__.py").write_text(
+        '__version__ = "0.12.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "scripts" / "harness" / "doctor.py").write_text(
+        "KIT_VERSION: str = resolve_kit_version(REPO_ROOT)\n", encoding="utf-8"
+    )
+
+    assert mod.check_repo(tmp_path, check_version_sync=True) == (0, "CHANGELOG SANITY PASSED")
+    versions, errors = mod._collect_manifest_versions(tmp_path.resolve())
+    assert errors == []
+    assert "scripts/harness/doctor.py" not in versions
+
+    # Even if doctor.py carries a stale literal, check_changelog no longer reads it;
+    # every real manifest must still match CHANGELOG.md.
+    for rel_path, stale_content, expected_label in (
+        ("pyproject.toml", '[project]\nname = "demo"\nversion = "0.11.0"\n', "pyproject.toml"),
+        ("src/kuara/__init__.py", '__version__ = "0.11.0"\n', "src/kuara/__init__.py"),
+        ("plugin/plugin.json", '{"name": "demo", "version": "0.11.0"}\n', "plugin/plugin.json"),
+        ("README.md", "# demo\n\nHarness versão **0.11.0**.\n", "README.md"),
+    ):
+        target = tmp_path / rel_path
+        original = target.read_text(encoding="utf-8")
+        target.write_text(stale_content, encoding="utf-8")
+        code, msg = mod.check_repo(tmp_path, check_version_sync=True)
+        target.write_text(original, encoding="utf-8")
+        assert code == 1, f"expected failure for drifted {rel_path}"
+        assert expected_label in msg

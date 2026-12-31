@@ -87,7 +87,7 @@ timeout = 120
 [[gates]]
 name = "changelog-version-sync"
 command = ["python", "harness/policies/release/scripts/check_changelog.py", "--check-version-sync"]
-hint = "Sincronize a versao no topo do `CHANGELOG.md` com `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json`, `doctor.py` e `README.md`."
+hint = "Sincronize a versao no topo do `CHANGELOG.md` com `pyproject.toml`, `src/kuara/__init__.py`, `plugin/plugin.json` e `README.md`."
 group = "harness"
 fast = true
 timeout = 60

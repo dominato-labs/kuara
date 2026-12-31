@@ -57,7 +57,6 @@ _DATE_SUFFIX_RE = re.compile(
 )
 _BULLET_RE = re.compile(r"^\s*[-*]\s+\S")
 
-_KIT_VERSION_RE = re.compile(r'^KIT_VERSION\s*=\s*"([^"]+)"', re.MULTILINE)
 _PKG_VERSION_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _README_VER_RE = re.compile(
     r"(?:vers[aã]o|version)\s+\*\*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\*\*",
@@ -245,14 +244,6 @@ def _collect_manifest_versions(root_resolved: Path) -> tuple[dict[str, str], lis
         if match:
             versions[pkg_init_rel] = match.group(1).strip()
 
-    doctor_text, err = _safe_read_text(root_resolved, "scripts/harness/doctor.py")
-    if err:
-        errors.append(err)
-    elif doctor_text is not None:
-        match = _KIT_VERSION_RE.search(doctor_text)
-        if match:
-            versions["scripts/harness/doctor.py"] = match.group(1).strip()
-
     readme_text, err = _safe_read_text(root_resolved, "README.md")
     if err:
         errors.append(err)
@@ -373,9 +364,6 @@ def _extract_version_from_blob(rel_path: str, blob_text: str) -> str | None:
     if rel_path == "src/kuara/__init__.py":
         match = _PKG_VERSION_RE.search(blob_text)
         return match.group(1).strip() if match else None
-    if rel_path == "scripts/harness/doctor.py":
-        match = _KIT_VERSION_RE.search(blob_text)
-        return match.group(1).strip() if match else None
     return None
 
 
@@ -390,7 +378,6 @@ def _read_base_version(merge_base: str, root_resolved: Path, git_runner: GitRunn
         ".antigravity-plugin/plugin.json",
         "gemini-extension.json",
         ".claude-plugin/marketplace.json",
-        "scripts/harness/doctor.py",
     ):
         proc = git_runner(["show", f"{merge_base}:{rel_path}"], root_resolved)
         if proc.returncode != 0 or not proc.stdout:
@@ -415,7 +402,6 @@ def _read_current_version(root_resolved: Path, changelog_text: str) -> str | Non
         ".antigravity-plugin/plugin.json",
         "gemini-extension.json",
         ".claude-plugin/marketplace.json:metadata.version",
-        "scripts/harness/doctor.py",
     ):
         ver = versions.get(key)
         if ver and _parse_semver(ver) is not None:

@@ -7,7 +7,8 @@ Reports, without changing anything:
 - every enabled pack is installed under harness/packs/<name>/pack.toml;
 - each gate's top-level executable resolves on PATH (never executed);
 - for `harness` group gates run through `uv run`: uv, .venv and bounded `--version` probes of the
-  allowlisted tools ruff, pyright and pytest (`uv run --no-sync`).
+  allowlisted tools ruff, pyright and pytest (`uv run --no-sync`);
+- passive `[WARN]` on `release-tag` if `pyproject.toml` version lacks a `v<version>` tag.
 
 Usage: python scripts/harness/doctor.py
 Exit code: 0 when every check passes, 1 otherwise.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -39,7 +41,6 @@ from config import ConfigError, HarnessConfig
 from verify import RunResult
 
 REPO_ROOT = config.REPO_ROOT
-KIT_VERSION = "0.11.0"
 MIN_PYTHON = (3, 11)
 PROBE_TIMEOUT = 10
 HARNESS_TOOLS = frozenset({"ruff", "pyright", "pytest"})
@@ -71,14 +72,146 @@ class Check:
     ok: bool
     detail: str
     hint: str = ""
+    warn: bool = False
+
+
+_SEMVER_RE = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?$")
+
+
+def resolve_kit_version(
+    root: Path = REPO_ROOT,
+    *,
+    metadata_version: Callable[[str], str] | None = None,
+) -> str:
+    """Resolve the Kûara version dynamically without hardcoding it in protected files."""
+    pyproject_path = root / "pyproject.toml"
+    if (
+        not pyproject_path.is_symlink()
+        and not os.path.islink(pyproject_path)
+        and pyproject_path.is_file()
+    ):
+        try:
+            data = tomllib.loads(pyproject_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            data = None
+        if isinstance(data, dict):
+            project = data.get("project")
+            if isinstance(project, dict):
+                proj_map = cast(dict[str, object], project)
+                name = proj_map.get("name")
+                version = proj_map.get("version")
+                if (
+                    (name is None or name == "kuara")
+                    and isinstance(version, str)
+                    and version
+                    and version == version.strip()
+                    and _SEMVER_RE.fullmatch(version) is not None
+                ):
+                    return version
+
+    resolver = importlib.metadata.version if metadata_version is None else metadata_version
+    try:
+        meta_ver = resolver("kuara")
+    except (importlib.metadata.PackageNotFoundError, OSError, ValueError):
+        return "unknown"
+    if meta_ver and meta_ver == meta_ver.strip():
+        return meta_ver
+    return "unknown"
+
+
+KIT_VERSION: str = resolve_kit_version(REPO_ROOT)
 
 
 def _first_line(text: str) -> str:
     return next((line.strip() for line in text.splitlines() if line.strip()), "no output")[:240]
 
 
-def check_version() -> Check:
-    return Check("kit-version", True, f"kuara {KIT_VERSION} (standalone)")
+def check_version(
+    root: Path = REPO_ROOT,
+    *,
+    metadata_version: Callable[[str], str] | None = None,
+) -> Check:
+    ver = resolve_kit_version(root, metadata_version=metadata_version)
+    return Check("kit-version", True, f"kuara {ver} (standalone)")
+
+
+def _parse_semver_key(version: str) -> tuple[int, int, int, int] | None:
+    match = _SEMVER_RE.fullmatch(version)
+    if match is None:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    stable_rank = 1 if match.group(4) is None else 0
+    return (major, minor, patch, stable_rank)
+
+
+def check_release_tag(root: Path, runner: Runner, which: Which) -> Check | None:
+    """Emit a passive warning when `[project].version` exceeds local SemVer git tags."""
+    if not (root / ".git").exists() or which("git") is None:
+        return None
+    pyproject_path = root / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return None
+    try:
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    project = data.get("project")
+    version = cast(dict[str, object], project).get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str):
+        return None
+    current_key = _parse_semver_key(version)
+    if current_key is None:
+        return None
+
+    result = runner(("git", "-C", str(root), "tag", "--list", "v*"), PROBE_TIMEOUT)
+    if result.returncode != 0:
+        return None
+
+    has_current_tag = False
+    highest_key: tuple[int, int, int, int] | None = None
+    highest_tag = ""
+    for raw_line in result.output.splitlines():
+        tag = raw_line.strip()
+        if not tag.startswith("v"):
+            continue
+        tag_version = tag[1:]
+        tag_key = _parse_semver_key(tag_version)
+        if tag_key is None:
+            continue
+        if tag_version == version:
+            has_current_tag = True
+        if highest_key is None or tag_key > highest_key:
+            highest_key = tag_key
+            highest_tag = tag
+
+    if has_current_tag:
+        return Check("release-tag", True, f"v{version} tagged")
+    hint = (
+        "If the repository adopted the release workflow (.github/workflows/release.yml, or the "
+        "opt-in template of the github pack), merging the version bump to main publishes it; "
+        f"otherwise create the annotated tag v{version} manually."
+    )
+    if highest_key is None:
+        return Check(
+            "release-tag",
+            True,
+            f"v{version} has no git tag yet (no existing SemVer tags)",
+            hint,
+            warn=True,
+        )
+    if current_key > highest_key:
+        return Check(
+            "release-tag",
+            True,
+            f"v{version} has no git tag yet (latest tag: {highest_tag})",
+            hint,
+            warn=True,
+        )
+    return Check(
+        "release-tag",
+        True,
+        f"v{version} not tagged (latest tag: {highest_tag})",
+    )
 
 
 def _layout_for_config(root: Path, target: Path | None = None) -> config.Layout:
@@ -980,10 +1113,17 @@ def run_checks(
     cfg, config_check = load_config(target, harness_root=harness_fallback)
     providers = _active_providers(root, cfg=cfg, target=target)
     checks: list[Check] = [
-        check_version(),
-        check_python(version, executable),
-        config_check,
+        check_version(effective_harness),
     ]
+    release_tag = check_release_tag(root, runner, which)
+    if release_tag is not None:
+        checks.append(release_tag)
+    checks.extend(
+        (
+            check_python(version, executable),
+            config_check,
+        )
+    )
     if external:
         checks.append(Check("hooks", True, "external mode (no local hooks required)"))
         checks.append(check_core_bundle(root, external=True))
@@ -1063,7 +1203,8 @@ def run_checks(
 def render(checks: Sequence[Check]) -> str:
     lines: list[str] = []
     for check in checks:
-        lines.append(f"[{'PASS' if check.ok else 'FAIL'}] {check.name}: {check.detail}")
+        status = "WARN" if (check.ok and check.warn) else ("PASS" if check.ok else "FAIL")
+        lines.append(f"[{status}] {check.name}: {check.detail}")
         if check.hint:
             lines.append(f"  Fix: {check.hint}")
     lines.append("DOCTOR PASSED" if all(check.ok for check in checks) else "DOCTOR FAILED")
