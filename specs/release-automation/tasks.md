@@ -23,7 +23,7 @@
   - Editar `scripts/harness/doctor.py` invalida o hash selado em `harness/baseline.json`; até a tarefa 5 o gate `controls` acusa somente esse arquivo e os demais sensores rápidos rodam diretamente.
   - **Verificação:** `uv run pytest tests/harness/test_doctor.py -q && uv run ruff format --check . && uv run ruff check . && uv run pyright scripts/harness/doctor.py tests/harness/test_doctor.py`
 
-- [ ] 4. Sincronizar com `origin/main`, bump MINOR e `CHANGELOG.md`
+- [x] 4. Sincronizar com `origin/main`, bump MINOR e `CHANGELOG.md`
   - _Requisitos: 1.1, 5.2_
   - _Depende de: 2, 3_
   - Após o merge da onda anterior em `origin/main`: `git merge origin/main` (sem rebase forçado), aplicar o próximo MINOR em todos os manifestos sincronizados pelo gate `changelog-version-sync`, regenerar `contracts/catalog.pt-BR.*` com `tools/public_catalog.py` e adicionar a seção da nova versão no `CHANGELOG.md`.

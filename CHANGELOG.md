@@ -4,6 +4,21 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.12.0] - 2026-12-31
+
+### Adicionado
+
+- **Extrator `stdlib-only` de notas de release (`harness/policies/release/scripts/extract_release_notes.py`):** lê a versão SemVer de `pyproject.toml`, valida a paridade e extrai as notas da seção correspondente em `CHANGELOG.md` (ignorando cercas de código com `## ` interno, suportando seções com ou sem data e links de referência finais, com detecção de `H2` restrita a até `3` espaços), grava `version=X.Y.Z` via `--github-output` sem ecoar o corpo em `stderr` e retorna códigos de saída determinísticos (`0`/`1`/`2`), coberto por `tests/harness/test_release_notes.py`.
+- **Workflow idempotente `.github/workflows/release.yml` e template opt-in (`harness/packs/github/templates/workflows/release.yml`):** automatiza a criação de tag anotada via API REST (`git/tags` + `git/refs`) e GitHub Release (`gh release create --verify-tag`, com `--draft` e `--prerelease`) no merge em `main` e via `workflow_dispatch`, com guarda `if: github.ref == 'refs/heads/main'` no job `release`, permissões mínimas (`contents: read` no topo e `contents: write` apenas no job `release`), `concurrency` sem cancelamento, `actions/checkout` fixado por SHA-40 com `persist-credentials: false`, zero interpolação `${{` em `run:` e zero `secrets.`, idempotência via listagem de Releases (`HTTP 404` exclusivo para criação e verificação do commit da tag existente contra `GITHUB_SHA`), além das variáveis `RELEASE_NOTES_SCRIPT` e `RELEASE_DEFAULT_DRAFT` no template opt-in, coberto por `tests/harness/test_release_workflow.py`.
+- **Aviso passivo `release-tag` no `doctor` (`scripts/harness/doctor.py`):** adiciona o campo `warn` em `Check`, `check_release_tag` e a saída `[WARN]` em `render` para alertar quando a versão de `pyproject.toml` é maior que a maior tag SemVer e não possui tag `v<version>`, mantendo `DOCTOR PASSED` e código de saída `0` (com omissão limpa sem `.git`, sem `git`, sem versão válida ou em falha do `git`), com testes determinísticos offline em `tests/harness/test_doctor.py`.
+- **Decisão arquitetural `ADR-0012` (`docs/adr/0012-release-automation-workflow.md`):** registra a adoção do workflow `release.yml`, a mudança controlada de `tests/harness/test_workflows.py` (de apenas `ci.yml` para `ci.yml` + `release.yml`), a isenção estreita de expressões do GitHub Actions em `templates/workflows/*.yml` em `tests/harness/test_profiles.py` e a selagem humana de `harness/baseline.json` após alterações em `scripts/harness/doctor.py`.
+
+### Alterado
+
+- **Regras de `github` e `release-craft`:** documenta a adoção manual do template opt-in `release.yml`, os modos de execução (`RELEASE_DEFAULT_DRAFT`, `draft`, `prerelease`), a guarda `refs/heads/main` e as limitações de tags criadas com `GITHUB_TOKEN` em `harness/packs/github/rules/github.md` e `harness/policies/release/rules/release-craft.md`.
+- **Contratos de workflows e vazamento em packs:** atualiza `tests/harness/test_workflows.py` para permitir exatamente `ci.yml` (read-only) e `release.yml` (`contents: write` restrito ao job `release`) e `tests/harness/test_profiles.py` com isenção estreita para expressões completas do GitHub Actions em `templates/workflows/*.yml`.
+- **Bump sincronizado para `0.12.0`:** atualiza `pyproject.toml`, `uv.lock`, `src/kuara/__init__.py`, `plugin/plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `scripts/harness/doctor.py`, `README.md`, `contracts/catalog.pt-BR.json` (+ sidecar `.sha256`) e constantes de versão nos testes (`tests/harness/test_check_structure.py`, `tests/harness/test_doctor.py`, `tests/harness/test_packaging_cli.py`, `tests/harness/test_public_catalog.py`, `tests/harness/test_version_sync.py`).
+
 ## [0.11.0] - 2026-12-31
 
 ### Adicionado
