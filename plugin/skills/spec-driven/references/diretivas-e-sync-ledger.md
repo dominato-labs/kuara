@@ -15,15 +15,19 @@ Referência detalhada para specs `cross-repo`, classificação de risco, atomici
 
 | Papel | Quem | Modelo | Faz |
 | :--- | :--- | :--- | :--- |
-| Pesquisa | subagente `researcher` | `flash` / `flash_lite` | mapeia arquivos, contratos e riscos (somente leitura) |
+| Pesquisa | subagente `researcher` | tier `fast` | mapeia arquivos, contratos e riscos (somente leitura) |
 | Planejamento | subagente `planner` | `inherit` (`pro`) | redige requirements, design e tasks e devolve o conteúdo ao coordenador |
-| Implementação | subagente `implementer` | `Gemini Helium (High)` (escala para `inherit` após 1ª falha) | executa uma tarefa por vez, com testes primeiro |
+| Implementação | subagente `implementer` | `balanced` (escala para `inherit` após 1ª falha) | executa uma tarefa por vez, com testes primeiro |
 | Avaliação | subagente `code-reviewer` (+ `security-auditor` se sensível) | `inherit` (`pro`) | revisão independente com `VEREDITO: PASS` ou `VEREDITO: FAIL` |
 
-Você atua como coordenador: delega aos subagentes passando sempre o **caminho absoluto da worktree/workspace** (para uso obrigatório em `read_file`/`edit_file`/`write_file`), grava os documentos, executa os gates e pede aprovação ao usuário. Os subagentes devolvem seus relatórios via `send_message` (usando apenas o `conversationId` UUID exato do coordenador, nunca `"parent"` nem UUID inventado; ou devolvendo o relatório completo na saída final do turno quando o runtime já entrega automaticamente ao pai). Sem suporte a subagentes, execute os papéis em sequência lendo o arquivo de cada um como instrução de papel e releia o diff do zero na avaliação (regra `behavior.md`, seção 8).
+Você atua como coordenador: delega aos subagentes passando sempre o **caminho absoluto da worktree/workspace** (para uso obrigatório em operações de leitura e edição), grava os documentos, executa os gates e pede aprovação ao usuário. Os subagentes devolvem seus relatórios via `send_message` (usando apenas o `conversationId` UUID exato do coordenador, nunca `"parent"` nem UUID inventado; ou devolvendo o relatório completo na saída final do turno quando o runtime já entrega automaticamente ao pai). Sem suporte a subagentes, execute os papéis em sequência lendo o arquivo de cada um como instrução de papel e releia o diff do zero na avaliação (regra `behavior.md`, seção 8).
 
-- **Roteamento Híbrido (`Gemini Helium` e `Orchestrator`):** para workers acionados via `/swarm`, utilize modelos leves explícitos como `gemini-helium-medium` ou `gemini-helium-high`; variantes `xhigh` e `extra` são bloqueadas pela guarda `subagent_routing`. O modo `Orchestrator` (`Neon` como planejador e `Helium` como executor) compartilha a mesma sessão e histórico e **não substitui** a revisão independente em contexto novo via `code-reviewer` (mais `security-auditor` em superfícies sensíveis) no Tier 2.
-- **Tiers semânticos por provedor (`dialect.py`):** `fast` -> `flash` (Antigravity) / `haiku` (Claude Code); `balanced` -> `Gemini Helium (High)` (Antigravity) / `sonnet` (Claude Code); `frontier` -> `inherit` (ambos).
+- **Google Antigravity — Roteamento Híbrido:** para workers acionados via `/swarm`, utilize modelos leves explícitos como `gemini-helium-medium` ou `gemini-helium-high`; variantes `xhigh` e `extra` são bloqueadas pela guarda `subagent_routing`. O modo `Orchestrator` (`Neon` como planejador e `Helium` como executor) compartilha a mesma sessão e histórico e **não substitui** a revisão independente em contexto novo via `code-reviewer` (mais `security-auditor` em superfícies sensíveis) no Tier 2.
+| Tier | Google Antigravity | Claude Code | OpenAI Codex |
+| :--- | :--- | :--- | :--- |
+| `fast` | `flash` / `flash_lite` | `haiku` | `gpt-6-luna` |
+| `balanced` | `Gemini Helium (High)` | `sonnet` | `gpt-6.2-sol` |
+| `frontier` | `inherit` | `inherit` | herança da sessão |
 - **Teto de concorrência:** limite a concorrência a no máximo `3` subagentes somente leitura simultâneos (`researcher` ou `Explore`) para perguntas disjuntas. Na fase `Implement`, use estritamente `1` subagente `implementer` por vez (1 tarefa por vez em ordem sequencial). Proibido paralelismo em lote mecânico.
 
 ## 3. Sync Ledger Unificado (`same-repo` e `cross-repo`)

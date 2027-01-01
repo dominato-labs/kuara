@@ -22,11 +22,13 @@ Exit code: 0 when valid, 1 otherwise.
 from __future__ import annotations
 
 import argparse
+import ast
 import functools
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -146,12 +148,18 @@ PLUGIN = "plugin"
 PLUGIN_NAME = "kuara"
 PLUGIN_FIELDS = ("displayName", "version", "description")
 PLUGIN_ROOT_FORBIDDEN = ("hooks.json",)
-PLUGIN_ANYWHERE_FORBIDDEN = ("mcp_config.json",)
+PLUGIN_ANYWHERE_FORBIDDEN = ("mcp_config.json", ".mcp.json", "mcp.json")
+CODEX_NATIVE_MANIFEST_FILES = (
+    ".codex-plugin/plugin.json",
+    "plugin/.codex-plugin/plugin.json",
+    ".agents/plugins/marketplace.json",
+)
 NATIVE_MANIFEST_FILES = (
     ".claude-plugin/marketplace.json",
     ".claude-plugin/plugin.json",
     ".antigravity-plugin/plugin.json",
     "gemini-extension.json",
+    *CODEX_NATIVE_MANIFEST_FILES,
 )
 CANONICAL_REPO_URL = "https://github.com/dominato-labs/kuara"
 CANONICAL_OWNER_URL = "https://github.com/MatheusR0drigues"
@@ -161,7 +169,7 @@ _SEMVER_RE = re.compile(
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
-_MCP_FORBIDDEN_REFS = ("mcp_config.json", ".mcp.json")
+_MCP_FORBIDDEN_REFS = PLUGIN_ANYWHERE_FORBIDDEN
 OTHER_IDE_DIRS = frozenset({".claude", ".kiro", ".codex"})
 PLUGIN_FORBIDDEN_DIRS = OTHER_IDE_DIRS
 RESERVED_AGENT_NAMES = frozenset({"self", "browser", "research", "deepagent", "review-agent"})
@@ -200,7 +208,7 @@ CORE_SKILL_NAMES = frozenset(
         "git-worktree-flow",
     }
 )
-LEAK_TERMS = re.compile(r"(?i)\bAP-00[1-6]\b|\.kiro\b|\.codex\b|\{\{")
+LEAK_TERMS = re.compile(r"(?i)\bAP-00[1-6]\b|\.kiro\b|\{\{")
 PRIVATE_TOKEN_RE = re.compile(r"src/[a-z0-9_-]+/|[a-z0-9]+(?:-[a-z0-9]+)*")
 # SHA-256 digests of lowercase private project/client identifiers and internal paths (ADR-0026).
 PRIVATE_TOKEN_HASHES = frozenset(
@@ -727,7 +735,7 @@ def _folders(directory: Path) -> list[Path]:
 
 
 def check_skills(root: Path) -> list[str]:
-    if "antigravity" not in _active_providers(root):
+    if not {"antigravity", "codex"}.intersection(_active_providers(root)):
         return []
     return [
         error
@@ -866,7 +874,19 @@ def guidance_files(root: Path) -> Iterator[Path]:
         yield root / "README.md"
     if "antigravity" in providers:
         yield from sorted((root / ".agents" / "rules").glob("*.md"))
+    if "antigravity" in providers or "codex" in providers:
         yield from sorted((root / ".agents" / "skills").glob("*/**/*.md"))
+    if "codex" in providers:
+        base = root / ".codex" / "instructions"
+        if not base.parent.is_symlink() and not base.is_symlink():
+            yield from sorted(
+                path
+                for path in base.rglob("*.md")
+                if not path.is_symlink()
+                and not any(
+                    parent.is_symlink() for parent in path.parents if parent.is_relative_to(base)
+                )
+            )
     if "claude" in providers:
         yield from sorted((root / ".claude" / "rules").rglob("*.md"))
         yield from sorted((root / ".claude" / "skills").glob("*/**/*.md"))
@@ -876,7 +896,7 @@ def guidance_files(root: Path) -> Iterator[Path]:
 
 def _is_standalone_kit_guidance(path: Path, root: Path) -> bool:
     rel_path = rel(path, root)
-    if rel_path.startswith((".agents/skills/", ".claude/skills/")):
+    if rel_path.startswith((".agents/skills/", ".claude/skills/", ".codex/instructions/")):
         return True
     if rel_path.startswith(
         (".claude/rules/core/", ".claude/rules/packs/", ".claude/rules/policies/")
@@ -1337,6 +1357,46 @@ def _check_antigravity_hooks(root: Path) -> list[str]:
     return errors
 
 
+def check_codex_hooks(root: Path) -> list[str]:
+    adapter = dialect.get_dialect("codex")
+    path = root / adapter.hooks_rel
+    if path.is_symlink() or not path.is_file():
+        return [f"{adapter.hooks_rel}: expected a regular hooks file"]
+    try:
+        doc = adapter.load(path.read_bytes())
+    except (OSError, dialect.HooksFileError) as exc:
+        return [f"{adapter.hooks_rel}: {exc}"]
+    entries, shape_errors = adapter.walk(doc)
+    errors = [*adapter.top_level_errors(doc), *shape_errors]
+    wired: Counter[str] = Counter()
+    layout = config.detect_layout(root)
+    runtime = (root / layout.runtime_rel / "cli.py").is_file()
+    for entry in entries:
+        errors.extend(adapter.third_party_errors(entry))
+        raw_handler = entry.raw
+        handler = cast(dict[str, object], raw_handler) if isinstance(raw_handler, dict) else {}
+        if "onFailure" in handler:
+            errors.append(f"{entry.label}: unsupported Codex field onFailure")
+        expected = adapter.rendered_events.get(entry.event)
+        if (
+            expected
+            and dialect.codex_hook_command(expected, layout if runtime else None) in entry.commands
+        ):
+            wired[entry.event] += 1
+            if handler.get("type") != "command" or handler.get("async", False) is not False:
+                errors.append(f"{entry.label}: Kûara hook must be a synchronous command")
+            if {"commandWindows", "command_windows"} & handler.keys():
+                errors.append(f"{entry.label}: Kûara hook must use the same command on Windows")
+            if entry.matcher not in (None, ""):
+                errors.append(f"{entry.label}: Kûara hook matcher must cover every invocation")
+    errors.extend(
+        f"{adapter.hooks_rel}: expected exactly one Kûara hook for {event}; found {wired[event]}"
+        for event in adapter.rendered_events
+        if wired[event] != 1
+    )
+    return errors
+
+
 def check_hooks(root: Path) -> list[str]:
     errors: list[str] = []
     providers = _active_providers(root)
@@ -1344,6 +1404,8 @@ def check_hooks(root: Path) -> list[str]:
         errors.extend(_check_antigravity_hooks(root))
     if "claude" in providers:
         errors.extend(check_claude_hooks(root))
+    if "codex" in providers:
+        errors.extend(check_codex_hooks(root))
     return errors
 
 
@@ -1604,6 +1666,8 @@ def _check_plugin_manifest(plugin: Path, root: Path) -> list[str]:
         value = table.get(field)
         if not isinstance(value, str) or not value.strip():
             errors.append(f'{where}: "{field}" must be a non-empty string')
+    for key in _find_manifest_key(table, "mcpservers"):
+        errors.append(f'{where}: forbidden key "mcpServers" at {key}')
     return errors
 
 
@@ -1684,7 +1748,7 @@ def _check_plugin_rules(
     plugin: Path, root: Path, *, plugin_tree: _TreeSnapshot | None = None
 ) -> list[str]:
     rules = plugin / "rules"
-    agents = rules / "AGENTS.md"
+    agents = rules / "global-contract.md"
     errors: list[str] = []
     if not agents.is_file():
         errors.append(f"{rel(agents, root)}: file is missing")
@@ -1708,7 +1772,7 @@ def _check_plugin_rules(
         else sorted(rules.glob("*.md"))
     )
     for path in rule_files:
-        if path.name != "AGENTS.md":
+        if path != agents:
             errors += check_rule_file(path, root)
     return errors
 
@@ -1848,9 +1912,10 @@ def _check_plugin_agent(path: Path, root: Path) -> list[str]:
             )
     errors += _check_agent_tools(name, meta.get("tools", ""), where)
     body = body_of(text)
-    if "send_message" not in body:
+    if "send_message" not in body and "retorno nativo ao coordenador" not in body:
         errors.append(
-            f"{where}: the prompt must return its report to the caller via `send_message`"
+            f"{where}: the prompt must return its report to the caller "
+            "using the native response mechanism"
         )
     if name in AUDITOR_AGENTS:
         missing = [term for term in VERDICT_TERMS if term not in body]
@@ -1897,21 +1962,38 @@ def check_plugin(root: Path, *, _plugin_tree: _TreeSnapshot | None = None) -> li
         *_check_plugin_skills(plugin, root, plugin_tree=_plugin_tree),
         *_check_plugin_agents(plugin, root),
         *_check_plugin_scripts(plugin, root),
+        *_check_plugin_mcp_keys(plugin, root, _plugin_tree),
     ]
 
 
-def _find_mcp_servers_paths(obj: object, prefix: str = "") -> list[str]:
+def _find_manifest_key(obj: object, name: str, prefix: str = "") -> list[str]:
     paths: list[str] = []
     if isinstance(obj, dict):
         for key, value in cast(dict[str, object], obj).items():
             loc = f"{prefix}.{key}" if prefix else key
-            if key.lower() == "mcpservers":
+            if key.lower() == name:
                 paths.append(loc)
-            paths.extend(_find_mcp_servers_paths(value, loc))
+            paths.extend(_find_manifest_key(value, name, loc))
     elif isinstance(obj, list):
         for idx, item in enumerate(cast(list[object], obj)):
-            paths.extend(_find_mcp_servers_paths(item, f"{prefix}[{idx}]"))
+            paths.extend(_find_manifest_key(item, name, f"{prefix}[{idx}]"))
     return paths
+
+
+def _check_plugin_mcp_keys(plugin: Path, root: Path, snapshot: _TreeSnapshot | None) -> list[str]:
+    paths = snapshot.files if snapshot is not None else plugin.rglob("*.json")
+    errors: list[str] = []
+    for path in paths:
+        if (
+            path.suffix != ".json"
+            or path == plugin / "plugin.json"
+            or path.name in PLUGIN_ANYWHERE_FORBIDDEN
+        ):
+            continue
+        document = _load_json(path, root, errors)
+        for key in _find_manifest_key(document, "mcpservers"):
+            errors.append(f'{rel(path, root)}: forbidden key "mcpServers" at {key}')
+    return errors
 
 
 def _require_str(table: dict[str, object], field: str, where: str, errors: list[str]) -> str | None:
@@ -1998,8 +2080,28 @@ def _check_marketplace_manifest(
         _check_exact_str(entry, "repository", CANONICAL_REPO_URL, entry_where, errors)
 
 
+def _check_codex_marketplace(
+    root: Path, table: dict[str, object], where: str, errors: list[str]
+) -> None:
+    _check_exact_str(table, "name", PLUGIN_NAME, where, errors)
+    raw = table.get("plugins")
+    plugins = cast(list[object], raw) if isinstance(raw, list) else []
+    if len(plugins) != 1 or not isinstance(plugins[0], dict):
+        errors.append(f"{where}: expected one Kûara marketplace entry")
+        return
+    entry = cast(dict[str, object], plugins[0])
+    _check_exact_str(entry, "name", PLUGIN_NAME, f"{where} (plugins[0])", errors)
+    if entry.get("source") != {"source": "local", "path": "./plugin"}:
+        errors.append(f'{where}: plugins[0].source must be the local path "./plugin"')
+    if entry.get("policy") != {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}:
+        errors.append(f"{where}: plugins[0].policy must use AVAILABLE and ON_INSTALL")
+    # Codex gets local_version from the target plugin manifest, which is checked alongside it.
+    if (root / "plugin").is_symlink():
+        errors.append(f"{where}: local plugin path must not be a symlink")
+
+
 def check_native_manifests(root: Path) -> list[str]:
-    """Validate the 4 root marketplace/IDE manifests when running on the source repo."""
+    """Validate the native distribution manifests in the source repository."""
     plugin_manifest = root / PLUGIN / "plugin.json"
     if not plugin_manifest.is_file():
         return []
@@ -2017,6 +2119,13 @@ def check_native_manifests(root: Path) -> list[str]:
     errors: list[str] = []
     for manifest_rel in NATIVE_MANIFEST_FILES:
         path = root / manifest_rel
+        if any(
+            candidate.is_symlink()
+            for candidate in (path, *path.parents)
+            if candidate.is_relative_to(root) and candidate != root
+        ):
+            errors.append(f"{manifest_rel}: manifest must not be a symlink")
+            continue
         if not path.is_file():
             errors.append(f"{manifest_rel}: file is missing")
             continue
@@ -2036,8 +2145,13 @@ def check_native_manifests(root: Path) -> list[str]:
             errors.append(f"{manifest_rel}: must be a JSON object")
             continue
         table = cast(dict[str, object], data)
-        for mcp_path in _find_mcp_servers_paths(table):
+        for mcp_path in _find_manifest_key(table, "mcpservers"):
             errors.append(f'{manifest_rel}: forbidden key "mcpServers" at `{mcp_path}`')
+        for hook_path in _find_manifest_key(table, "hooks"):
+            errors.append(f'{manifest_rel}: forbidden key "hooks" at `{hook_path}`')
+        if manifest_rel == ".agents/plugins/marketplace.json":
+            _check_codex_marketplace(root, table, manifest_rel, errors)
+            continue
         if manifest_rel == ".claude-plugin/marketplace.json":
             _check_marketplace_manifest(table, manifest_rel, expected_version, errors)
             continue
@@ -2048,6 +2162,11 @@ def check_native_manifests(root: Path) -> list[str]:
         _check_exact_str(table, "license", NATIVE_LICENSE, manifest_rel, errors)
         _check_exact_str(table, "repository", CANONICAL_REPO_URL, manifest_rel, errors)
         _check_exact_str(table, "homepage", CANONICAL_REPO_URL, manifest_rel, errors)
+        if manifest_rel in CODEX_NATIVE_MANIFEST_FILES:
+            expected_skills = (
+                "./skills" if manifest_rel.startswith("plugin/") else "./plugin/skills"
+            )
+            _check_exact_str(table, "skills", expected_skills, manifest_rel, errors)
         if manifest_rel == ".claude-plugin/plugin.json":
             _require_str(table, "skills", manifest_rel, errors)
             _require_str(table, "agents", manifest_rel, errors)
@@ -2069,11 +2188,12 @@ def leak_files(
 ) -> list[Path]:
     plugin = root / PLUGIN
     found: list[Path] = []
+    plugin_text_suffixes = {".md", ".json", ".toml", ".yaml", ".yml"}
     if _plugin_tree is not None:
-        found += sorted(p for p in _plugin_tree.files if p.suffix in (".md", ".json"))
+        found += sorted(p for p in _plugin_tree.files if p.suffix in plugin_text_suffixes)
     elif plugin.is_dir():
         found += sorted(
-            p for p in plugin.rglob("*") if p.suffix in (".md", ".json") and p.is_file()
+            p for p in plugin.rglob("*") if p.suffix in plugin_text_suffixes and p.is_file()
         )
     for manifest_rel in NATIVE_MANIFEST_FILES:
         manifest_path = root / manifest_rel
@@ -2119,6 +2239,8 @@ def check_leaks(
     for path in leak_files(root, _plugin_tree=_plugin_tree, _packs_tree=_packs_tree):
         for number, line in enumerate(read(path).splitlines(), start=1):
             terms = find_line_leaks(line)
+            if path.is_relative_to(root / PLUGIN) and re.search(r"\{\{\s*[\w.-]+\s*\}\}", line):
+                terms.append("unresolved template marker")
             if terms:
                 errors.append(
                     f"{rel(path, root)}:{number}: private-domain, other-IDE or unresolved "
@@ -2370,6 +2492,195 @@ def check_context_budget(root: Path) -> list[str]:
     return errors
 
 
+def _codex_project_toml(path: Path, root: Path) -> tuple[dict[str, object], list[str]]:
+    where = rel(path, root)
+    if path.is_symlink() or not path.is_file():
+        return {}, [f"{where}: expected a regular TOML file"]
+    try:
+        return tomllib.loads(read(path)), []
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return {}, [f"{where}: invalid TOML ({exc})"]
+
+
+def _check_codex_agents(folder: Path, root: Path, adapter: dialect.DialectAdapter) -> list[str]:
+    if folder.is_symlink() or not folder.is_dir():
+        return [f"{rel(folder, root)}: expected an agent directory"]
+    paths = set(folder.glob("*.toml"))
+    paths.update(folder / f"{name}.toml" for name in adapter.subagent_models)
+    errors: list[str] = []
+    for path in sorted(paths):
+        where = rel(path, root)
+        fields, problems = _codex_project_toml(path, root)
+        if problems:
+            errors.extend(problems)
+            continue
+        for key in ("name", "description", "developer_instructions"):
+            value = fields.get(key)
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"{where}: {key} must be a non-empty string")
+        if path.stem in {"researcher", "planner"}:
+            raw_features = fields.get("features")
+            features = (
+                cast(dict[str, object], raw_features) if isinstance(raw_features, dict) else {}
+            )
+            for key in ("shell_tool", "request_permissions_tool"):
+                if features.get(key) is not False:
+                    errors.append(f"{where}: features.{key} must be false")
+    return errors
+
+
+def check_codex_execpolicy(path: Path, root: Path) -> list[str]:
+    where = rel(path, root)
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        return [f"{where}: expected a regular Codex execution rules file"]
+    try:
+        module = ast.parse(read(path))
+    except (OSError, SyntaxError):
+        return [f"{where}: invalid execution rules syntax"]
+    rules: dict[object, object] = {}
+    for statement in module.body:
+        call = statement.value if isinstance(statement, ast.Expr) else None
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            return [f"{where}: expected only prefix_rule calls"]
+        if call.func.id != "prefix_rule" or call.args:
+            return [f"{where}: expected only named prefix_rule arguments"]
+        values = {kw.arg: kw.value for kw in call.keywords}
+        try:
+            pattern: object = ast.literal_eval(values["pattern"])
+            decision: object = ast.literal_eval(values["decision"])
+            if (
+                not isinstance(pattern, list)
+                or not pattern
+                or decision not in ("allow", "prompt", "forbidden")
+            ):
+                raise ValueError("invalid pattern or decision")
+            alternatives: list[tuple[str, ...]] = []
+            for token in cast(list[object], pattern):
+                options = cast(list[object], token) if isinstance(token, list) else [token]
+                if not options or not all(isinstance(value, str) and value for value in options):
+                    raise ValueError("invalid pattern token")
+                alternatives.append(tuple(cast(list[str], options)))
+            signature = tuple(
+                tuple(cast(list[object], item)) if isinstance(item, list) else item
+                for item in cast(list[object], pattern)
+            )
+            for field in ("match", "not_match"):
+                if field not in values:
+                    continue
+                examples: object = ast.literal_eval(values[field])
+                if not isinstance(examples, list):
+                    return [f"{where}: prefix_rule {field} must be a list of commands"]
+                for example in cast(list[object], examples):
+                    if not isinstance(example, str):
+                        return [f"{where}: prefix_rule {field} must be a list of commands"]
+                    parts = shlex.split(example)
+                    matches = len(parts) >= len(alternatives) and all(
+                        value in options
+                        for value, options in zip(parts, alternatives, strict=False)
+                    )
+                    if matches != (field == "match"):
+                        return [f"{where}: prefix_rule {field} example contradicts its prefix"]
+            rules[signature] = decision
+        except (KeyError, SyntaxError, TypeError, ValueError):
+            return [f"{where}: invalid prefix_rule pattern or decision"]
+    required = {
+        ("gh", "pr", ("create", "merge")): "prompt",
+        ("git", "push", ("--force", "-f", "--force-with-lease")): "forbidden",
+        ("git", "reset", "--hard"): "forbidden",
+    }
+    return [
+        f"{where}: required {decision} prefix rule for {prefix}"
+        for prefix, decision in required.items()
+        if rules.get(prefix) != decision
+    ]
+
+
+def check_codex_bundle(root: Path) -> list[str]:
+    if "codex" not in _active_providers(root):
+        return []
+    if (root / ".codex").is_symlink():
+        return [".codex: configuration directory must not be a symlink"]
+    adapter = dialect.get_dialect("codex")
+    capabilities = adapter.capabilities
+    assert capabilities.config_toml_rel is not None and capabilities.execpolicy_rel is not None
+    settings, errors = _codex_project_toml(root / capabilities.config_toml_rel, root)
+    invalid_hook = config.disabled_codex_hook_setting(settings.get("features"))
+    if invalid_hook is not None:
+        errors.append(
+            f"{capabilities.config_toml_rel}: {invalid_hook} must enable hooks "
+            "without duplicate aliases"
+        )
+    errors.extend(_check_codex_agents(root / capabilities.agents_dir, root, adapter))
+    errors.extend(check_codex_execpolicy(root / capabilities.execpolicy_rel, root))
+    for layer in (
+        capabilities.core_rules_dir,
+        capabilities.pack_rules_dir,
+        capabilities.policy_rules_dir,
+    ):
+        folder = root / layer
+        if folder.parent.is_symlink() or folder.is_symlink():
+            errors.append(f"{layer}: instruction directory must not be a symlink")
+            continue
+        paths = set(folder.glob("*.md"))
+        if layer == capabilities.core_rules_dir:
+            paths.update(
+                folder / f"{name}.md" for name in ("security", "ai-security", "behavior", "testing")
+            )
+        for path in sorted(paths):
+            where = rel(path, root)
+            if path.is_symlink() or not path.is_file():
+                errors.append(f"{where}: expected a regular instruction file")
+            elif not read(path).strip() or parse_front_matter(read(path)) is not None:
+                errors.append(f"{where}: expected Markdown instructions without YAML front matter")
+    return errors
+
+
+def check_codex_guidance(root: Path) -> list[str]:
+    """One instruction file per directory, accumulated from the project root."""
+    if "codex" not in _active_providers(root):
+        return []
+    maximum = dialect.get_dialect("codex").capabilities.guidance_max_bytes
+    totals: dict[Path, int] = {}
+    errors: list[str] = []
+    for name, dirs, _ in os.walk(root):
+        folder = Path(name)
+        dirs[:] = sorted(
+            item
+            for item in dirs
+            if item
+            not in {
+                ".git",
+                ".venv",
+                ".pytest_cache",
+                ".ruff_cache",
+                ".mypy_cache",
+                "node_modules",
+                "__pycache__",
+            }
+            and not (folder / item).is_symlink()
+        )
+        total = totals.get(folder.parent, 0)
+        for filename in ("AGENTS.override.md", "AGENTS.md"):
+            path = folder / filename
+            if path.is_symlink():
+                errors.append(f"{rel(path, root)}: guidance must not be a symlink")
+                break
+            if not path.is_file():
+                continue
+            raw = path.read_bytes()
+            if not raw.strip():
+                continue
+            total += len(raw)
+            if total > maximum:
+                errors.append(
+                    f"{rel(path, root)}: cumulative Codex guidance is {total} bytes; "
+                    f"maximum {maximum}"
+                )
+            break
+        totals[folder] = total
+    return errors
+
+
 def check_local_agents(root: Path) -> list[str]:
     return local_agent_collisions(root)
 
@@ -2378,6 +2689,8 @@ CHECKS: tuple[Callable[[Path], list[str]], ...] = (
     check_agents_md,
     check_agents_template,
     check_claude_md,
+    check_codex_guidance,
+    check_codex_bundle,
     check_rules,
     check_project_rules_parity,
     check_claude_rules,

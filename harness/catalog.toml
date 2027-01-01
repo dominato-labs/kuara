@@ -317,6 +317,13 @@ group = "ai-agents"
 composes_with = ["mcp-governance", "secure-rag-design", "resilience-patterns"]
 tags = ["anthropic", "claude", "messages-api", "prompt-caching", "thinking", "tool-use"]
 
+[skills.openai-responses-api]
+regime = "constellation"
+min_profile = 2
+group = "ai-agents"
+composes_with = ["mcp-governance", "chatbot-context-memory", "resilience-patterns"]
+tags = ["openai", "responses-api", "agents-sdk", "prompt-caching", "structured-outputs"]
+
 # --- Standalone Skills (16) ---
 
 [skills.dataops-ci-cd]

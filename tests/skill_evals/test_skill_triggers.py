@@ -1,4 +1,4 @@
-"""Deterministic offline trigger precision/recall tests for all 54 Kuara skills."""
+"""Deterministic offline trigger precision/recall tests for all 55 Kuara skills."""
 
 from __future__ import annotations
 
@@ -15,15 +15,15 @@ SKILL_SLUGS = tuple(sorted(path.parent.name for path in SKILLS_DIR.glob("*/SKILL
 CASES_PATH = Path(__file__).resolve().with_name("cases.json")
 
 
-def test_catalog_covers_exact_54_skills() -> None:
+def test_catalog_covers_exact_55_skills() -> None:
     catalog = eval_runner.load_cases(CASES_PATH)
     assert catalog.version == "1.0"
-    assert len(SKILL_SLUGS) == 54
+    assert len(SKILL_SLUGS) == 55
     assert tuple(sorted(catalog.skills.keys())) == SKILL_SLUGS
     total_prompts = sum(
         len(case.positive_prompts) + len(case.negative_prompts) for case in catalog.skills.values()
     )
-    assert total_prompts >= 108
+    assert total_prompts >= 110
 
 
 @pytest.mark.parametrize("slug", SKILL_SLUGS)
@@ -88,8 +88,8 @@ def test_skill_negative_prompts_respect_ctx02_boundary(slug: str) -> None:
 def test_evaluate_all_skills_achieves_perfect_precision_and_recall() -> None:
     summary = eval_runner.evaluate_all_skills(CASES_PATH, SKILLS_DIR)
 
-    assert summary.total_skills == 54
-    assert summary.total_cases >= 108
+    assert summary.total_skills == 55
+    assert summary.total_cases >= 110
     assert summary.false_positives == 0
     assert summary.false_negatives == 0
     assert summary.precision == 1.0
@@ -157,3 +157,28 @@ def test_synthetic_trigger_evaluator_distinguishes_positive_and_negative(tmp_pat
 
     assert pos.triggered is True
     assert neg.triggered is False
+
+
+def test_openai_responses_skill_contract() -> None:
+    import tomllib
+
+    slug = "openai-responses-api"
+    skill = SKILLS_DIR / slug / "SKILL.md"
+    assert skill.is_file()
+    assert len(skill.read_bytes().replace(b"\r\n", b"\n")) <= 5000
+    doc = eval_runner.parse_skill_document(skill)
+    assert "anthropic" in doc.negative_description.lower()
+    assert "codex" in doc.negative_description.lower()
+    reference = (skill.parent / "references" / "responses-and-agents-sdk.md").read_text()
+    for term in (
+        "/v1/responses/compact",
+        "strict",
+        "prompt_cache_options",
+        "developer",
+        "MCPServerStreamableHttp",
+        "HostedMCPTool",
+        "trace_include_sensitive_data=False",
+    ):
+        assert term in reference
+    pack = REPO_ROOT / "harness" / "packs" / "ai-agents" / "pack.toml"
+    assert slug in tomllib.loads(pack.read_text())["pack"]["skills"]

@@ -278,7 +278,7 @@ def pr_confirmation(event: Event) -> str | None:
             f"opening a Pull Request via `{event.tool}` requires explicit human confirmation "
             "at the end of the task."
         )
-    if event.kind == "shell" and event.command:
+    if event.agent == "codex" or (event.kind == "shell" and event.command):
         import _guards_workflow
 
         return _guards_workflow.pr_confirmation(event)

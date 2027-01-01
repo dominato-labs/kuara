@@ -44,6 +44,7 @@ Regras de domínio consolidadas para integrações com LLMs (**API da Anthropic*
 ## Skills Relacionadas
 
 - Carregue `anthropic-claude-api` para Messages API, Prompt Caching, Adaptive/Extended Thinking, Tool Use e Message Batches API.
+- Carregue `openai-responses-api` para Responses API, Agents SDK, cache de prefixo, compactação e validação de ferramentas.
 - Carregue `mcp-governance` para auditoria OWASP `MCP03`/`MCP09`/`MCP10`, pinagem exata e higiene STDIO.
 - Carregue `secure-rag-design` para arquitetura RAG com *Authorization-First Retrieval*, proveniência e mitigação `LLM01`/`LLM02`/`LLM08`.
 - Carregue `chatbot-context-memory` para KV-Cache, Tool Search, Code Mode e memória CoALA/Dreaming.

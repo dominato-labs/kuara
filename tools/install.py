@@ -1,6 +1,6 @@
 """Canonical multi-provider installer wrapper for ai-harness (stdlib only).
 
-Delegates directly to `scripts/harness/init.py` with `--agent antigravity|claude|all|auto`
+Delegates directly to `scripts/harness/init.py` with `--agent antigravity|claude|codex|all|auto`
 (preserving `--dialect` as a backwards-compatible alias).
 """
 
@@ -12,11 +12,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-AGENTS: tuple[str, ...] = ("antigravity", "claude", "all", "auto")
+AGENTS: tuple[str, ...] = ("antigravity", "claude", "codex", "all", "auto")
 DIALECTS: tuple[str, ...] = AGENTS
 USAGE = (
-    "usage: install.py [--agent antigravity|claude|all|auto] "
-    "[--dialect antigravity|claude|all|auto] --target PATH "
+    "usage: install.py [--agent antigravity|claude|codex|all|auto] "
+    "[--dialect antigravity|claude|codex|all|auto] --target PATH "
     "[--profile 1|2|3] [--packs CSV] [--skills CSV] [--exclude-skills CSV] "
     "[--sync-config] [--catalog | --recommend] [--json] [--dry-run] [--force]"
 )
@@ -52,6 +52,12 @@ def _validate_target(source: Path, target: Path) -> Path:
         claude_cfg = Path(claude_cfg_env).expanduser().resolve()
         if resolved == claude_cfg or _is_within(resolved, claude_cfg):
             raise InstallError("refusing to install under `$CLAUDE_CONFIG_DIR`")
+    global_codex = [(Path.home() / ".codex").resolve()]
+    codex_home = os.environ.get("CODEX_HOME", "").strip()
+    if codex_home:
+        global_codex.append(Path(codex_home).expanduser().resolve())
+    if any(_is_within(resolved, folder) for folder in global_codex):
+        raise InstallError("refusing to install under the global OpenAI Codex configuration")
     return resolved
 
 

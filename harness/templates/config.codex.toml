@@ -1,0 +1,8 @@
+# >>> kuara managed start >>>
+# Kûara manages the settings below. Keep project settings outside this block.
+project_doc_max_bytes = 65536
+features.hooks = true
+features.omit_skill_descriptions = false
+features.mcp_lazy_stdio_startup = true
+shell_environment_policy.ignore_default_excludes = false
+# <<< kuara managed end <<<

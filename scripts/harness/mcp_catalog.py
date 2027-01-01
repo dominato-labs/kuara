@@ -73,7 +73,11 @@ REQUIRED_SERVER_KEYS = (
     "snippets",
 )
 TRIFECTA_KEYS = ("reads_private_data", "ingests_untrusted_content", "external_egress_or_write")
-SNIPPET_CLIENTS = ("antigravity", "claude_code", "claude_desktop")
+SNIPPET_CLIENTS = ("antigravity", "claude_code", "claude_desktop", "codex")
+_CODEX_ENV_VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CODEX_CREDENTIAL_HEADERS = frozenset(
+    {"authorization", "proxy-authorization", "cookie", "api-key", "x-api-key", "x-goog-api-key"}
+)
 
 
 class McpCatalogError(ValueError):
@@ -213,8 +217,16 @@ def _is_non_empty_str(value: object) -> bool:
 def _is_https_url(value: object) -> bool:
     if not isinstance(value, str) or not value.startswith("https://"):
         return False
-    parsed = urlparse(value)
-    return parsed.scheme == "https" and bool(parsed.netloc)
+    try:
+        parsed = urlparse(value)
+        return (
+            parsed.scheme == "https"
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+        )
+    except ValueError:
+        return False
 
 
 def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -368,6 +380,63 @@ def _check_floating_and_insecure(
             errors.append(f"{where}: literal secret in `{key}` [{finding.rule}] (MCP01)")
 
 
+def _is_environment_name(value: object) -> bool:
+    return isinstance(value, str) and _CODEX_ENV_VAR.fullmatch(value) is not None
+
+
+def _valid_codex_env_var(item: object) -> bool:
+    if not isinstance(item, dict):
+        return _is_environment_name(item)
+    value = cast(dict[str, object], item)
+    return _is_environment_name(value.get("name")) and value.get("source") in ("local", "remote")
+
+
+def _codex_server_issues(server: Mapping[str, object], transport: str) -> list[str]:
+    errors = [
+        f"unsupported Codex field {field}"
+        for field in ("headers", "serverUrl", "httpUrl", "sseUrl", "type")
+        if field in server
+    ]
+    if transport == "stdio":
+        if not _is_non_empty_str(server.get("command")) or "url" in server:
+            errors.append("stdio must declare command and omit url")
+        if "args" in server:
+            _str_tuple(server["args"], "args", "stdio", errors)
+        env_vars = server.get("env_vars", [])
+        if not isinstance(env_vars, list) or not all(
+            _valid_codex_env_var(item) for item in cast(list[object], env_vars)
+        ):
+            errors.append("env_vars must contain environment variable names")
+        if any(
+            key in server for key in ("http_headers", "env_http_headers", "bearer_token_env_var")
+        ):
+            errors.append("HTTP headers and bearer options are only valid for HTTP")
+        return errors
+    if not _is_https_url(server.get("url")) or "command" in server:
+        errors.append("HTTP must declare an HTTPS url and omit command")
+    if any(key in server for key in ("env", "env_vars", "args")):
+        errors.append("env, env_vars and args are only valid for stdio")
+    for key in ("http_headers", "env_http_headers"):
+        raw = server.get(key, {})
+        if not isinstance(raw, dict):
+            errors.append(f"{key} must be a table")
+            continue
+        for name, value in cast(dict[str, object], raw).items():
+            if key == "env_http_headers" and not _is_environment_name(value):
+                errors.append("env_http_headers values must be environment variable names")
+            if key == "http_headers" and (
+                not isinstance(value, str) or name.casefold() in _CODEX_CREDENTIAL_HEADERS
+            ):
+                errors.append(
+                    "http_headers must be static strings without credentials; use env_http_headers"
+                )
+    if "bearer_token_env_var" in server and not _is_environment_name(
+        server["bearer_token_env_var"]
+    ):
+        errors.append("bearer_token_env_var must be an environment variable name")
+    return errors
+
+
 def _validate_snippets(
     snippets_obj: object,
     *,
@@ -376,6 +445,7 @@ def _validate_snippets(
     recommended_scope: str,
     where: str,
     errors: list[str],
+    require_codex: bool,
 ) -> dict[str, dict[str, object]]:
     if not isinstance(snippets_obj, dict):
         errors.append(f"{where}: `snippets` must be a table")
@@ -384,6 +454,8 @@ def _validate_snippets(
     parsed: dict[str, dict[str, object]] = {}
     for client in SNIPPET_CLIENTS:
         entry = snippets.get(client)
+        if client == "codex" and not require_codex and "codex" not in snippets:
+            continue
         if not isinstance(entry, dict):
             errors.append(f"{where}: missing `snippets.{client}` table")
             continue
@@ -489,8 +561,25 @@ def _validate_snippets(
                     "`Settings > Connectors`"
                 )
 
-    if server_id:
-        _ = server_id
+    codex = parsed.get("codex")
+    if codex is not None:
+        prefix = f"{where}: snippets.codex"
+        expected_path = (
+            "~/.codex/config.toml" if recommended_scope == "user" else ".codex/config.toml"
+        )
+        if codex.get("config_path") != expected_path:
+            errors.append(f"{prefix}.config_path must be {expected_path}")
+        if codex.get("server_key") != server_id:
+            errors.append(f"{prefix}.server_key must match the catalog ID")
+        cfg = codex.get("config")
+        if not isinstance(cfg, dict):
+            errors.append(f"{prefix}.config must be a table")
+        else:
+            server = cast(dict[str, object], cfg)
+            _check_command_args(server, prefix, errors)
+            errors.extend(
+                f"{prefix}.config: {issue}" for issue in _codex_server_issues(server, transport)
+            )
     return parsed
 
 
@@ -500,7 +589,7 @@ def _validate_server_specific_rules(
     errors: list[str],
 ) -> None:
     if entry.id == "playwright-qa-isolated":
-        for client in ("antigravity", "claude_code", "claude_desktop"):
+        for client in SNIPPET_CLIENTS:
             cfg = entry.snippets.get(client, {}).get("config")
             if not isinstance(cfg, dict):
                 continue
@@ -524,7 +613,7 @@ def _validate_server_specific_rules(
     if entry.id == "terraform-registry-ro":
         if "TFE_TOKEN" in entry.required_env_vars:
             errors.append(f"{where}: terraform-registry-ro must not require `TFE_TOKEN`")
-        for client in ("antigravity", "claude_code", "claude_desktop"):
+        for client in SNIPPET_CLIENTS:
             cfg = entry.snippets.get(client, {}).get("config")
             if not isinstance(cfg, dict):
                 continue
@@ -538,7 +627,9 @@ def _validate_server_specific_rules(
                     f"{where}: terraform-registry-ro `{client}` missing `--toolsets=default`"
                 )
             env_obj = cfg_dict.get("env")
-            if isinstance(env_obj, dict) and "TFE_TOKEN" in cast(dict[object, object], env_obj):
+            if (
+                isinstance(env_obj, dict) and "TFE_TOKEN" in cast(dict[object, object], env_obj)
+            ) or (client == "codex" and "TFE_TOKEN" in _iter_strings(cfg_dict.get("env_vars"))):
                 errors.append(f"{where}: terraform-registry-ro `{client}` must not set TFE_TOKEN")
 
     if entry.id == "databricks-unity-gateway":
@@ -552,11 +643,12 @@ def _validate_server_specific_rules(
                 errors.append(f"{where}: databricks-unity-gateway must never use `/api/2.0/mcp/`")
 
     if entry.id == "github-readonly":
-        for client in ("antigravity", "claude_code"):
+        for client in ("antigravity", "claude_code", "codex"):
             cfg = entry.snippets.get(client, {}).get("config")
             if not isinstance(cfg, dict):
                 continue
-            headers = cast(dict[str, object], cfg).get("headers")
+            field = "http_headers" if client == "codex" else "headers"
+            headers = cast(dict[str, object], cfg).get(field)
             if not isinstance(headers, dict):
                 errors.append(f"{where}: github-readonly `{client}` must declare headers")
                 continue
@@ -573,6 +665,8 @@ def _validate_server_specific_rules(
 def _parse_and_validate_catalog(
     raw_text: str,
     rel_path: str,
+    *,
+    require_codex: bool = True,
 ) -> tuple[McpCatalog | None, list[str]]:
     errors: list[str] = []
     for finding in check_secrets.scan_text(raw_text, path=rel_path):
@@ -787,6 +881,7 @@ def _parse_and_validate_catalog(
             recommended_scope=rec_scope,
             where=where,
             errors=errors,
+            require_codex=require_codex,
         )
 
         if trifecta_flags is not None and isinstance(ro_enforced, bool):
@@ -845,7 +940,11 @@ def load_mcp_catalog(root: Path, *, layout: config.Layout | None = None) -> McpC
         raw_text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise McpCatalogError(f"{catalog_rel.as_posix()}: cannot read ({exc})") from exc
-    catalog, errors = _parse_and_validate_catalog(raw_text, catalog_rel.as_posix())
+    catalog, errors = _parse_and_validate_catalog(
+        raw_text,
+        catalog_rel.as_posix(),
+        require_codex=active != config.DOTDIR_LAYOUT or (root / ".codex").is_dir(),
+    )
     if errors or catalog is None:
         raise McpCatalogError("; ".join(errors))
     return catalog
@@ -942,7 +1041,11 @@ def validate_mcp_catalog(root: Path, *, layout: config.Layout | None = None) -> 
         errors.append(f"{catalog_rel.as_posix()}: cannot read ({exc})")
         return errors
 
-    catalog, parse_errors = _parse_and_validate_catalog(raw_text, catalog_rel.as_posix())
+    catalog, parse_errors = _parse_and_validate_catalog(
+        raw_text,
+        catalog_rel.as_posix(),
+        require_codex=active != config.DOTDIR_LAYOUT or (root / ".codex").is_dir(),
+    )
     errors.extend(parse_errors)
     if catalog is not None:
         known_ids = frozenset(entry.id for entry in catalog.servers)
@@ -1020,9 +1123,15 @@ def _audit_targets(
     targets: list[tuple[str, Path, str]] = [
         ("antigravity", root / ".agents" / "mcp_config.json", ".agents/mcp_config.json"),
         ("claude_code", root / ".mcp.json", ".mcp.json"),
+        ("codex", root / ".codex" / "config.toml", ".codex/config.toml"),
     ]
     if include_user:
         home = home_dir if home_dir is not None else Path.home()
+        codex_home = config.configured_codex_home() if home_dir is None else None
+        if codex_home is None:
+            targets.append(("codex", home / ".codex" / "config.toml", "~/.codex/config.toml"))
+        else:
+            targets.append(("codex", codex_home / "config.toml", "$CODEX_HOME/config.toml"))
         targets.extend(
             [
                 (
@@ -1077,7 +1186,7 @@ def _extract_server_text(server_cfg: Mapping[str, object]) -> str:
 
 def _has_true_boolean_header(server_cfg: Mapping[str, object], header_name: str) -> bool:
     target_lower = header_name.lower()
-    headers_obj = server_cfg.get("headers")
+    headers_obj = server_cfg.get("http_headers", server_cfg.get("headers"))
     if isinstance(headers_obj, dict):
         for key, val in cast(dict[object, object], headers_obj).items():
             if isinstance(key, str) and key.lower() == target_lower:
@@ -1330,7 +1439,8 @@ def audit_mcp_configs(
     ):
         if not (file_path.exists() or file_path.is_symlink() or os.path.islink(file_path)):
             continue
-        if file_path.is_symlink() or os.path.islink(file_path):
+        project_codex = label == ".codex/config.toml"
+        if file_path.is_symlink() or (project_codex and file_path.parent.is_symlink()):
             findings.append(
                 McpAuditFinding(
                     category="schema",
@@ -1342,7 +1452,7 @@ def audit_mcp_configs(
                 )
             )
             continue
-        if not label.startswith("~"):
+        if not label.startswith(("~", "$CODEX_HOME/")):
             try:
                 file_path.resolve().relative_to(root_resolved)
             except ValueError:
@@ -1385,7 +1495,8 @@ def audit_mcp_configs(
                     )
                 )
                 continue
-            parsed = json.loads(raw_bytes.decode("utf-8-sig"))
+            text = raw_bytes.decode("utf-8-sig")
+            parsed: object = tomllib.loads(text) if client_kind == "codex" else json.loads(text)
         except OSError:
             findings.append(
                 McpAuditFinding(
@@ -1398,15 +1509,20 @@ def audit_mcp_configs(
                 )
             )
             continue
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+            syntax = "TOML" if client_kind == "codex" else "JSON"
             findings.append(
                 McpAuditFinding(
                     category="schema",
                     ok=False,
                     path=label,
                     server_id="",
-                    message=f"invalid MCP config JSON ({exc})",
-                    fix=f"Fix JSON syntax in `{label}`.",
+                    message=(
+                        "invalid MCP config TOML"
+                        if client_kind == "codex"
+                        else f"invalid MCP config JSON ({exc})"
+                    ),
+                    fix=f"Fix {syntax} syntax in `{label}`.",
                 )
             )
             continue
@@ -1424,7 +1540,8 @@ def audit_mcp_configs(
             continue
 
         parsed_dict = cast(dict[str, object], parsed)
-        servers_obj = parsed_dict.get("mcpServers")
+        key = "mcp_servers" if client_kind == "codex" else "mcpServers"
+        servers_obj = parsed_dict.get(key)
         if servers_obj is None:
             continue
         if not isinstance(servers_obj, dict):
@@ -1434,7 +1551,7 @@ def audit_mcp_configs(
                     ok=False,
                     path=label,
                     server_id="",
-                    message="`mcpServers` must be a JSON object",
+                    message=f"`{key}` must be a mapping of servers",
                 )
             )
             continue
@@ -1447,7 +1564,7 @@ def audit_mcp_configs(
                         ok=False,
                         path=label,
                         server_id=srv_name,
-                        message=f"server `{srv_name}` entry must be a JSON object",
+                        message=f"server `{srv_name}` entry must be a mapping",
                     )
                 )
                 continue
@@ -1467,15 +1584,16 @@ def audit_mcp_configs(
                     )
                 )
             else:
-                if entry.id not in seen_cataloged:
+                enabled = client_kind != "codex" or srv_cfg.get("enabled") is not False
+                if entry.id not in seen_cataloged and enabled:
                     seen_cataloged.add(entry.id)
                     active_cataloged.append(entry)
 
             # MCP01: literal secrets (never echo the secret value)
             secret_errors: list[str] = []
-            for finding in check_secrets.scan_text(json.dumps(srv_cfg), path=label):
+            for finding in check_secrets.scan_text(json.dumps(srv_cfg, default=str), path=label):
                 secret_errors.append(finding.rule)
-            for section_key in ("headers", "env"):
+            for section_key in ("headers", "http_headers", "env"):
                 sec_obj = srv_cfg.get(section_key)
                 if isinstance(sec_obj, dict):
                     for k, v in cast(dict[object, object], sec_obj).items():
@@ -1551,6 +1669,25 @@ def audit_mcp_configs(
                         fix='Add `"type": "http"` to the remote server entry.',
                     )
                 )
+
+            if client_kind == "codex":
+                transport = (
+                    entry.transport
+                    if entry is not None
+                    else ("streamable-http" if "url" in srv_cfg else "stdio")
+                )
+                codex_issues = _codex_server_issues(srv_cfg, transport)
+                if codex_issues:
+                    findings.append(
+                        McpAuditFinding(
+                            category="schema",
+                            ok=False,
+                            path=label,
+                            server_id=srv_name,
+                            message=f"`{srv_name}`: {'; '.join(sorted(set(codex_issues)))}",
+                            fix="Use supported Codex MCP fields and environment variable names.",
+                        )
+                    )
 
             # MCP02: read-only markers, boolean header values, and server denylists
             if entry is not None and entry.read_only_enforced:

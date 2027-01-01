@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import cast
 
 import check_structure
+import check_tamper
 import config
 import dialect
 import verify
@@ -259,19 +260,22 @@ def _check_bundle_tree(
     *,
     cli_rel: str = "scripts/harness/cli.py",
     rules_label: str | None = None,
+    capabilities: dialect.ProviderCapabilities | None = None,
     name: str = "core-bundle",
 ) -> Check:
     effective_rules_label = f"{label}rules/" if rules_label is None else rules_label
+    extension = capabilities.agent_ext if capabilities is not None else ".md"
+    skills_label = capabilities.skills_dir if capabilities is not None else f"{label}skills"
     missing: list[str] = []
     for rule in CORE_RULES:
         if not (rules_dir / rule).is_file():
             missing.append(f"{effective_rules_label}{rule}")
     for agent in CORE_AGENTS:
-        if not (agents_dir / f"{agent}.md").is_file():
-            missing.append(f"{label}agents/{agent}.md")
+        if not (agents_dir / f"{agent}{extension}").is_file():
+            missing.append(f"{label}agents/{agent}{extension}")
     for skill in CORE_SKILLS:
         if not (skills_dir / skill / "SKILL.md").is_file():
-            missing.append(f"{label}skills/{skill}/SKILL.md")
+            missing.append(f"{skills_label}/{skill}/SKILL.md")
     if missing:
         return Check(
             name,
@@ -307,6 +311,18 @@ def check_core_bundle(
             name=name,
         )
     active_provider = _active_providers(root)[0] if provider is None else provider
+    if active_provider == "codex":
+        capabilities = dialect.get_dialect(active_provider).capabilities
+        return _check_bundle_tree(
+            root / capabilities.core_rules_dir,
+            root / capabilities.agents_dir,
+            root / capabilities.skills_dir,
+            ".codex/",
+            cli_rel=cli_rel,
+            rules_label=f"{capabilities.core_rules_dir}/",
+            capabilities=capabilities,
+            name=name,
+        )
     if active_provider == "claude":
         if layout == config.DOTDIR_LAYOUT:
             return _check_bundle_tree(
@@ -391,6 +407,11 @@ def check_hooks_file(
         f"Restore {hooks_rel} (`python {cli_rel} init{init_flag}`), "
         f"then run `python {structure_rel}`."
     )
+    if active_provider == "codex":
+        errors = check_structure.check_codex_hooks(root)
+        if errors:
+            return Check(name, False, "; ".join(errors), hint)
+        return Check(name, True, f"{hooks_rel} contains the synchronous Kûara hooks")
     if not path.is_file():
         return Check(name, False, f"{hooks_rel} is missing", hint)
     try:
@@ -699,18 +720,20 @@ def check_packs(
                 else:
                     missing: list[str] = []
                     for prov in active_providers:
-                        agent_root = dialect.get_dialect(prov).agent_dir
-                        if prov == "claude" and layout == config.DOTDIR_LAYOUT:
+                        cap = dialect.get_dialect(prov).capabilities
+                        if prov == "codex" or (prov == "claude" and layout == config.DOTDIR_LAYOUT):
                             for rule in pack.rules:
-                                rule_name = Path(rule).name
-                                if not (root / ".claude" / "rules" / "packs" / rule_name).is_file():
-                                    missing.append(f".claude/rules/packs/{rule_name}")
+                                rule_path = f"{cap.pack_rules_dir}/{Path(rule).name}"
+                                if not (root / rule_path).is_file():
+                                    missing.append(rule_path)
                         for skill in pack.skills:
-                            if not (root / agent_root / "skills" / skill / "SKILL.md").is_file():
-                                missing.append(f"{agent_root}/skills/{skill}/SKILL.md")
+                            skill_path = f"{cap.skills_dir}/{skill}/SKILL.md"
+                            if skill_path not in missing and not (root / skill_path).is_file():
+                                missing.append(skill_path)
                         for agent in pack.agents:
-                            if not (root / agent_root / "agents" / f"{agent}.md").is_file():
-                                missing.append(f"{agent_root}/agents/{agent}.md")
+                            agent_path = f"{cap.agents_dir}/{agent}{cap.agent_ext}"
+                            if not (root / agent_path).is_file():
+                                missing.append(agent_path)
                     if missing:
                         installed = False
                         detail = f"missing pack item(s): {', '.join(missing)}"
@@ -850,11 +873,11 @@ def check_selected_skills(
     active_provider = (
         _active_providers(root, cfg=cfg, target=target)[0] if provider is None else provider
     )
-    agent_root = dialect.get_dialect(active_provider).agent_dir
+    skills_dir = dialect.get_dialect(active_provider).capabilities.skills_dir
     missing = [
-        f"{agent_root}/skills/{slug}/SKILL.md"
+        f"{skills_dir}/{slug}/SKILL.md"
         for slug in expected
-        if not (root / agent_root / "skills" / slug / "SKILL.md").is_file()
+        if not (root / skills_dir / slug / "SKILL.md").is_file()
     ]
     if missing:
         return Check(
@@ -948,6 +971,74 @@ def _resolve_mcp_catalog(
     if (fallback_root / repo_layout.mcp_catalog_rel).is_file():
         return fallback_root, repo_layout
     return root, layout
+
+
+def _check_codex_security(root: Path) -> tuple[Check, ...]:
+    capabilities = dialect.get_dialect("codex").capabilities
+    config_rel = capabilities.config_toml_rel
+    rules_rel = capabilities.execpolicy_rel
+    assert config_rel is not None and rules_rel is not None
+    path = root / config_rel
+    checks: list[Check] = []
+    hook_config_problem = ""
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        hook_config_problem = f"{config_rel}: expected a regular file"
+        checks.append(Check("codex-env-policy", False, f"{config_rel}: expected a regular file"))
+    else:
+        try:
+            if path.stat().st_size > mcp_catalog.MAX_LOCKFILE_BYTES:
+                raise ValueError("config exceeds size limit")
+            data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            hook_config_problem = f"{config_rel}: cannot read valid TOML"
+            checks.append(Check("codex-env-policy", False, f"{config_rel}: cannot read valid TOML"))
+        else:
+            invalid_hook = config.disabled_codex_hook_setting(data.get("features"))
+            if invalid_hook is not None:
+                hook_config_problem = (
+                    f"{config_rel}: {invalid_hook} must enable hooks without duplicate aliases"
+                )
+            policy = data.get("shell_environment_policy")
+            excludes = (
+                cast(dict[str, object], policy).get("ignore_default_excludes")
+                if isinstance(policy, dict)
+                else None
+            )
+            safe = excludes is False
+            setting = "shell_environment_policy.ignore_default_excludes"
+            checks.append(
+                Check(
+                    "codex-env-policy",
+                    True,
+                    f"{setting} = false"
+                    if safe
+                    else f"{setting} should be false to filter credentials",
+                    "" if safe else f"Review {config_rel} and set {setting} = false.",
+                    warn=not safe,
+                )
+            )
+    if (root / ".codex").is_symlink():
+        errors = [".codex: configuration directory must not be a symlink"]
+    else:
+        errors = check_structure.check_codex_execpolicy(root / rules_rel, root)
+        if not errors:
+            errors = check_tamper.verify_covered_file(root, rules_rel)
+    checks.extend(
+        (
+            Check(
+                "codex-execpolicy",
+                not errors,
+                "; ".join(errors) if errors else f"{rules_rel} valid",
+            ),
+            Check(
+                "codex-hook-trust",
+                not hook_config_problem,
+                hook_config_problem or "Review project hook trust with /hooks in Codex.",
+                warn=not hook_config_problem,
+            ),
+        )
+    )
+    return tuple(checks)
 
 
 def check_mcp_configs(
@@ -1149,6 +1240,8 @@ def run_checks(
                 "" if not rule_errors else "Fix invalid frontmatter or size in .claude/rules/.",
             )
         )
+    if not external and "codex" in providers:
+        checks.extend(_check_codex_security(root))
     checks += check_packs(
         root,
         cfg.packs if cfg is not None else enabled_packs(target),

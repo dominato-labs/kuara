@@ -7,7 +7,7 @@ description: "Escreve ou atualiza testes automatizados determinísticos (sem red
 
 # Escrita de Testes
 
-Siga a regra `testing.md` do plugin e as convenções de testes do projeto (`.agents/rules/tech.md` e `.agents/rules/structure.md` indicam suítes, ferramentas e pastas).
+Siga a regra `testing.md` do plugin e as convenções de testes do projeto (`.harness/project/tech.md` e `.harness/project/structure.md` indicam suítes, ferramentas e pastas).
 
 ## Quando NÃO usar
 

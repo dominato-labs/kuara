@@ -70,7 +70,7 @@ def make_plugin(root: Path) -> Path:
         "description": "Regras, skills e subagentes do harness.",
     }
     write(root, "plugin/plugin.json", json.dumps(manifest))
-    write(root, "plugin/rules/AGENTS.md", "# AGENTS.md\n\nMapa operacional universal.\n")
+    write(root, "plugin/rules/global-contract.md", "# AGENTS.md\n\nMapa operacional universal.\n")
     write(root, "plugin/rules/security.md", "---\ntrigger: always_on\n---\n\n# Seguranca\n")
     write(
         root,
@@ -433,7 +433,7 @@ def test_forbidden_plugin_files_are_reported(tmp_path: Path, rel: str, message: 
 )
 def test_invalid_plugin_agents_md_is_reported(tmp_path: Path, text: str, message: str) -> None:
     root = make_plugin(tmp_path)
-    write(root, "plugin/rules/AGENTS.md", text)
+    write(root, "plugin/rules/global-contract.md", text)
 
     errors = cs.check_plugin(root)
 
@@ -443,9 +443,9 @@ def test_invalid_plugin_agents_md_is_reported(tmp_path: Path, text: str, message
 
 def test_missing_plugin_agents_md_is_reported(tmp_path: Path) -> None:
     root = make_plugin(tmp_path)
-    (root / "plugin/rules/AGENTS.md").unlink()
+    (root / "plugin/rules/global-contract.md").unlink()
 
-    assert cs.check_plugin(root) == ["plugin/rules/AGENTS.md: file is missing"]
+    assert cs.check_plugin(root) == ["plugin/rules/global-contract.md: file is missing"]
 
 
 def test_plugin_rules_follow_the_rule_contract(tmp_path: Path) -> None:
@@ -661,7 +661,7 @@ def test_reviewer_with_mcp_tool_fails(tmp_path: Path, name: str, tool: str) -> N
         ("mainAgent: false\n", "", "needs `mainAgent: false`"),
         (f"description: {LONG_DESCRIPTION}", "description: curta", "description must be 30-1024"),
         (f"description: {LONG_DESCRIPTION}", "description: Planeja: tudo", "invalid YAML"),
-        ("via `send_message`", "ao final", "via `send_message`"),
+        ("via `send_message`", "ao final", "return its report to the caller"),
     ],
 )
 def test_invalid_agent_front_matter_and_body_are_reported(
@@ -742,7 +742,6 @@ def test_check_plugin_scripts_forbids_duplicates_and_resolves_skill_refs(
     ("rel", "line", "term"),
     [
         ("plugin/agents/planner.md", "Copie para `.ki" + "ro/agents/`.", ".kiro"),
-        ("plugin/agents/planner.md", "Copie para `.co" + "dex/agents/`.", ".codex"),
         ("harness/templates/anti-patterns.md", "## AP-" + "003 - regressao", "ap-003"),
         ("harness/templates/product.md", "Projeto {" + "{nome}}", "{{"),
     ],
@@ -897,9 +896,9 @@ def test_agents_template_is_self_sufficient() -> None:
     assert "plugin global" not in lowered
     assert "~/.gemini" not in lowered
     assert "~/.claude" not in lowered
-    assert ".agents/rules/" in text
-    assert ".agents/agents/" in text
-    assert ".agents/skills/" in text
+    assert ".harness/project/" in text
+    assert ".codex/instructions/core/" in text
+    assert ".agents/skills" in text
     assert "ai-agents" in text
     assert "github" in text
     assert cs.check_agents_template(cs.REPO_ROOT) == []
@@ -1416,14 +1415,18 @@ def test_check_all_consolidated_walks_preserve_all_errors(
     ("target", "size", "valid"),
     [
         (target, size, valid)
-        for target in ("AGENTS.md", "harness/templates/AGENTS.md", "plugin/rules/AGENTS.md")
+        for target in (
+            "AGENTS.md",
+            "harness/templates/AGENTS.md",
+            "plugin/rules/global-contract.md",
+        )
         for size, valid in ((23999, True), (24000, False), (24001, False))
     ],
 )
 def test_agents_md_template_and_plugin_must_stay_below_24000_bytes(
     tmp_path: Path, target: str, size: int, valid: bool
 ) -> None:
-    if target == "plugin/rules/AGENTS.md":
+    if target == "plugin/rules/global-contract.md":
         make_plugin(tmp_path)
         header = "# AGENTS.md\n\n"
         check_fn = cs.check_plugin
@@ -2015,6 +2018,43 @@ def _write_native_manifests(root: Path, *, version: str = "0.2.0") -> None:
         ),
     )
 
+    for filename, skills in (
+        (".codex-plugin/plugin.json", "./plugin/skills"),
+        ("plugin/.codex-plugin/plugin.json", "./skills"),
+    ):
+        write(
+            root,
+            filename,
+            json.dumps(
+                {
+                    "name": "kuara",
+                    "version": version,
+                    "description": "Plugin Kûara para Codex.",
+                    "skills": skills,
+                    "license": "MIT",
+                    "homepage": cs.CANONICAL_REPO_URL,
+                    "repository": cs.CANONICAL_REPO_URL,
+                }
+            ),
+        )
+    write(
+        root,
+        ".agents/plugins/marketplace.json",
+        json.dumps(
+            {
+                "name": "kuara",
+                "plugins": [
+                    {
+                        "name": "kuara",
+                        "source": {"source": "local", "path": "./plugin"},
+                        "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                    }
+                ],
+            },
+            indent=2,
+        ),
+    )
+
 
 def _has_mcp_servers_key(obj: object) -> bool:
     if isinstance(obj, dict):
@@ -2032,7 +2072,7 @@ def _has_mcp_servers_key(obj: object) -> bool:
 def test_native_root_manifests_exist_with_valid_metadata_and_no_mcp() -> None:
     expected_url = "https://github.com/dominato-labs/kuara"
     expected_owner_url = "https://github.com/MatheusR0drigues"
-    expected_version = "0.18.1"
+    expected_version = "0.19.0"
     manifest_rels = (
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
@@ -2442,7 +2482,7 @@ def test_adr_0007_exists_and_invariants_preserved() -> None:
     assert "Status: Accepted" in adr_text
 
     skills = sorted((cs.REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skills) == 54
+    assert len(skills) == 55
 
     core_toml = tomllib.loads((cs.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8"))
     controls = cast(dict[str, object], core_toml["controls"])
@@ -2980,3 +3020,61 @@ def test_docs_solutions_structure_is_valid() -> None:
 
     assert cs.check_references(cs.REPO_ROOT) == []
     assert cs.check_all(cs.REPO_ROOT) == []
+
+
+def test_codex_paths_are_supported_migration_guidance() -> None:
+    assert cs.find_line_leaks("Conferir .codex/hooks.json") == []
+
+
+def test_native_manifests_codex_share_release_without_hooks_or_mcp(tmp_path: Path) -> None:
+    codex_manifests = (
+        ".codex-plugin/plugin.json",
+        "plugin/.codex-plugin/plugin.json",
+        ".agents/plugins/marketplace.json",
+    )
+    source = cs.REPO_ROOT
+    for name in codex_manifests:
+        assert (source / name).is_file()
+    assert cs.check_native_manifests(source) == []
+
+    for name in (*cs.NATIVE_MANIFEST_FILES, "plugin/plugin.json"):
+        write(tmp_path, name, (source / name).read_text(encoding="utf-8"))
+    for name in codex_manifests[:2]:
+        plugin_doc = json.loads((tmp_path / name).read_bytes())
+        assert plugin_doc["version"] == "0.19.0"
+    market_path = codex_manifests[2]
+    catalog = json.loads((tmp_path / market_path).read_bytes())
+    assert catalog["plugins"][0]["source"] == {"source": "local", "path": "./plugin"}
+    catalog["plugins"][0]["source"]["path"] = "./"
+    catalog["plugins"][0]["hooks"] = []
+    catalog["plugins"][0]["mcpServers"] = {}
+    write(tmp_path, market_path, json.dumps(catalog))
+    errors = cs.check_native_manifests(tmp_path)
+    for needle in ("./plugin", "hooks", "mcpServers"):
+        assert any(market_path in error and needle in error for error in errors)
+
+
+def test_codex_execpolicy_validates_native_rule_examples(tmp_path: Path) -> None:
+    source = (cs.REPO_ROOT / "harness/templates/kuara.codex.rules").read_text(encoding="utf-8")
+    path = tmp_path / "kuara.rules"
+    path.write_text(source.replace('match = ["gh pr create --title feat"', 'match = ["gh pr list"'))
+    assert any("match" in error for error in cs.check_codex_execpolicy(path, tmp_path))
+
+
+def test_codex_guidance_counts_hidden_project_directories(tmp_path: Path) -> None:
+    import init
+
+    assert init.main(["--target", str(tmp_path), "--agent", "codex"]) == 0
+    path = tmp_path / ".workspace/AGENTS.md"
+    path.parent.mkdir()
+    path.write_text("A" * 32768)
+    assert any(".workspace/AGENTS.md" in error for error in cs.check_codex_guidance(tmp_path))
+
+
+def test_plugin_rejects_portable_mcp_and_structured_resource_placeholders(tmp_path: Path) -> None:
+    root = make_plugin(tmp_path)
+    write(root, "plugin/mcp.json", '{"mcpServers": {}}')
+    write(root, "plugin/skills/example/resources/config.toml", 'name = "{{user-skill}}"')
+    errors = [*cs.check_plugin(root), *cs.check_leaks(root)]
+    assert any("plugin/mcp.json" in error for error in errors)
+    assert any("config.toml" in error and "placeholder" in error for error in errors)

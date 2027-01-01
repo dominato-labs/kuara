@@ -53,7 +53,7 @@ def _parse_hook_event_and_agent(rest: Sequence[str]) -> tuple[str, str]:
 
 def _fail_closed_hook(event: str, agent: str, reason: str) -> int:
     if event == "pre":
-        if agent == "claude":
+        if agent in ("claude", "codex"):
             sys.stderr.write(reason + "\n")
             return 2
         sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")

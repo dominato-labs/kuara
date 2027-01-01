@@ -29,7 +29,7 @@ Referência completa de perímetro (`git diff`), checklist semântico de auditor
   - `MCP10`: sem mistura desnecessária de leitura confidencial e egresso externo no mesmo contexto MCP.
 - [ ] **`PUBLIC_REPO_HYGIENE`:** sem vazamento semântico ou operacional em código, comentários, specs, commits ou PRs (projetos privados, clientes, infraestrutura/ambientes internos, caminhos absolutos de host, IPs privados ou domínios internos).
 - [ ] **Controles:** nenhum gate, guarda, hook ou teste enfraquecido; todo novo marcador de exceção dos scanners justificado no diff.
-- [ ] **Conhecimento:** ADR se arquitetura ou dependência mudou; `progress.md` atualizado; entrada no Registro de erros indicado no `AGENTS.md` (padrão `.agents/rules/anti-patterns.md`) para bug não óbvio.
+- [ ] **Conhecimento:** ADR se arquitetura ou dependência mudou; `progress.md` atualizado; entrada no Registro de erros indicado no `AGENTS.md` (padrão `.harness/project/anti-patterns.md`) para bug não óbvio.
 
 ## 3. Severidades e Formato do Veredito (`Passo 4`)
 

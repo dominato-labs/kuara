@@ -3,7 +3,7 @@
 
 [project]
 display_name = "Kûara"
-providers = ["Antigravity", "Claude Code"]
+providers = ["Antigravity", "Claude Code", "OpenAI Codex"]
 quick_command = "uvx kuara init"
 
 # --- Tiers (3) ---
@@ -132,10 +132,10 @@ when_to_use = "Ativo automaticamente quando o agente tenta acionar criação ou 
 # --- Rules (5) ---
 
 [rules.agents]
-name = "Diretrizes universais (AGENTS)"
+name = "Contrato global"
 summary = "Contrato base carregado em todo workspace com regras de segredos, evidência computacional, simplicidade, anti-loop e fluxo em 3 Tiers."
 problem_solved = "Padroniza o comportamento de engenharia entre sessões, evitando mudanças improvisadas, suposições sem prova e deriva de escopo."
-when_to_use = "Carregada automaticamente em qualquer projeto; complementada pelas regras locais e mais restritivas de cada repositório."
+when_to_use = "Consulte como referência do plugin junto das instruções e regras locais do projeto."
 
 [rules.ai-security]
 name = "Segurança para IA e agentes"
@@ -348,7 +348,7 @@ when_to_use = "Use para corrigir defeitos, ampliar cobertura, auditar PRs, autom
 [skills.create-specialist]
 track_id = "workflow-specs"
 name = "Criar Especialista"
-summary = "Cria subagentes especialistas consultivos somente leitura em .agents/agents/ após triagem objetiva e grounding híbrido em docs oficiais."
+summary = "Cria subagentes especialistas consultivos somente leitura no diretório do provedor ativo após triagem objetiva e grounding híbrido em docs oficiais."
 problem_solved = "Evita especialistas genéricos, duplicados ou com privilégios de escrita excessivos quando um domínio pede análise focada."
 when_to_use = "Use quando uma área técnica recorrente justificar um subagente consultivo dedicado com escopo e fontes claras."
 
@@ -422,7 +422,7 @@ summary = "Executa tarefas delimitadas em poucos arquivos com plano curto no cha
 problem_solved = "Mantém cadência alta nas tarefas rotineiras sem abrir mão de escopo explícito, testes e validação automatizada."
 when_to_use = "Use em mudanças pequenas e claras sem novo contrato externo, nova dependência ou superfície sensível de segurança."
 
-# --- Skills: security-ai (9) ---
+# --- Skills: security-ai (10) ---
 
 [skills.anthropic-claude-api]
 track_id = "security-ai"
@@ -430,6 +430,13 @@ name = "API Anthropic Claude"
 summary = "Orienta integrações com Messages API, Prompt Caching, Adaptive/Extended Thinking, Tool Use e Message Batches em Python e TypeScript."
 problem_solved = "Evita uso incorreto de parâmetros, perda de cache hit rate e custos excessivos em integrações com modelos Claude."
 when_to_use = "Use ao projetar, implementar, revisar ou depurar integrações diretas com SDKs e APIs da Anthropic."
+
+[skills.openai-responses-api]
+track_id = "security-ai"
+name = "OpenAI Responses API e Agents SDK"
+summary = "Orienta integrações com Responses API, Prompt Caching, Structured Outputs, compactação, guardrails e ferramentas MCP."
+problem_solved = "Evita perda de cache, crescimento de contexto sem controle e acesso indevido a ferramentas ou dados."
+when_to_use = "Use ao integrar SDKs da OpenAI, migrar aplicações de Assistants API ou revisar agentes e seus limites."
 
 [skills.chatbot-agent-loop]
 track_id = "security-ai"

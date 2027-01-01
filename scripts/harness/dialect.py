@@ -1,4 +1,4 @@
-"""Multi-provider hooks-file dialect registry for Google Antigravity and Claude Code (stdlib).
+"""Stdlib dialect registry for Antigravity, Claude Code and OpenAI Codex.
 
 The single dialect seam (ADR-0022, ADR-0075): init.py, check_tamper.py, check_structure.py and
 doctor.py call this registry instead of hard-coding a single provider format. All backward-
@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Iterator, Mapping, Sequence
+import tomllib
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -20,7 +21,7 @@ from typing import Literal, Protocol, cast
 import config
 
 SUPPORTED_PROVIDERS: tuple[str, ...] = config.SUPPORTED_PROVIDERS
-PROVIDER_CHOICES: tuple[str, ...] = ("antigravity", "claude", "all", "auto")
+PROVIDER_CHOICES: tuple[str, ...] = (*SUPPORTED_PROVIDERS, "all", "auto")
 SEMANTIC_TIERS: tuple[str, ...] = ("fast", "balanced", "frontier")
 
 # Antigravity constants (preserved at module level for backward compatibility).
@@ -320,9 +321,257 @@ class HooksFileError(Exception):
     """The hooks file is not a JSON object; the message never quotes the file content."""
 
 
+@dataclass(frozen=True, slots=True)
+class HookResponse:
+    code: int
+    stdout: str = ""
+    stderr: str = ""
+
+
+class HookProtocol:
+    """Lifecycle responses shared by the Codex and Claude command hooks."""
+
+    supports_compaction = True
+    supports_instructions_loaded = False
+    resets_stop_counter = True
+    includes_stop_report = False
+
+    def block(self, reason: str) -> HookResponse:
+        return HookResponse(2, stderr=reason if reason.strip() else "Blocked by the harness.")
+
+    def ask(self, reason: str) -> HookResponse:
+        return self.block(
+            f"{reason} This call requires a human to run it directly. "
+            "See the native confirmation rules in .codex/rules/kuara.rules."
+        )
+
+    def stop(self, warning: str = "") -> HookResponse:
+        return HookResponse(0, stderr=warning)
+
+    def continue_stop(self, reason: str) -> HookResponse:
+        return HookResponse(0, json.dumps({"decision": "block", "reason": reason}))
+
+    def exhausted(self, report: str, limit: int) -> HookResponse:
+        return self.stop(
+            f"Harness: `verify --fast` still fails; gave up after {limit} automatic "
+            f"attempts (continuation limit reached). Report the failure to the human instead "
+            f"of claiming done.\n{report}"
+        )
+
+    def post(self) -> HookResponse:
+        return HookResponse(0)
+
+    def start(self, notice: str | None, snapshot: str) -> HookResponse:
+        return HookResponse(0, stdout="\n\n".join(part for part in (snapshot, notice) if part))
+
+
+class _ClaudeHookProtocol(HookProtocol):
+    supports_instructions_loaded = True
+    includes_stop_report = True
+
+    def ask(self, reason: str) -> HookResponse:
+        return HookResponse(
+            0,
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "ask",
+                        "permissionDecisionReason": reason,
+                    }
+                }
+            ),
+        )
+
+
+class _AntigravityHookProtocol(HookProtocol):
+    supports_compaction = False
+    resets_stop_counter = False
+    includes_stop_report = True
+
+    def block(self, reason: str) -> HookResponse:
+        return HookResponse(0, json.dumps({"decision": "deny", "reason": reason}))
+
+    def ask(self, reason: str) -> HookResponse:
+        return HookResponse(0, json.dumps({"decision": "force_ask", "reason": reason}))
+
+    def stop(self, warning: str = "") -> HookResponse:
+        body = {"decision": "stop"}
+        if warning:
+            body["reason"] = warning
+        return HookResponse(0, json.dumps(body), stderr=warning)
+
+    def continue_stop(self, reason: str) -> HookResponse:
+        return HookResponse(0, json.dumps({"decision": "continue", "reason": reason}))
+
+    def exhausted(self, report: str, limit: int) -> HookResponse:
+        return self.stop(
+            f"Harness: `verify --fast` still fails; gave up after {limit} automatic "
+            f"attempts. Report the failure to the human instead of claiming done.\n{report}"
+        )
+
+    def post(self) -> HookResponse:
+        return HookResponse(0, "{}")
+
+    def start(self, notice: str | None, snapshot: str) -> HookResponse:
+        if not notice:
+            return self.post()
+        return HookResponse(
+            0, json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": notice}}]})
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderCapabilities:
+    """Native layout, guidance budget and hook behavior for a provider."""
+
+    provider: str
+    agent_dir: str
+    guidance_file: str
+    skills_dir: str
+    agents_dir: str
+    agent_ext: Literal[".md", ".toml"]
+    core_rules_dir: str
+    pack_rules_dir: str
+    policy_rules_dir: str
+    project_rules_dir: str | None
+    hooks_rel: str
+    supports_pre_tool_ask: bool
+    hooks_fail_closed_native: bool
+    guidance_max_bytes: int
+    execpolicy_rel: str | None = None
+    config_toml_rel: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AgentDefinition:
+    description: str
+    providers: Mapping[str, Mapping[str, object]]
+
+
+def _agent_table(value: object, label: str) -> Mapping[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError(f"agents.toml: {label} must be a table")
+    return cast(dict[str, object], value)
+
+
+def _agent_string(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"agents.toml: {label} must be a non-empty string")
+    return value
+
+
+def load_agent_manifest(path: Path) -> dict[str, AgentDefinition]:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+        raise ValueError("agents.toml: expected schema_version = 1")
+    agents: dict[str, AgentDefinition] = {}
+    for name, raw in _agent_table(data.get("agents"), "agents").items():
+        agent = _agent_table(raw, name)
+        providers = _agent_table(agent.get("providers"), f"{name}.providers")
+        agents[name] = AgentDefinition(
+            _agent_string(agent.get("description"), f"{name}.description"),
+            {
+                key: _agent_table(value, f"{name}.providers.{key}")
+                for key, value in providers.items()
+            },
+        )
+    return agents
+
+
+def _agent_quoted(value: str) -> str:
+    # JSON basic string escapes are valid in TOML; escape TOML's extra control character.
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _agent_tools(value: object) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError("agents.toml: tools must be a list of strings")
+    return [_agent_string(tool, "tools[]") for tool in cast(list[object], value)]
+
+
+def _agent_codex(name: str, description: str, body: str, fields: Mapping[str, object]) -> str:
+    lines = [f"name = {_agent_quoted(name)}", f"description = {_agent_quoted(description)}"]
+    for key in ("model", "model_reasoning_effort"):
+        if key in fields:
+            lines.append(f"{key} = {_agent_quoted(_agent_string(fields[key], key))}")
+    lines.extend([f"developer_instructions = {_agent_quoted(body)}", "", "[features]"])
+    for key in ("shell_tool", "request_permissions_tool"):
+        value = fields.get(key)
+        if not isinstance(value, bool):
+            raise ValueError(f"agents.toml: {key} must be a boolean")
+        lines.append(f"{key} = {str(value).lower()}")
+    rendered = "\n".join(lines) + "\n"
+    tomllib.loads(rendered)
+    return rendered
+
+
+def _agent_antigravity(fields: Mapping[str, object]) -> list[str]:
+    model = _agent_string(fields.get("frontmatter_model"), "frontmatter_model")
+    if model not in {"inherit", "flash", "pro"}:
+        raise ValueError("agents.toml: invalid Antigravity frontmatter_model")
+    policy = _agent_string(fields.get("command_execution_policy"), "command_execution_policy")
+    if policy not in {"off", "auto", "eager", "sandbox"}:
+        raise ValueError("agents.toml: invalid Antigravity command_execution_policy")
+    return [
+        "subagent: true",
+        "mainAgent: false",
+        f"model: {model}",
+        f"commandExecutionPolicy: {policy}",
+        f"tools: [{', '.join(_agent_quoted(tool) for tool in _agent_tools(fields.get('tools')))}]",
+    ]
+
+
+def _agent_claude(fields: Mapping[str, object]) -> list[str]:
+    model = _agent_string(fields.get("model"), "model")
+    lines = [f"model: {model}", f"tools: {', '.join(_agent_tools(fields.get('tools')))}"]
+    if fields.get("isolation") == "worktree":
+        lines.append("isolation: worktree")
+    if fields.get("omit_claude_md") is True:
+        lines.append("omitClaudeMd: true")
+    return lines
+
+
+def _compile_agent(
+    provider: str, name: str, body: str, manifest: Mapping[str, AgentDefinition]
+) -> str:
+    try:
+        agent = manifest[name]
+        fields = agent.providers[provider]
+    except KeyError as exc:
+        raise ValueError(f"agents.toml: undefined projection for {provider}/{name}") from exc
+    if provider == "codex":
+        return _agent_codex(name, agent.description, body.strip(), fields)
+    extra = _agent_antigravity(fields) if provider == "antigravity" else _agent_claude(fields)
+    header = [
+        "---",
+        f"name: {name}",
+        f"description: {_agent_quoted(agent.description)}",
+        *extra,
+        "---",
+    ]
+    return "\n".join(header) + "\n\n" + body.strip() + "\n"
+
+
+class _AgentCompiler:
+    @property
+    def name(self) -> str:
+        raise NotImplementedError
+
+    def compile_agent(self, name: str, text: str, manifest: Mapping[str, AgentDefinition]) -> str:
+        # Accept legacy metadata in source prompts during migration, but compile from the manifest.
+        parsed = _parse_frontmatter(text)
+        body = parsed[1] if parsed is not None else text
+        return _compile_agent(self.name, name, body, manifest)
+
+
 class DialectAdapter(Protocol):
     """Provider dialect contract consumed by init, tamper, structure and doctor modules."""
 
+    @property
+    def capabilities(self) -> ProviderCapabilities: ...
+    @property
+    def hook_protocol(self) -> HookProtocol: ...
     @property
     def name(self) -> str: ...
     @property
@@ -375,6 +624,9 @@ class DialectAdapter(Protocol):
     def guidance_set(self, path: Path, root: Path) -> tuple[list[Path], list[str]]: ...
     def transform_rule(self, text: str, rel_dest: str) -> str: ...
     def transform_agent(self, name: str, text: str) -> str: ...
+    def compile_agent(
+        self, name: str, text: str, manifest: Mapping[str, AgentDefinition]
+    ) -> str: ...
     def transform_skill_markdown(self, text: str, rel_dest: str) -> str: ...
 
 
@@ -465,8 +717,26 @@ def _ag_rewrite_value(value: object, layout: config.Layout, adapter: Antigravity
     return value
 
 
-class AntigravityDialect:
+class AntigravityDialect(_AgentCompiler):
     """Google Antigravity dialect for `.agents/hooks.json` (`{group: {Event: [...]}}`)."""
+
+    hook_protocol: HookProtocol = _AntigravityHookProtocol()
+    capabilities = ProviderCapabilities(
+        provider="antigravity",
+        agent_dir=".agents",
+        guidance_file="AGENTS.md",
+        skills_dir=".agents/skills",
+        agents_dir=".agents/agents",
+        agent_ext=".md",
+        core_rules_dir=".agents/rules",
+        pack_rules_dir=".agents/rules",
+        policy_rules_dir=".agents/rules",
+        project_rules_dir=".agents/rules",
+        hooks_rel=HOOKS_REL,
+        supports_pre_tool_ask=True,
+        hooks_fail_closed_native=True,
+        guidance_max_bytes=24_000,
+    )
 
     @property
     def name(self) -> str:
@@ -699,7 +969,9 @@ def _is_claude_kit_handler(handler: object) -> bool:
     )
 
 
-def _claude_kit_handlers(doc: dict[str, object]) -> Iterator[tuple[str, object, object]]:
+def _grouped_kit_handlers(
+    doc: dict[str, object], is_kit_handler: Callable[[object], bool]
+) -> Iterator[tuple[str, object, object]]:
     for event, groups in _hooks_map(doc).items():
         if not isinstance(groups, list):
             continue
@@ -711,11 +983,13 @@ def _claude_kit_handlers(doc: dict[str, object]) -> Iterator[tuple[str, object, 
             if not isinstance(handlers, list):
                 continue
             for handler in cast(list[object], handlers):
-                if _is_claude_kit_handler(handler):
+                if is_kit_handler(handler):
                     yield event, group_map.get("matcher"), handler
 
 
-def _claude_strip_groups(groups: list[object]) -> tuple[list[object], bool]:
+def _grouped_strip_groups(
+    groups: list[object], is_kit_handler: Callable[[object], bool]
+) -> tuple[list[object], bool]:
     kept: list[object] = []
     had_kit = False
     for group in groups:
@@ -724,7 +998,7 @@ def _claude_strip_groups(groups: list[object]) -> tuple[list[object], bool]:
         if group_map is None or not isinstance(handlers, list):
             kept.append(group)
             continue
-        others = [h for h in cast(list[object], handlers) if not _is_claude_kit_handler(h)]
+        others = [h for h in cast(list[object], handlers) if not is_kit_handler(h)]
         if len(others) == len(cast(list[object], handlers)):
             kept.append(group)
             continue
@@ -759,7 +1033,7 @@ def _claude_rewrite_thin_value(value: object, adapter: ClaudeDialect) -> object:
 def _claude_rewrite_value(value: object, layout: config.Layout, adapter: ClaudeDialect) -> object:
     if isinstance(value, dict):
         raw_map = cast(dict[str, object], value)
-        if _is_claude_kit_handler(raw_map):
+        if adapter.is_kit_handler(raw_map):
             cmd = raw_map.get("command")
             if isinstance(cmd, str):
                 return {**raw_map, "command": adapter.rewrite_command_for_layout(cmd, layout)}
@@ -769,8 +1043,8 @@ def _claude_rewrite_value(value: object, layout: config.Layout, adapter: ClaudeD
     return value
 
 
-def _claude_walk_groups(
-    event: str, groups: list[object], label: str
+def _grouped_walk(
+    event: str, groups: list[object], label: str, is_kit_handler: Callable[[object], bool]
 ) -> tuple[list[HookEntry], list[str]]:
     entries: list[HookEntry] = []
     errors: list[str] = []
@@ -797,7 +1071,7 @@ def _claude_walk_groups(
                     event=event,
                     label=entry_label,
                     raw=handler,
-                    owner="kit" if _is_claude_kit_handler(handler) else "third",
+                    owner="kit" if is_kit_handler(handler) else "third",
                     matcher=matcher if isinstance(matcher, str) else None,
                     commands=(command,) if isinstance(command, str) else (),
                 )
@@ -1033,8 +1307,26 @@ def _adapt_claude_tools(text: str) -> str:
     return _apply_translation_rules(text, _CLAUDE_TOOL_POST_RULES)
 
 
-class ClaudeDialect:
+class ClaudeDialect(_AgentCompiler):
     """Claude Code dialect for `.claude/settings.json` (`{\"hooks\": {Event: [...]}}`)."""
+
+    hook_protocol: HookProtocol = _ClaudeHookProtocol()
+    capabilities = ProviderCapabilities(
+        provider="claude",
+        agent_dir=".claude",
+        guidance_file="CLAUDE.md",
+        skills_dir=".claude/skills",
+        agents_dir=".claude/agents",
+        agent_ext=".md",
+        core_rules_dir=".claude/rules/core",
+        pack_rules_dir=".claude/rules/packs",
+        policy_rules_dir=".claude/rules/policies",
+        project_rules_dir=".claude/rules/project",
+        hooks_rel=CLAUDE_HOOKS_REL,
+        supports_pre_tool_ask=True,
+        hooks_fail_closed_native=True,
+        guidance_max_bytes=48_000,
+    )
 
     @property
     def name(self) -> str:
@@ -1100,6 +1392,13 @@ class ClaudeDialect:
     def subagent_tools(self) -> Mapping[str, tuple[str, ...]]:
         return _CLAUDE_SUBAGENT_TOOLS
 
+    @property
+    def provider_label(self) -> str:
+        return "Claude Code"
+
+    def is_kit_handler(self, handler: object) -> bool:
+        return _is_claude_kit_handler(handler)
+
     def load(self, data: bytes) -> dict[str, object]:
         doc = _load_json_object(
             data,
@@ -1116,7 +1415,7 @@ class ClaudeDialect:
         """One `{"event", "matcher", "handler"}` item per kit handler."""
         return [
             {"event": event, "matcher": matcher, "handler": handler}
-            for event, matcher, handler in _claude_kit_handlers(doc)
+            for event, matcher, handler in _grouped_kit_handlers(doc, self.is_kit_handler)
         ]
 
     def strip_kit(self, doc: dict[str, object]) -> dict[str, object]:
@@ -1129,7 +1428,7 @@ class ClaudeDialect:
             if not isinstance(groups, list):
                 hooks[event] = groups
                 continue
-            kept, had_kit = _claude_strip_groups(cast(list[object], groups))
+            kept, had_kit = _grouped_strip_groups(cast(list[object], groups), self.is_kit_handler)
             if kept or not had_kit:
                 hooks[event] = kept
         stripped["hooks"] = hooks
@@ -1140,7 +1439,7 @@ class ClaudeDialect:
     ) -> dict[str, object]:
         """Insert kit handlers of `rendered` into `stripped`, keeping third-party keys."""
         bundles: dict[tuple[str, str], tuple[object, list[object]]] = {}
-        for event, matcher, handler in _claude_kit_handlers(rendered):
+        for event, matcher, handler in _grouped_kit_handlers(rendered, self.is_kit_handler):
             key = (event, json.dumps(matcher))
             bundles.setdefault(key, (matcher, []))[1].append(handler)
         merged = dict(stripped)
@@ -1298,14 +1597,17 @@ class ClaudeDialect:
             label = f"{self.hooks_rel} hooks.{event}"
             if event not in self.known_events:
                 errors.append(
-                    f"{label}: unknown Claude Code hook event (expected a documented event such as "
+                    f"{label}: unknown {self.provider_label} hook event "
+                    "(expected a documented event such as "
                     f"{', '.join(self.rendered_events)})"
                 )
                 continue
             if not isinstance(groups, list):
                 errors.append(f"{label}: must be a list of matcher groups")
                 continue
-            found, problems = _claude_walk_groups(event, cast(list[object], groups), label)
+            found, problems = _grouped_walk(
+                event, cast(list[object], groups), label, self.is_kit_handler
+            )
             entries += found
             errors += problems
         return entries, errors
@@ -1331,10 +1633,8 @@ class ClaudeDialect:
     def third_party_errors(self, entry: HookEntry) -> list[str]:
         handler = _as_map(entry.raw) or {}
         kind = handler.get("type")
-        if not isinstance(kind, str) or kind not in CLAUDE_HANDLER_TYPES:
-            return [
-                f"{entry.label}: `type` must be one of {', '.join(sorted(CLAUDE_HANDLER_TYPES))}"
-            ]
+        if not isinstance(kind, str) or kind not in self.handler_types:
+            return [f"{entry.label}: `type` must be one of {', '.join(sorted(self.handler_types))}"]
         if kind == "command" and not any(command.strip() for command in entry.commands):
             return [f"{entry.label}: declares no `command`"]
         return []
@@ -1422,10 +1722,212 @@ class ClaudeDialect:
         return _adapt_claude_paths(text)
 
 
+CODEX_RENDERED_EVENTS = {
+    event: cli for event, cli in CLAUDE_RENDERED_EVENTS.items() if event != "InstructionsLoaded"
+}
+CODEX_KNOWN_EVENTS = frozenset(CODEX_RENDERED_EVENTS) | {
+    "SessionEnd",
+    "SubagentStart",
+    "SubagentStop",
+    "UserPromptSubmit",
+    "PermissionRequest",
+    "PostCompact",
+    "PreModelRequest",
+    "PostModelRequest",
+    "Interrupt",
+}
+_CODEX_COMMANDS = frozenset(
+    f"kuara hook {cli} --agent codex" for cli in CODEX_RENDERED_EVENTS.values()
+)
+
+
+# The Codex runs hooks from the session directory. Resolve the vendored CLI
+# without shell substitutions, a machine-specific path, or the kuara executable.
+_CODEX_VENDORED_LAUNCHER = """from pathlib import Path
+import subprocess
+import sys
+
+here = Path.cwd()
+root = here
+for folder in (here, *here.parents):
+    markers = [folder / name for name in ('.harness', '.codex', '.git')]
+    if any(path.is_symlink() for path in markers):
+        print('Kûara refuses a symlinked project marker.', file=sys.stderr)
+        sys.exit(2)
+    if any(path.is_dir() for path in markers) or (folder / '.git').is_file():
+        root = folder
+        break
+cli = root / sys.argv[1]
+if any(path.is_symlink() for path in (cli, cli.parent)):
+    print('Kûara refuses a symlinked vendored runtime.', file=sys.stderr)
+    sys.exit(2)
+try:
+    result = subprocess.run([sys.executable, str(cli), *sys.argv[2:]], check=False)
+except OSError:
+    print('Kûara could not start its vendored runtime.', file=sys.stderr)
+    sys.exit(2)
+sys.exit(result.returncode)
+"""
+
+
+def codex_hook_command(event: str, layout: config.Layout | None = None) -> str:
+    command = f"hook {event} --agent codex"
+    if layout is None:
+        return f"kuara {command}"
+    runtime = (layout.runtime_rel / "cli.py").as_posix()
+    return f'python -c "{_CODEX_VENDORED_LAUNCHER}" {runtime} {command}'
+
+
+class CodexDialect(ClaudeDialect):
+    """Codex hook files share the nested event/group layout with Claude Code."""
+
+    hook_protocol: HookProtocol = HookProtocol()
+    capabilities = ProviderCapabilities(
+        provider="codex",
+        agent_dir=".codex",
+        guidance_file="AGENTS.md",
+        skills_dir=".agents/skills",
+        agents_dir=".codex/agents",
+        agent_ext=".toml",
+        core_rules_dir=".codex/instructions/core",
+        pack_rules_dir=".codex/instructions/packs",
+        policy_rules_dir=".codex/instructions/policies",
+        project_rules_dir=None,
+        hooks_rel=".codex/hooks.json",
+        supports_pre_tool_ask=False,
+        hooks_fail_closed_native=False,
+        guidance_max_bytes=32_768,
+        execpolicy_rel=".codex/rules/kuara.rules",
+        config_toml_rel=".codex/config.toml",
+    )
+
+    @property
+    def name(self) -> str:
+        return self.capabilities.provider
+
+    @property
+    def provider_label(self) -> str:
+        return "OpenAI Codex"
+
+    @property
+    def hooks_rel(self) -> str:
+        return self.capabilities.hooks_rel
+
+    @property
+    def agent_dir(self) -> str:
+        return self.capabilities.agent_dir
+
+    @property
+    def guidance_file(self) -> str:
+        return self.capabilities.guidance_file
+
+    @property
+    def hooks_template(self) -> str:
+        return "hooks.codex.json"
+
+    @property
+    def rendered_events(self) -> Mapping[str, str]:
+        return CODEX_RENDERED_EVENTS
+
+    @property
+    def known_events(self) -> frozenset[str]:
+        return CODEX_KNOWN_EVENTS
+
+    @property
+    def tier_models(self) -> Mapping[str, str]:
+        return {"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "frontier": "inherit"}
+
+    @property
+    def subagent_models(self) -> Mapping[str, str]:
+        return {
+            "researcher": "gpt-6-luna",
+            "planner": "inherit",
+            "implementer": "gpt-6.2-sol",
+            "code-reviewer": "inherit",
+            "security-auditor": "inherit",
+        }
+
+    @property
+    def subagent_tools(self) -> Mapping[str, tuple[str, ...]]:
+        # Codex roles use feature restrictions instead of YAML tool allowlists.
+        return {}
+
+    @property
+    def handler_types(self) -> frozenset[str]:
+        return frozenset({"command", "mcp_tool", "prompt", "agent"})
+
+    def is_kit_handler(self, handler: object) -> bool:
+        fields = _as_map(handler)
+        command = fields.get("command") if fields is not None else None
+        if not isinstance(command, str):
+            return False
+        command = command.strip()
+        return command in _CODEX_COMMANDS or any(
+            command == codex_hook_command(event, layout)
+            for layout in (config.SOURCE_LAYOUT, config.DOTDIR_LAYOUT)
+            for event in CODEX_RENDERED_EVENTS.values()
+        )
+
+    def rewrite_doc_for_layout(
+        self,
+        doc: dict[str, object],
+        layout: config.Layout = config.SOURCE_LAYOUT,
+        *,
+        vendored: bool = True,
+    ) -> dict[str, object]:
+        if not vendored:
+            return self.rewrite_doc_for_thin_repo(doc)
+        result = dict(doc)
+        if isinstance(hooks := doc.get("hooks"), dict):
+            result["hooks"] = _claude_rewrite_value(cast(object, hooks), layout, self)
+        return result
+
+    def rewrite_doc_for_thin_repo(self, doc: dict[str, object]) -> dict[str, object]:
+        return dict(doc)
+
+    def rewrite_command_for_layout(
+        self, command: str, layout: config.Layout = config.SOURCE_LAYOUT
+    ) -> str:
+        for event in CODEX_RENDERED_EVENTS.values():
+            if command == codex_hook_command(event):
+                return codex_hook_command(event, layout)
+        return command
+
+    def add_pack_hooks(
+        self,
+        doc: dict[str, object],
+        packs: Sequence[config.Pack],
+        *,
+        layout: config.Layout | None = None,
+    ) -> None:
+        # Existing pack handlers implement the Antigravity or Claude wire contracts.
+        # Their verification gates remain enabled independently of hook registration.
+        return
+
+    def top_level_errors(self, doc: dict[str, object]) -> list[str]:
+        if not isinstance(doc.get("hooks"), dict):
+            return [f'{self.hooks_rel}: "hooks" must be an object of matcher groups']
+        return []
+
+    def guidance_set(self, path: Path, root: Path) -> tuple[list[Path], list[str]]:
+        return [path], []
+
+    def transform_rule(self, text: str, rel_dest: str) -> str:
+        parsed = _parse_frontmatter(text)
+        return (parsed[1] if parsed is not None else text).strip() + "\n"
+
+    def transform_agent(self, name: str, text: str) -> str:
+        raise ValueError("Codex agent projections require an agents.toml manifest")
+
+    def transform_skill_markdown(self, text: str, rel_dest: str) -> str:
+        return text
+
+
 _DEFAULT_DIALECT = AntigravityDialect()
 DIALECTS: dict[str, DialectAdapter] = {
     "antigravity": _DEFAULT_DIALECT,
     "claude": ClaudeDialect(),
+    "codex": CodexDialect(),
 }
 
 
@@ -1436,6 +1938,11 @@ def get_dialect(provider: str) -> DialectAdapter:
     except KeyError as exc:
         supported = ", ".join(sorted(DIALECTS))
         raise ValueError(f"unsupported provider `{provider}` (supported: {supported})") from exc
+
+
+def hook_protocol(provider: str) -> HookProtocol:
+    """Use Antigravity's deny response for legacy malformed invocations."""
+    return DIALECTS.get(provider, _DEFAULT_DIALECT).hook_protocol
 
 
 def register_dialect(adapter: DialectAdapter) -> None:
@@ -1457,7 +1964,13 @@ def detect_providers(root: Path, configured: Sequence[str] = ()) -> tuple[str, .
     found: list[str] = []
     for provider in SUPPORTED_PROVIDERS:
         adapter = DIALECTS[provider]
-        if (root / adapter.hooks_rel).is_file() or (root / adapter.agent_dir).is_dir():
+        if (root / adapter.hooks_rel).is_file():
+            found.append(provider)
+        elif provider == "antigravity" and (root / ".codex").is_dir():
+            cap = adapter.capabilities
+            if (root / cap.agents_dir).is_dir() or (root / cap.core_rules_dir).is_dir():
+                found.append(provider)
+        elif (root / adapter.agent_dir).is_dir():
             found.append(provider)
     return tuple(found) if found else ("antigravity",)
 

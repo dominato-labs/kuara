@@ -81,6 +81,11 @@ config = { type = "http", url = "https://mcp.example.com/mcp" }
 [servers.snippets.claude_desktop]
 mode = "custom-connector-ui"
 instruction = "Settings > Connectors > Add custom connector: https://mcp.example.com/mcp"
+
+[servers.snippets.codex]
+config_path = "~/.codex/config.toml"
+server_key = "example-ro"
+config = { url = "https://mcp.example.com/mcp" }
 """
 
 
@@ -1476,3 +1481,49 @@ def test_audit_mcp_metadata_discover_cimd_mrtr_and_tofu() -> None:
         require_tofu_pin=True,
     )
     assert good_pin == ()
+
+
+def test_catalog_codex_transport_scope_and_env_references() -> None:
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    for entry in catalog.servers:
+        snippet = entry.snippets["codex"]
+        assert snippet["server_key"] == entry.id
+        assert snippet["config_path"] == (
+            "~/.codex/config.toml" if entry.recommended_scope == "user" else ".codex/config.toml"
+        )
+        cfg = cast(dict[str, object], snippet["config"])
+        assert "headers" not in cfg and "serverUrl" not in cfg
+        assert ("url" in cfg) == (entry.transport == "streamable-http")
+        assert ("command" in cfg) == (entry.transport == "stdio")
+    entries = _server_map(catalog)
+    google = cast(
+        dict[str, object], entries["google-developer-knowledge"].snippets["codex"]["config"]
+    )
+    assert google["env_http_headers"] == {"X-Goog-Api-Key": "GOOGLE_DEVELOPER_KNOWLEDGE_API_KEY"}
+    sentry = cast(dict[str, object], entries["sentry-mcp"].snippets["codex"]["config"])
+    assert sentry["env_vars"] == ["SENTRY_ACCESS_TOKEN"]
+    github = cast(dict[str, object], entries["github-readonly"].snippets["codex"]["config"])
+    assert cast(dict[str, str], github["http_headers"])["X-MCP-Readonly"] == "true"
+
+
+def test_audit_codex_toml_checks_pinning_and_preserves_original_bytes(tmp_path: Path) -> None:
+    catalog = mc.load_mcp_catalog(REPO_ROOT)
+    path = _write(
+        tmp_path,
+        ".codex/config.toml",
+        """# User configuration
+[mcp_servers.example]
+command = "npx"
+args = ["example-mcp@latest"]
+[mcp_servers.github-readonly]
+url = "https://example.org/not-read-only"
+http_headers = { "X-MCP-Readonly" = "false" }
+""",
+    )
+    original = path.read_bytes()
+    findings = mc.audit_mcp_configs(tmp_path, catalog)
+    assert any(item.category == "mcp04" and item.server_id == "example" for item in findings)
+    assert any(
+        item.category == "mcp02" and item.server_id == "github-readonly" for item in findings
+    )
+    assert path.read_bytes() == original

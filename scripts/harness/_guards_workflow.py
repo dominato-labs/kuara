@@ -164,6 +164,40 @@ def _check_antigravity_subagent_routing(
     return None
 
 
+_CODEX_LIGHT_ROLES = frozenset({"researcher", "explorer", "explore"})
+_CODEX_HIGH_COST = frozenset({"astra", "xhigh", "max", "ultra"})
+_CODEX_LIGHT_EFFORTS = frozenset({"", "low", "medium", "high"})
+
+
+def _check_codex_subagent_routing(
+    event: Event, role: str, model: str, tokens: set[str], routing: config.SubagentRoutingConfig
+) -> str | None:
+    effort = event.reasoning_effort.strip().lower()
+    costly = bool(tokens & _CODEX_HIGH_COST)
+    if role in _CODEX_LIGHT_ROLES:
+        light = (role == "researcher" and not model) or bool(
+            tokens.intersection(routing.light_codex_tokens)
+        )
+        if (
+            costly
+            or not light
+            or _is_heavy_model(model, tokens, routing)
+            or effort not in _CODEX_LIGHT_EFFORTS
+        ):
+            return (
+                f"Codex subagent {role} requires a light model (Luna, Terra, Sol or Mini) "
+                "and reasoning effort up to high."
+            )
+    if (
+        role == "implementer"
+        and model
+        and model.lower() != "inherit"
+        and (costly or "sol" not in tokens or _is_heavy_model(model, tokens, routing))
+    ):
+        return "Codex implementer requires Sol or inheritance of the parent model."
+    return None
+
+
 def subagent_routing(event: Event, config_path: Path | None = None) -> str | None:
     """Guard 7: require light models for native subagents, researcher, implementer, and swarm."""
     if event.kind != "subagent" or event.event != "pre":
@@ -184,6 +218,8 @@ def subagent_routing(event: Event, config_path: Path | None = None) -> str | Non
         return _check_swarm_routing(event, raw_model, tokens, routing)
     if not event.subagent_type:
         return f"subagent tool `{event.tool}` requires a subagent type."
+    if event.agent == "codex":
+        return _check_codex_subagent_routing(event, stype, raw_model, tokens, routing)
     if tool in _CLAUDE_SUBAGENT_TOOLS:
         return _check_claude_subagent_routing(event, stype, raw_model, tokens, routing)
     if tool == "invoke_subagent":
@@ -457,7 +493,21 @@ def git_workflow(event: Event, root: Path = REPO_ROOT) -> str | None:
     return None
 
 
-def _check_pr_shell_segment(seg: _Segment) -> str | None:
+def _gh_pr_positionals(args: tuple[str, ...]) -> list[str]:
+    """Read the command words ahead of arguments (the global repo selector takes a value)."""
+    words: list[str] = []
+    rest = iter(args)
+    for arg in rest:
+        if arg in ("-r", "--repo"):
+            next(rest, None)
+        elif not arg.startswith("-"):
+            words.append(arg)
+            if len(words) == 2:
+                break
+    return words
+
+
+def _check_pr_shell_segment(seg: _Segment, *, codex: bool = False) -> str | None:
     cmd_verb_fn = _facade_attr("_command_verb", _command_verb)
     verb, args = cmd_verb_fn(seg.tokens)
     if not verb:
@@ -465,7 +515,13 @@ def _check_pr_shell_segment(seg: _Segment) -> str | None:
     verb_lower = verb.lower()
     args_lower = tuple(a.lower() for a in args)
     if verb_lower in ("gh", "gh.exe"):
-        positional = [a for a in args_lower if not a.startswith("-")]
+        positional = (
+            _gh_pr_positionals(args_lower)
+            if codex
+            else [a for a in args_lower if not a.startswith("-")]
+        )
+        if codex and positional[:2] == ["pr", "merge"]:
+            return "Merging a Pull Request requires explicit human confirmation."
         if len(positional) >= 2 and positional[0] == "pr" and positional[1] == "create":
             return (
                 "`gh pr create` opens a Pull Request; ask the human for explicit "
@@ -488,8 +544,11 @@ def _check_pr_shell_segment(seg: _Segment) -> str | None:
 
 
 def pr_confirmation(event: Event) -> str | None:
-    """Confirm guard: require explicit human confirmation before creating a Pull Request."""
+    """Require explicit confirmation for PR creation and Codex PR merges."""
     tool_lower = event.tool.lower()
+    codex = event.agent == "codex"
+    if codex and tool_lower.endswith(("__merge_pull_request", "__merge_pr")):
+        return "Merging a Pull Request via MCP requires explicit human confirmation."
     if any(marker in tool_lower for marker in _PR_MCP_TOOL_SUBSTRINGS):
         return (
             f"opening a Pull Request via `{event.tool}` requires explicit human confirmation "
@@ -498,7 +557,7 @@ def pr_confirmation(event: Event) -> str | None:
     if event.kind == "shell" and event.command:
         parse_fn = _facade_attr("_parse_commands", _parse_commands)
         for seg in parse_fn(event.command):
-            reason = _check_pr_shell_segment(seg)
+            reason = _check_pr_shell_segment(seg, codex=codex)
             if reason:
                 return reason
     return None

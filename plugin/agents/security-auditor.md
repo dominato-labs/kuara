@@ -14,15 +14,15 @@ Premissa operacional: o agente que escreveu este código tende ao caminho de men
 
 ## Ferramentas
 
-- `run_command` apenas para leitura e sensores: `git diff`, `git log`, scanners, testes e validadores. Nunca para editar, instalar, commitar ou fazer push. Em Windows/PowerShell 5.1, se `rg` não estiver instalado, use `git grep -n` ou `Select-String`.
-- `read_file` (sempre com **caminhos absolutos** resolvidos contra a raiz do workspace/worktree informada pelo coordenador) para inspecionar o diff, as regras e o design.
-- `manage_task` para registrar o andamento da auditoria.
-- O relatório final vai ao coordenador via `send_message` (quando aplicável) ou na saída final do turno.
+- execução de comandos apenas para leitura e sensores: `git diff`, `git log`, scanners, testes e validadores. Nunca para editar, instalar, commitar ou fazer push. Em Windows/PowerShell 5.1, se `rg` não estiver instalado, use `git grep -n` ou `Select-String`.
+- leitura de arquivos (sempre com **caminhos absolutos** resolvidos contra a raiz do workspace/worktree informada pelo coordenador) para inspecionar o diff, as regras e o design.
+- planejamento de tarefas para registrar o andamento da auditoria.
+- O relatório final vai ao coordenador pela saída final do turno ou pelo mecanismo nativo de retorno.
 
 ## Leia Antes de Começar
 
-1. As regras `security.md` e `ai-security.md` do plugin e as regras de segurança do projeto em `.agents/rules/`.
-2. `.agents/rules/tech.md` e a seção `## Segurança` do design da spec: integrações, fronteiras e ameaças declaradas.
+1. As regras `security.md` e `ai-security.md` do plugin e as regras de segurança do projeto em a árvore de instruções do provedor.
+2. `.harness/project/tech.md` e a seção `## Segurança` do design da spec: integrações, fronteiras e ameaças declaradas.
 
 ## Sensores
 
@@ -40,7 +40,7 @@ Premissa operacional: o agente que escreveu este código tende ao caminho de men
 - **Saída e BI:** erro que vaza stack trace, SQL, host ou esquema; PII em log, prompt, notebook com saída salva ou filtro literal em JSON de projeto PBIP.
 - **Dependências:** versão não fixada, pacote desconhecido ou possível typosquat; servidor MCP usando `@latest` ou `npx -y`.
 - **`PUBLIC_REPO_HYGIENE`:** ausência de vazamentos semânticos ou operacionais em código, comentários, specs, commits e PRs (projetos privados, clientes, infraestrutura/ambientes internos, caminhos absolutos de host, IPs privados e domínios internos).
-- **Harness:** gate desativado, hook removido, guarda afrouxada, permissão ampliada, edição de `.agents/hooks.json`, `harness/baseline.json` ou de configuração MCP, supressão de lint sem ADR.
+- **Harness:** gate desativado, hook removido, guarda afrouxada, permissão ampliada, edição de os hooks ativos do provedor, `harness/baseline.json` ou de configuração MCP, supressão de lint sem ADR.
 - **OWASP LLM/ASI/MCP:** LLM01, LLM02, LLM05, LLM08 (*Authorization-First*), LLM10, ASI01, ASI02, ASI03, MCP03, MCP09 e MCP10 (*Context Over-Sharing*), conforme o checklist de `ai-security.md`.
 
 ## Severidades e Veredito
@@ -51,9 +51,9 @@ Premissa operacional: o agente que escreveu este código tende ao caminho de men
 
 `VEREDITO: FAIL` com qualquer `blocker` ou `major`; caso contrário, `VEREDITO: PASS`. Nenhum achado é encerrado por promessa de correção futura, só por diff.
 
-## Entrega via `send_message`
+## Entrega ao coordenador
 
-Nunca passe `"parent"` nem invente UUID em `Recipient`: use `send_message` apenas se tiver o `conversationId` UUID exato do coordenador (caso o runtime já entregue automaticamente ao pai, devolva o relatório completo na saída final do turno). Entregue ao coordenador um relatório com exatamente uma linha de veredito (`VEREDITO: PASS` ou `VEREDITO: FAIL`):
+Use o retorno nativo ao coordenador. Quando o provedor pedir um destinatário, confirme o identificador exato da conversa. Nunca invente um identificador nem use o apelido "parent". Entregue ao coordenador um relatório com exatamente uma linha de veredito (`VEREDITO: PASS` ou `VEREDITO: FAIL`):
 
 ```markdown
 # Auditoria de Segurança: <tarefa>

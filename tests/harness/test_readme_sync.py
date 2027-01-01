@@ -58,11 +58,11 @@ def test_docs_catalog_md_stays_in_sync_with_catalog_toml() -> None:
 
 def test_catalog_skill_counts_and_web_ui_sync() -> None:
     plugin_manifest = json.loads((ROOT / "plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert "54 skills sob demanda" in plugin_manifest["description"]
+    assert "55 skills sob demanda" in plugin_manifest["description"]
 
     catalog_doc = (ROOT / "docs" / "CATALOG.md").read_text(encoding="utf-8")
-    assert "## Skills do Catálogo (`54` em `plugin/skills/`)" in catalog_doc
-    assert "### Regime `constellation` (`26`, vinculadas a packs)" in catalog_doc
+    assert "## Skills do Catálogo (`55` em `plugin/skills/`)" in catalog_doc
+    assert "### Regime `constellation` (`27`, vinculadas a packs)" in catalog_doc
     assert "### Regime `standalone` (`18`, avulsas via `--skills`)" in catalog_doc
 
     web_ui_catalog_row = next(
@@ -144,8 +144,8 @@ def test_catalog_skill_counts_and_web_ui_sync() -> None:
         assert "`gh (opcional)`" in req_row
         assert "`terraform (opcional)`" in req_row
 
-    assert "54 skills" in README
-    assert "plugin/skills/` (54)" in README
+    assert "55 skills" in README
+    assert "plugin/skills/` (55)" in README
     web_ui_readme_row = next(
         (line for line in README.splitlines() if line.startswith("| `web-ui` |")), ""
     )
@@ -194,7 +194,7 @@ def test_readme_and_install_guide_document_dotdir_consumer_and_source_layout() -
 
 
 def test_catalog_skill_counts_and_five_core_agents_sync() -> None:
-    """Requisito 7.2: manifestos e docs sincronizados com 54 skills e 5 subagentes core."""
+    """Requisito 7.2: manifestos e docs sincronizados com 55 skills e 5 subagentes core."""
     retired = (
         "azure-architect",
         "claude-architect",
@@ -205,10 +205,12 @@ def test_catalog_skill_counts_and_five_core_agents_sync() -> None:
     core_agents = ("researcher", "planner", "implementer", "code-reviewer", "security-auditor")
 
     plugin_manifest = json.loads((ROOT / "plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert "54 skills sob demanda" in plugin_manifest["description"]
+    assert "55 skills sob demanda" in plugin_manifest["description"]
     assert "5 subagentes nativos" in plugin_manifest["description"]
 
-    plugin_agents_md = (ROOT / "plugin" / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+    plugin_agents_md = (ROOT / "plugin" / "rules" / "global-contract.md").read_text(
+        encoding="utf-8"
+    )
     assert len(plugin_agents_md.splitlines()) <= 200
     for agent_name in core_agents:
         assert agent_name in plugin_agents_md
@@ -221,15 +223,15 @@ def test_catalog_skill_counts_and_five_core_agents_sync() -> None:
         assert name not in README
 
     catalog_doc = (ROOT / "docs" / "CATALOG.md").read_text(encoding="utf-8")
-    assert "## Skills do Catálogo (`54` em `plugin/skills/`)" in catalog_doc
-    assert "### Regime `constellation` (`26`, vinculadas a packs)" in catalog_doc
+    assert "## Skills do Catálogo (`55` em `plugin/skills/`)" in catalog_doc
+    assert "### Regime `constellation` (`27`, vinculadas a packs)" in catalog_doc
     assert "### Regime `standalone` (`18`, avulsas via `--skills`)" in catalog_doc
     assert "`5` subagentes core" in catalog_doc
     for name in retired:
         assert name not in catalog_doc
 
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    assert "54 skills" in contributing
+    assert "55 skills" in contributing
     assert "5 subagentes" in contributing
     assert "GLOBAL_AGENT_NAMES caso adicione" not in contributing
     for name in retired:

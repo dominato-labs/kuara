@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import cast
 
-AGENTS = ("antigravity", "claude")
+AGENTS = ("antigravity", "claude", "codex")
 EVENTS = (
     "pre",
     "post",
@@ -65,6 +65,16 @@ KNOWN_KINDS: dict[str, str] = {
     "swarm_wait": "other",
     "read_board": "other",
 }
+_CODEX_KINDS = {
+    "apply_patch": "write",
+    "exec_command": "shell",
+    "shell": "shell",
+    "spawn_agent": "subagent",
+    "followup_task": "subagent",
+    "send_input": "subagent",
+}
+_PATCH_HEADERS = ("*** Add File:", "*** Update File:", "*** Delete File:")
+_MOVE_HEADER = "*** Move to:"
 SHELL_HINT = re.compile(r"bash|shell|pwsh|powershell|command|exec|terminal", re.IGNORECASE)
 WRITE_HINT = re.compile(r"write|replace|append|delete|edit|patch|move|rename|relocate", re.I)
 READ_HINT = re.compile(r"read|view|open|list_dir", re.IGNORECASE)
@@ -141,6 +151,7 @@ class Event:
     load_reason: str = ""
     compact_trigger: str = ""
     session_source: str = ""
+    reasoning_effort: str = ""
 
 
 def _obj(value: object) -> dict[str, object]:
@@ -298,6 +309,54 @@ def _normalize_search_tool(tool: str, args: dict[str, object]) -> tuple[tuple[st
     return paths, include_ignored
 
 
+def _patch_path(header: str, prefix: str) -> str:
+    raw_path = header.removeprefix(prefix)
+    path = raw_path.removeprefix(" ")
+    if not raw_path.startswith(" ") or not path or path != path.strip() or "\x00" in path:
+        raise PayloadError("write tool apply_patch contains an invalid file path")
+    return path
+
+
+def _extract_apply_patch(raw: str) -> tuple[tuple[str, ...], str]:
+    """Collect paths and additions using the Codex patch envelope and hunk headers."""
+    lines = raw.strip().replace("\r\n", "\n").split("\n")
+    if len(lines) < 3 or lines[0].strip() != "*** Begin Patch" or lines[-1] != "*** End Patch":
+        raise PayloadError("write tool apply_patch without a complete patch and target path")
+    paths: list[str] = []
+    additions: list[str] = []
+    current = ""
+    accepts_move = False
+    for line in lines[1:-1]:
+        header = line.rstrip() if current == "*** Update File:" else line.strip()
+        if file_header := next((item for item in _PATCH_HEADERS if header.startswith(item)), ""):
+            paths.append(_patch_path(header, file_header))
+            current = file_header
+            accepts_move = current == "*** Update File:"
+            continue
+        if header.startswith(_MOVE_HEADER):
+            if not accepts_move:
+                raise PayloadError("write tool apply_patch has a move outside an update header")
+            paths.append(_patch_path(header, _MOVE_HEADER))
+            accepts_move = False
+            continue
+        accepts_move = False
+        if current in ("*** Add File:", "*** Update File:") and line.startswith("+"):
+            # A unified-diff destination header matching this hunk is not new file content.
+            if line != "+++" and not (
+                line.startswith("+++ ") and line[4:].removeprefix("b/") in paths
+            ):
+                additions.append(line[1:])
+            continue
+        if current == "*** Update File:" and (
+            line == "" or line.startswith((" ", "-", "@@")) or header == "*** End of File"
+        ):
+            continue
+        raise PayloadError("write tool apply_patch contains an invalid hunk")
+    if not paths:
+        raise PayloadError("write tool apply_patch without a valid target path")
+    return tuple(dict.fromkeys(paths)), "\n".join(additions)
+
+
 def _normalize_shell_or_subagent(
     tool: str,
     kind: str,
@@ -360,6 +419,12 @@ def parse(agent: str, event: str, raw: str) -> Event:
 
     data = _parse_raw_json(raw)
     tool, args = _extract_tool_call(data)
+    if (
+        agent == "codex"
+        and tool.startswith("mcp__")
+        and not isinstance(data.get("tool_input"), dict)
+    ):
+        raise PayloadError("Codex MCP tool_input must be a JSON object")
     session = _str(data.get("session_id")) or _str(data.get("conversationId"))
     cwd = _str(data.get("cwd")) or _str(args.get("Cwd")) or _first_workspace(data)
     raw_stop = data.get("stop_hook_active")
@@ -373,6 +438,11 @@ def parse(agent: str, event: str, raw: str) -> Event:
     content = "\n".join(_contents(args))
     command = _command(args)
     kind = _classify(tool, paths, command)
+    if agent == "codex":
+        kind = _CODEX_KINDS.get(tool, kind)
+        if tool == "apply_patch":
+            paths, content = _extract_apply_patch(_str(args.get("command")))
+            command = ""
     include_ignored = False
 
     if kind == "search":
@@ -382,6 +452,12 @@ def parse(agent: str, event: str, raw: str) -> Event:
     kind, content, subagent_type, model, action = _normalize_shell_or_subagent(
         tool, kind, args, command, content
     )
+
+    reasoning_effort = ""
+    if agent == "codex" and kind == "subagent":
+        subagent_type = subagent_type or _first_str(args, "agent_type", "role", "task_name")
+        subagent_type = subagent_type or "default"
+        reasoning_effort = _first_str(args, "reasoning_effort", "model_reasoning_effort")
 
     if event == "pre":
         _validate_pre_event(tool, kind, paths, command, subagent_type, action)
@@ -412,4 +488,5 @@ def parse(agent: str, event: str, raw: str) -> Event:
         load_reason=load_reason,
         compact_trigger=compact_trigger,
         session_source=session_source,
+        reasoning_effort=reasoning_effort,
     )

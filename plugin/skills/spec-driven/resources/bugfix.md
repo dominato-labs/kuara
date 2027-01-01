@@ -33,5 +33,5 @@
 
 ## Prevenção
 
-- Entrada `AP-NNN` no Registro de erros indicado no `AGENTS.md` (padrão `.agents/rules/anti-patterns.md`): <sim ou não, e motivo>
+- Entrada `AP-NNN` no Registro de erros indicado no `AGENTS.md` (padrão `.harness/project/anti-patterns.md`): <sim ou não, e motivo>
 - Sensor, regra ou teste adicional: <o que impede o retorno do defeito>

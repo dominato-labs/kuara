@@ -507,6 +507,7 @@ def test_derives_version_counts_and_excludes_contrib_packs(tmp_path: Path) -> No
     pyproject_project = cast(dict[str, object], pyproject["project"])
 
     assert project["version"] == pyproject_project["version"]
+    assert project["providers"] == ["Antigravity", "Claude Code", "OpenAI Codex"]
     assert install["runtime_dependencies"] == 0
 
     counts = _as_dict(payload["counts"])
@@ -518,7 +519,7 @@ def test_derives_version_counts_and_excludes_contrib_packs(tmp_path: Path) -> No
         "tiers": 3,
         "packs": 10,
         "tracks": 6,
-        "skills": 54,
+        "skills": 55,
     }
 
     playbook = _as_dict(payload["playbook"])
@@ -663,7 +664,7 @@ def test_check_catalog_detects_drift_and_tampered_sidecars(
     public_catalog.write_catalog(repo_a, locale="pt-BR")
     cat_a = repo_a / "contracts" / "catalog.pt-BR.json"
     cat_a.write_text(
-        cat_a.read_text(encoding="utf-8").replace('"0.18.1"', '"0.9.9"', 1),
+        cat_a.read_text(encoding="utf-8").replace('"0.19.0"', '"0.9.9"', 1),
         encoding="utf-8",
     )
     assert public_catalog.main(["--check", "--root", str(repo_a)]) == 1

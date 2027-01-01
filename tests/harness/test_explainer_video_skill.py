@@ -308,7 +308,7 @@ def test_qa_two_stages_forbidden_terms_and_owasp() -> None:
         "freezedetect",
         "silencedetect",
         "scdet=threshold=12.0",
-        "read_file",
+        "leitura de arquivos",
         "contact_sheet_4x3.png",
         "keyframe",
         "Teste Mudo",

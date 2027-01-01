@@ -13,10 +13,10 @@ Define como coordenar múltiplos repositórios em worktrees dedicadas mantendo *
 Recomendado para entregas com contratos cross-repo (`cross-repo-handoff`) e preservação estrita de *Prefix Caching*:
 
 1. **Sincronização de estado (`spec_sync.py`):** coordene produtor e consumidores com `python ../../../scripts/spec_sync.py init|update|dispatch|watch|parity|record-pr --transport antigravity`.
-2. **Hooks locais ativos:** confirme que `.agents/hooks.json` está ativo em cada worktree protegendo pré-escrita de segredos, edição em branch protegida e trava de confirmação de PR.
+2. **Hooks locais ativos:** confirme em cada worktree que os hooks do provedor ativo protegem segredos, branches protegidas e a confirmação de PR.
 3. **Abertura coordenada de PRs:** cada sessão abre apenas o PR do próprio repositório após passar `verify.py`, revisão independente e aprovação humana explícita pela trava `pr_confirmation`.
 
-## 3. Modo B — Orquestrador Multi-Worktree (`/swarm`)
+## 3. Modo B — Orquestrador Multi-Worktree no Google Antigravity (`/swarm`)
 
 Recomendado quando o coordenador despacha lotes independentes em múltiplos repositórios sem acoplamento de contrato em tempo real:
 

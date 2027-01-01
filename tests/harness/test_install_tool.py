@@ -318,3 +318,24 @@ def test_install_rejects_retired_openbot_dialect(
     assert code != 0
     assert list(target.iterdir()) == []
     assert "unsupported dialect" in capsys.readouterr().err
+
+
+def test_install_codex_and_guard_custom_codex_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _isolate_home(tmp_path, monkeypatch)
+    target = tmp_path / "project"
+    target.mkdir()
+    monkeypatch.setenv("CODEX_HOME", "  ")
+    assert install.main(["--agent", "codex", "--target", str(target)]) == 0
+    assert (target / ".codex" / "hooks.json").is_file()
+
+    actual_home = tmp_path / "actual-codex"
+    actual_home.mkdir()
+    link = tmp_path / "home" / "codex-link"
+    link.symlink_to(actual_home, target_is_directory=True)
+    monkeypatch.setenv("CODEX_HOME", "~/codex-link")
+
+    assert install.main(["--agent", "codex", "--target", str(actual_home)]) == 1
+    assert "global OpenAI Codex" in capsys.readouterr().err
+    assert list(actual_home.iterdir()) == []

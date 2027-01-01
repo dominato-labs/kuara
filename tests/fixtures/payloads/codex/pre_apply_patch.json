@@ -1,0 +1,14 @@
+{
+  "session_id": "thr_local_example",
+  "transcript_path": null,
+  "cwd": "/workspace/demo",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6-luna",
+  "permission_mode": "default",
+  "turn_id": "turn_example",
+  "tool_use_id": "call_example",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Update File: src/old.py\n*** Move to: src/new.py\n@@\n-OLD_VALUE = 1\n+NEW_VALUE = 2\n+++ b/src/new.py\n*** Add File: tests/example.py\n+def sample():\n+    return 2\n*** Delete File: src/obsolete.py\n*** End Patch"
+  }
+}

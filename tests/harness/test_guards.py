@@ -3851,3 +3851,68 @@ def test_new_runtime_modules_are_protected() -> None:
         assert rel_source in baseline_files
 
     assert "scripts/harness/fleet.py" in baseline_files
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".codex",
+        ".codex/config.toml",
+        ".codex/rules/kuara.rules",
+        ".codex/agents/researcher.toml",
+        ".harness/projection.json",
+        ".codex/instructions/core/security.md",
+        ".codex/instructions/packs/example.md",
+        ".codex/instructions/policies/release.md",
+    ],
+)
+def test_codex_project_direct_and_shell_writes_are_privileged(tmp_path: Path, path: str) -> None:
+    direct = Event("codex", "pre", "apply_patch", "write", paths=(path,))
+    shell = Event("codex", "pre", "Bash", "shell", command=f"mv {path} scratch")
+    assert guards.privileged_config(direct, root=tmp_path)
+    assert guards.privileged_config(shell, root=tmp_path)
+
+
+def test_codex_global_paths_include_resolved_aliases_and_shell_expansion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = tmp_path / "global-config"
+    actual.mkdir()
+    linked = tmp_path / "redirected"
+    linked.symlink_to(actual, target_is_directory=True)
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", "~/redirected")
+    direct = Event("claude", "pre", "Write", "write", paths=(str(actual / "config.toml"),))
+    shell = Event("claude", "pre", "Bash", "shell", command="echo x > ${CODEX_HOME}/config.toml")
+    assert guards.privileged_config(direct, root=project)
+    assert guards.privileged_config(shell, root=project)
+    default_path = Event("claude", "pre", "Write", "write", paths=("~/.codex/agents/demo.toml",))
+    assert guards.privileged_config(default_path, root=project)
+
+
+def test_codex_global_empty_variable_does_not_turn_project_into_protected_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", "   ")
+    event = Event("codex", "pre", "apply_patch", "write", paths=("docs/config.toml",))
+    assert guards.privileged_config(event, root=tmp_path) is None
+
+
+def test_codex_home_symlinked_child_remains_privileged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_dir = tmp_path / "custom-codex"
+    config_dir.mkdir()
+    alias = tmp_path / "codex-alias"
+    alias.symlink_to(config_dir, target_is_directory=True)
+    target = tmp_path / "external.toml"
+    target.touch()
+    child = config_dir / "config.toml"
+    child.symlink_to(target)
+    monkeypatch.setenv("CODEX_HOME", str(alias))
+    for path in (str(alias / child.name), str(child)):
+        event = Event("codex", "pre", "apply_patch", "write", paths=(path,))
+        assert guards.privileged_config(event, root=tmp_path)

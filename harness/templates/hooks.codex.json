@@ -1,0 +1,64 @@
+{
+  "description": "Kûara security guards and fast verification gates for OpenAI Codex",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "kuara hook pre --agent codex",
+            "timeout": 30,
+            "statusMessage": "Kûara: verificando guardas de segurança"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "kuara hook post --agent codex",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "kuara hook session-start --agent codex",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "kuara hook pre-compact --agent codex",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "kuara hook stop --agent codex",
+            "timeout": 300,
+            "statusMessage": "Kûara: executando verify --fast"
+          }
+        ]
+      }
+    ]
+  }
+}

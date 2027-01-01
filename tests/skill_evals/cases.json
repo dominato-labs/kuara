@@ -357,6 +357,26 @@
       "expected_signals": ["postgresql", "pgvector", "alembic", "skip locked"],
       "negative_signals": ["testes unitarios sem banco", "100% offline"]
     },
+    "openai-responses-api": {
+      "positive_prompts": [
+        "Integre OpenAI Responses API com Agents SDK, prompt caching no GPT-6.2 e respostas estruturadas.",
+        "Migre Threads e Runs da Assistants API para Responses API com compactação."
+      ],
+      "negative_prompts": [
+        "Implemente a Anthropic Messages API com Claude, adaptive thinking e tool use.",
+        "Configure hooks locais do Codex CLI e instale as skills deste repositório."
+      ],
+      "expected_signals": [
+        "responses api",
+        "agents sdk",
+        "prompt caching",
+        "assistants api"
+      ],
+      "negative_signals": [
+        "anthropic",
+        "codex cli"
+      ]
+    },
     "powerbi-pbip-tmdl": {
       "positive_prompts": [
         "Revise arquivos locais .pbip, .pbir e .tmdl com indentação por tab, Star Schema, DAX com VAR/RETURN e DIVIDE() e Modo Estático."

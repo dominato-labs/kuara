@@ -14,7 +14,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 > [!NOTE]
 > Todos os perfis incluem automaticamente o **Core Bundle** de `6` skills universais (`regime = core`), `4` regras core e `5` subagentes core (`researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor`).
-> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `54/54` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `22` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
+> **Conformidade AAIF / Orçamento de Contexto (`ADR-0009`):** `55/55` skills em PT-BR com `SKILL.md <= 5.000 B` LF (detalhes em `references/*.md`), polaridade negativa obrigatória no `description` e no corpo (`## Quando NÃO usar`), campo `compatibility:` (`<= 500` chars) nas `22` skills elegíveis e somatório de frontmatters ativos limitado a `<= 6.500 B` LF por perfil base e por diretório de skills no consumidor (`<alvo>/.agents/skills/` ou `<alvo>/.claude/skills/`).
 
 ---
 
@@ -37,7 +37,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | `data-engineering` | `data-engineering.md` | `medallion-lakeflow`, `spark-delta-optimization` | — | Gate: `spark-antipatterns` (AST PySpark/Delta/SQL em `.py`, `.ipynb`, `.sql`). |
 | `data-contracts` | `data-contracts.md` | `data-contracts-odcs`, `schema-drift-gatekeeper` | — | Gate: `data-contracts-sanity` (ODCS v3.x, referências em `<alvo>/contracts/` e digests `.sha256`). |
 | `api-contracts` | `api-contracts.md` | `json-schema-cross-repo`, `openapi-contract-first`, `cross-repo-handoff` | — | Gates: `contract-hashes` (sidecars `.sha256` normalizados em LF) e `openapi-lint` (`vacuum`, `oasdiff` e fallback `stdlib` OpenAPI). |
-| `ai-agents` | `ai-agents.md` | `anthropic-claude-api`, `mcp-governance`, `secure-rag-design`, `chatbot-context-memory`, `chatbot-agent-loop`, `chatbot-protocols-hitl`, `chatbot-evals-llmops` | — | Gate: `ai-agents-sanity` (`promptfoo` local + validação estática `stdlib` de schemas de tools/agentes); API Anthropic Claude, governança MCP, RAG seguro, *context engineering*, loop durável, protocolos MCP/AG-UI, CaMeL e evals `pass^k`. |
+| `ai-agents` | `ai-agents.md` | `anthropic-claude-api`, `openai-responses-api`, `mcp-governance`, `secure-rag-design`, `chatbot-context-memory`, `chatbot-agent-loop`, `chatbot-protocols-hitl`, `chatbot-evals-llmops` | — | Gate: `ai-agents-sanity` (`promptfoo` local + validação estática `stdlib` de schemas de tools/agentes); APIs OpenAI Responses e Anthropic Claude, governança MCP, RAG seguro, *context engineering*, loop durável, protocolos MCP/AG-UI, CaMeL e evals `pass^k`. |
 
 ### Core — Categoria `ci` (`1`)
 
@@ -62,7 +62,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 
 ---
 
-## Skills do Catálogo (`54` em `plugin/skills/`)
+## Skills do Catálogo (`55` em `plugin/skills/`)
 
 ### Regime `core` (`6` universais)
 
@@ -83,7 +83,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | `pr-impact-analysis` | `profile` | `2` | `review`, `spec-driven` | Análise de raio de impacto, contratos quebrados e riscos operacionais. |
 | `create-specialist` | `profile` | `3` | `repo-map`, `mcp-governance` | Criação padronizada de subagentes especialistas locais somente leitura (`.agents/agents/<dominio>-architect.md`). |
 
-### Regime `constellation` (`26`, vinculadas a packs)
+### Regime `constellation` (`27`, vinculadas a packs)
 
 | Skill | Regime | `min_profile` | `group` | `requires_skills` | Compõe com | Propósito |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -113,6 +113,7 @@ Fonte única de verdade: `harness/catalog.toml` (consultável em runtime por `sc
 | `conventional-commits-pr` | `constellation` | `1` | `release` | — | `git-worktree-flow`, `pr-impact-analysis`, `changelog-patch-notes` | Commits atômicos Conventional Commits 1.0.0 e PRs com impacto, evidência e rollback. |
 | `changelog-patch-notes` | `constellation` | `1` | `release` | — | `conventional-commits-pr`, `pr-impact-analysis`, `product-video-tutorial` | `CHANGELOG.md` Keep a Changelog + SemVer e Patch Notes factuais (`<= 3` entregas + `held_back`). |
 | `anthropic-claude-api` | `constellation` | `2` | `ai-agents` | — | `mcp-governance`, `secure-rag-design`, `resilience-patterns` | API da Anthropic (`/v1/messages`), SDKs, Prompt Caching, Adaptive/Extended Thinking, Tool Use e Batches. |
+| `openai-responses-api` | `constellation` | `2` | `ai-agents` | — | `mcp-governance`, `chatbot-context-memory`, `resilience-patterns` | OpenAI Responses API, Agents SDK, compactação, Prompt Caching, Structured Outputs, guardrails e MCP. |
 
 ### Regime `standalone` (`18`, avulsas via `--skills`)
 

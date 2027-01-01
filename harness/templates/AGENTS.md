@@ -1,11 +1,11 @@
 # AGENTS.md
 
-Contrato operacional autossuficiente e neutro para agentes de engenharia (**Google Antigravity** e **Claude Code**, inclusive times mistos via `--agent all`) neste repositório. Em consumidores Claude Code, `CLAUDE.md` importa diretamente este arquivo via `@AGENTS.md`.
-Este arquivo é um mapa enxuto (mantenha em até 150 linhas; limite rígido de 200). Detalhes vivem no Core Bundle local e nos packs em `.agents/rules/`, `.agents/agents/` e `.agents/skills/` (ou na pasta equivalente do provedor Claude Code quando habilitado via `--agent`).
+Contrato operacional autossuficiente e neutro para agentes de engenharia (Google Antigravity, Claude Code e OpenAI Codex, inclusive times mistos via `--agent all`) neste repositório. Em consumidores Claude Code, `CLAUDE.md` importa diretamente este arquivo via `@AGENTS.md`.
+Este arquivo é um mapa enxuto (até 150 linhas, limite de 200). Consulte o Core Bundle, os packs e as skills do provedor ativo.
 
 ## Projeto
 
-Ainda não preenchido. Antes de iniciar trabalho de feature, registre propósito, usuários e escopo em `.agents/rules/product.md` (ou acione a skill `harness-setup` a partir do repositório fonte `ai-harness`).
+Ainda não preenchido. Antes de iniciar trabalho de feature, registre propósito, usuários e escopo em `.harness/project/product.md` (ou acione a skill `harness-setup` a partir do repositório fonte `ai-harness`).
 
 ## Stack
 
@@ -13,7 +13,7 @@ Ainda não definida. Execute `harness-setup` para configurar `.harness/config.to
 
 ## Comandos
 
-Em sistemas Unix onde `python` apontar para Python 2 ou não existir, utilize `python3` nos comandos abaixo e em `.agents/hooks.json`.
+Em sistemas Unix onde `python` apontar para Python 2 ou não existir, utilize `python3` nos comandos abaixo.
 
 | Objetivo | Comando |
 | :--- | :--- |
@@ -29,15 +29,15 @@ Em sistemas Unix onde `python` apontar para Python 2 ou não existir, utilize `p
 
 ## Topologia do Repositório
 
-- `.agents/rules/`: Core Bundle (`security.md`, `ai-security.md`, `behavior.md`, `testing.md`), regras locais (`product.md`, `tech.md`, `structure.md`, `anti-patterns.md`) e regras de packs (máximo de `24000` bytes por arquivo).
-- `.agents/agents/`: 5 subagentes core (`researcher`, `planner`, `implementer`, `code-reviewer`, `security-auditor`) mais eventuais especialistas locais criados no repositório.
-- `.agents/skills/`: 6 skills de workflow do Core Bundle (`spec-fast-track`, `spec-driven`, `review`, `fix-bug`, `write-tests`, `git-worktree-flow`) e skills dos packs.
-- `.agents/hooks.json`: configuração de lifecycle hooks do Antigravity (`CWD = .agents/`, comandos sem aspas duplas).
+- `.harness/project/`: propósito, stack, estrutura e registro de erros mantidos pelo projeto.
+- Core Bundle do provedor ativo: quatro instruções (`security.md`, `ai-security.md`, `behavior.md`, `testing.md`), 5 subagentes core, especialistas locais declarados por provedor e seis skills de workflow.
+- OpenAI Codex: consulte primeiro `.codex/instructions/core/` e depois as instruções aplicáveis em `.codex/instructions/packs/` e `.codex/instructions/policies/`. Skills de projeto ficam no diretório .agents/skills, compartilhadas com Antigravity.
+- Claude Code: `CLAUDE.md` importa este contrato. Antigravity e Codex leem `AGENTS.md`.
 - `specs/<feature>/`: especificações `spec-driven` (`requirements.md`, `design.md`, `tasks.md`, `progress.md`).
 - `.harness/runtime/`: runtime `stdlib-only` de hooks, guardas e sensores determinísticos.
 - `.harness/core.toml` e `.harness/config.toml`: baseline de controles e configuração local do projeto.
 - `docs/context/<arquivo>.md`: contexto topológico sob demanda em repositórios de domínio rico (Perfil 3: catálogos, pipelines, integrações).
-- `contracts/<dominio>.*` ou `schemas/<dominio>.*`: contratos consumidos em produção (nunca dentro de `.agents/`).
+- `contracts/<dominio>.*` ou `schemas/<dominio>.*`: contratos consumidos em produção (fora dos diretórios de configuração de agentes).
 - `docs/adr/`: registros de decisões arquiteturais.
 
 ## Convenções Críticas
@@ -58,7 +58,7 @@ Em sistemas Unix onde `python` apontar para Python 2 ou não existir, utilize `p
 ## Fluxo de Trabalho
 
 1. **Tier 0 (Micro — 1–2 arquivos triviais):** edição direta + `python .harness/runtime/verify.py --fast` + inspeção do diff.
-2. **Tier 1 (Fast-Track — até 3–5 arquivos sem contrato/segurança):** plano curto inline (`spec-fast-track`, sem criar pasta de spec), delegação ao `researcher` em `flash` e ao `implementer` em `Gemini Helium (High)` (escala para `inherit` após 1 falha de gate), `python .harness/runtime/verify.py --fast` e `git diff --stat`.
+2. **Tier 1 (Fast-Track — até 3–5 arquivos sem contrato/segurança):** plano curto inline (`spec-fast-track`, sem criar pasta de spec), delegação ao `researcher` no tier `fast` e ao `implementer` no tier `balanced` (escala para `inherit` após 1 falha de gate), `python .harness/runtime/verify.py --fast` e `git diff --stat`.
 3. **Tier 2 (`spec-driven` completo):** feature, contrato, arquitetura, segurança ou `>5` arquivos seguem `specs/<feature>/` (`Specify -> Design -> Tasks -> Implement`), `python .harness/runtime/verify.py`, `git diff --stat` e auditoria (`review` / `code-reviewer`, mais `security-auditor` se sensível).
 4. **Bug:** skill `fix-bug`; o teste de regressão automatizado é escrito antes da correção e precisa reproduzir a falha; o bug não trivial vira entrada no Registro de erros.
 
@@ -70,8 +70,8 @@ Em sistemas Unix onde `python` apontar para Python 2 ou não existir, utilize `p
 
 ## Mapa de Conhecimento
 
-- **Camada Quente (`always_on`):** `AGENTS.md`, `.agents/rules/security.md`, `.agents/rules/ai-security.md`, `.agents/rules/product.md`, `.agents/rules/tech.md`, `.agents/rules/structure.md`.
-- **Camada Morna (`model_decision` / `glob`):** `.agents/rules/behavior.md`, `.agents/rules/testing.md`, regras de packs em `.agents/rules/` e skills em `.agents/skills/`.
-- **Camada Fria (sob demanda):** subagentes em `.agents/agents/`, `docs/context/<arquivo>.md` (quando Perfil 3) e decisões arquiteturais em `docs/adr/`.
-- **Registro de erros (sob demanda):** `.agents/rules/anti-patterns.md`; projeto com registro próprio troca este caminho.
+- **Camada Quente:** `AGENTS.md`, instruções de segurança do provedor e regras do projeto em `.harness/project/`.
+- **Camada Morna:** regras de comportamento e testes, packs ativos e skills.
+- **Camada Fria (sob demanda):** subagentes, `docs/context/<arquivo>.md` (Perfil 3) e decisões arquiteturais em `docs/adr/`.
+- **Registro de erros (sob demanda):** `.harness/project/anti-patterns.md`; projeto com registro próprio troca este caminho.
 - **Baseline de controles:** `.harness/core.toml` e `.harness/config.toml`.

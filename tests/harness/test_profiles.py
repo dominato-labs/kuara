@@ -582,6 +582,7 @@ def test_factored_pack_boundaries_and_cohesion() -> None:
     assert ai_agents.agents == ()
     assert ai_agents.skills == (
         "anthropic-claude-api",
+        "openai-responses-api",
         "mcp-governance",
         "secure-rag-design",
         "chatbot-context-memory",
@@ -589,7 +590,7 @@ def test_factored_pack_boundaries_and_cohesion() -> None:
         "chatbot-protocols-hitl",
         "chatbot-evals-llmops",
     )
-    assert len(ai_agents.skills) == len(set(ai_agents.skills)) == 7
+    assert len(ai_agents.skills) == len(set(ai_agents.skills)) == 8
     assert ai_agents.recommended_mcps == ("google-developer-knowledge",)
 
     research_pol = config.load_policy(config.REPO_ROOT, "research")
@@ -613,15 +614,15 @@ def test_all_packs_have_empty_agents_and_schema_keeps_optional_key() -> None:
         assert load(name).agents == (), f"pack `{name}` must have empty agents"
 
 
-def test_invariants_54_skills_10_guards_4_hooks_preserved() -> None:
+def test_invariants_55_skills_10_guards_4_hooks_preserved() -> None:
     import json
 
     import guards
 
     cat = config.load_catalog(config.REPO_ROOT)
-    assert len(cat.skills) == 54
+    assert len(cat.skills) == 55
     skill_dirs = [p for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()]
-    assert len(skill_dirs) == 54
+    assert len(skill_dirs) == 55
     core_cfg = config.parse(
         tomllib.loads((config.REPO_ROOT / "harness" / "core.toml").read_text(encoding="utf-8")),
         config_label="harness/core.toml",
@@ -660,6 +661,7 @@ def test_invariants_54_skills_10_guards_4_hooks_preserved() -> None:
             None,
             (
                 "anthropic-claude-api",
+                "openai-responses-api",
                 "mcp-governance",
                 "secure-rag-design",
                 "chatbot-context-memory",
@@ -766,7 +768,7 @@ def test_data_engineering_rule_points_to_data_skills() -> None:
         assert floor in text, f"data-engineering.md missing preserved floor `{floor}`"
 
 
-def test_ai_agents_rule_points_to_all_seven_pack_skills() -> None:
+def test_ai_agents_rule_points_to_all_eight_pack_skills() -> None:
     path = PACKS_DIR / "ai-agents" / "rules" / "ai-agents.md"
     assert len(path.read_bytes()) < MAX_RULE_BYTES
 
@@ -778,6 +780,7 @@ def test_ai_agents_rule_points_to_all_seven_pack_skills() -> None:
 
     for slug in (
         "anthropic-claude-api",
+        "openai-responses-api",
         "chatbot-context-memory",
         "chatbot-agent-loop",
         "chatbot-protocols-hitl",

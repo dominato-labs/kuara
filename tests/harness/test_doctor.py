@@ -425,8 +425,8 @@ def test_doctor_reports_version_0_7_0_and_exits_zero(
     monkeypatch.setenv("HOME", str(empty_home))
     monkeypatch.setenv("USERPROFILE", str(empty_home))
 
-    assert doctor.KIT_VERSION == "0.18.1"
-    assert doctor.check_version() == doctor.Check("kit-version", True, "kuara 0.18.1 (standalone)")
+    assert doctor.KIT_VERSION == "0.19.0"
+    assert doctor.check_version() == doctor.Check("kit-version", True, "kuara 0.19.0 (standalone)")
 
     repo = tmp_path / "repo"
     path = write_repo(repo)
@@ -436,8 +436,8 @@ def test_doctor_reports_version_0_7_0_and_exits_zero(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "0.18.1" in out
-    assert "[PASS] kit-version: kuara 0.18.1 (standalone)" in out
+    assert "0.19.0" in out
+    assert "[PASS] kit-version: kuara 0.19.0 (standalone)" in out
     assert "[PASS] core-bundle:" in out
     assert out.splitlines()[-1] == "DOCTOR PASSED"
 
@@ -1380,3 +1380,48 @@ def test_baseline_protected_files_do_not_hardcode_version() -> None:
             offenders.append(f"{rel_path}: literal current version {current_version}")
 
     assert offenders == [], f"Protected files contain hardcoded version(s): {offenders}"
+
+
+def test_doctor_codex_env_policy_and_hook_trust(tmp_path: Path) -> None:
+    target = tmp_path / "codex-project"
+    target.mkdir()
+    assert init.main(["--target", str(target), "--agent", "codex"]) == 0
+    settings = target / ".codex" / "config.toml"
+    settings.write_text("[shell_environment_policy]\nignore_default_excludes = true\n")
+    checks = by_name(
+        doctor.run_checks(
+            runner=FakeRunner(), which=only_uv, root=target, harness_root=doctor.REPO_ROOT
+        )
+    )
+
+    assert checks["codex-env-policy"].warn
+    assert "ignore_default_excludes" in checks["codex-env-policy"].detail
+    assert checks["codex-hook-trust"].warn
+    assert "/hooks" in checks["codex-hook-trust"].detail
+    assert checks["codex-execpolicy"].ok
+
+
+def test_doctor_codex_execpolicy_requires_valid_baseline_and_sync_hooks(tmp_path: Path) -> None:
+    assert init.main(["--target", str(tmp_path), "--agent", "codex"]) == 0
+    (tmp_path / ".harness/baseline.json").unlink()
+    settings = tmp_path / ".codex/config.toml"
+    settings.write_text("[features]\ncodex_hooks = false\n")
+    checks = by_name(
+        doctor.run_checks(
+            runner=FakeRunner(), which=only_uv, root=tmp_path, harness_root=doctor.REPO_ROOT
+        )
+    )
+    assert not checks["codex-execpolicy"].ok
+    assert "baseline" in checks["codex-execpolicy"].detail.lower()
+    assert not checks["codex-hook-trust"].ok
+
+
+def test_doctor_does_not_approve_asynchronous_codex_guard(tmp_path: Path) -> None:
+    assert init.main(["--target", str(tmp_path), "--agent", "codex"]) == 0
+    path = tmp_path / ".codex/hooks.json"
+    doc = json.loads(path.read_bytes())
+    doc["hooks"]["PreToolUse"][0]["hooks"][0]["async"] = True
+    path.write_text(json.dumps(doc))
+    check = doctor.check_hooks_file(tmp_path, provider="codex")
+    assert not check.ok
+    assert "synchronous" in check.detail
