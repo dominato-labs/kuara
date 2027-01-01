@@ -116,6 +116,45 @@ def _section_block(text: str, header: str) -> str:
     return ""
 
 
+def _extract_steps(job_text: str) -> list[str]:
+    """Split a job YAML mapping's `steps:` list into individual step text blocks."""
+    steps_block = _section_block(job_text, "steps:")
+    if not steps_block:
+        return []
+    lines = steps_block.splitlines()[1:]
+    steps: list[str] = []
+    current: list[str] = []
+    step_indent: int | None = None
+    for line in lines:
+        stripped = line.lstrip(" ")
+        if stripped.startswith("- "):
+            indent = len(line) - len(stripped)
+            if step_indent is None:
+                step_indent = indent
+            if indent == step_indent:
+                if current:
+                    steps.append("\n".join(current))
+                current = [line]
+                continue
+        if current:
+            current.append(line)
+    if current:
+        steps.append("\n".join(current))
+    return steps
+
+
+def _parse_simple_mapping(block: str) -> dict[str, str]:
+    """Parse indented `key: value` lines inside a YAML mapping block (skipping header)."""
+    mapping: dict[str, str] = {}
+    for line in block.splitlines()[1:]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or ":" not in stripped:
+            continue
+        key, value = stripped.split(":", 1)
+        mapping[key.strip()] = value.strip()
+    return mapping
+
+
 WORKFLOW_CASES = [
     pytest.param(RELEASE_WORKFLOW_PATH, id="repo-workflow"),
     pytest.param(RELEASE_TEMPLATE_PATH, id="pack-template"),
@@ -186,8 +225,22 @@ def test_release_workflow_no_expr_in_run_and_no_secrets(workflow_path: Path) -> 
         for line in block.splitlines():
             assert EXPR_OPEN not in line, f"expression found inside run block: {line}"
 
-    assert "secrets." not in text
-    assert f"GH_TOKEN: {EXPR_OPEN} github.token {EXPR_CLOSE}" in text
+    release_job = _section_block(_section_block(text, "jobs:"), "release:")
+    assert release_job, "missing `release` job"
+    assert "secrets." not in release_job
+    assert f"GH_TOKEN: {EXPR_OPEN} github.token {EXPR_CLOSE}" in release_job
+
+    if workflow_path == RELEASE_TEMPLATE_PATH:
+        assert "secrets." not in text
+    else:
+        secret_refs = re.findall(r"\bsecrets\.[A-Za-z0-9_.-]+", text)
+        assert secret_refs == ["secrets.CATALOG_SYNC_APP_PRIVATE_KEY"]
+        dispatch_job = _section_block(_section_block(text, "jobs:"), "dispatch-catalog-sync:")
+        assert dispatch_job, "missing `dispatch-catalog-sync` job"
+        assert re.findall(r"\bsecrets\.[A-Za-z0-9_.-]+", dispatch_job) == [
+            "secrets.CATALOG_SYNC_APP_PRIVATE_KEY"
+        ]
+
     assert f"{EXPR_OPEN} github.repository {EXPR_CLOSE}" not in text
     assert f"{EXPR_OPEN} github.sha {EXPR_CLOSE}" not in text
     script = "\n".join(run_blocks)
@@ -277,6 +330,171 @@ def test_release_template_defaults_and_opt_in_header() -> None:
     assert 'RELEASE_DEFAULT_DRAFT: "false"' in text
     assert '"$RELEASE_NOTES_SCRIPT"' in text
     assert "RELEASE_DEFAULT_DRAFT" in "\n".join(_extract_run_blocks(text))
+
+
+def test_release_job_declares_outputs_and_blocks_draft_or_existing() -> None:
+    text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+    release_job = _section_block(_section_block(text, "jobs:"), "release:")
+    assert release_job, "missing `release` job"
+
+    outputs = _parse_simple_mapping(_section_block(release_job, "outputs:"))
+    assert outputs == {
+        "published": f"{EXPR_OPEN} steps.publish.outputs.published {EXPR_CLOSE}",
+        "tag": f"{EXPR_OPEN} steps.publish.outputs.tag {EXPR_CLOSE}",
+        "version": f"{EXPR_OPEN} steps.notes.outputs.version {EXPR_CLOSE}",
+        "commit_sha": f"{EXPR_OPEN} steps.publish.outputs.commit_sha {EXPR_CLOSE}",
+    }
+
+    publish_steps = [
+        step
+        for step in _extract_steps(release_job)
+        if re.search(r"(?m)^\s+id:\s*publish\s*$", step)
+    ]
+    assert len(publish_steps) == 1, "expected exactly one step with `id: publish`"
+    publish_runs = _extract_run_blocks(publish_steps[0])
+    assert len(publish_runs) == 1
+    script = publish_runs[0]
+
+    existing_match = re.search(r'(?ms)if \[ -n "\$\{existing\}" \]; then\n(.*?)\nfi', script)
+    assert existing_match is not None, "missing existing-release guard"
+    existing_branch = existing_match.group(1)
+    assert '>> "$GITHUB_OUTPUT"' in existing_branch
+    for entry in ("published=false", "tag=${tag}", "commit_sha=${GITHUB_SHA}"):
+        assert entry in existing_branch
+    assert existing_branch.find("published=false") < existing_branch.find("exit 0")
+
+    idx_create = script.find("gh release create")
+    assert idx_create >= 0
+    post_create = script[idx_create:]
+    assert '[ "${DRAFT}" = "true" ]' in post_create
+    assert "published=false" in post_create
+    assert "published=true" in post_create
+    assert post_create.find("published=false") < post_create.find("published=true")
+    assert "tag=${tag}" in post_create
+    assert "commit_sha=${GITHUB_SHA}" in post_create
+    assert '>> "$GITHUB_OUTPUT"' in post_create
+
+
+def test_dispatch_catalog_sync_job_security_invariants() -> None:
+    text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+    dispatch_job = _section_block(_section_block(text, "jobs:"), "dispatch-catalog-sync:")
+    assert dispatch_job, "missing `dispatch-catalog-sync` job"
+
+    job_lines = [line.strip() for line in dispatch_job.splitlines()]
+    expected_if = (
+        "if: github.ref == 'refs/heads/main'"
+        " && github.repository == 'dominato-labs/kuara'"
+        " && needs.release.outputs.published == 'true'"
+    )
+    assert "needs: release" in job_lines
+    assert expected_if in job_lines
+    assert "runs-on: ubuntu-24.04" in job_lines
+    assert "timeout-minutes: 5" in job_lines
+    assert "environment: catalog-dispatch" in job_lines
+
+    perms = _section_block(dispatch_job, "permissions:")
+    assert _parse_simple_mapping(perms) == {"contents": "read"}
+    assert "actions/checkout" not in dispatch_job
+
+    steps = _extract_steps(dispatch_job)
+    assert len(steps) == 3
+
+    warn_step = steps[0]
+    assert "if: vars.CATALOG_SYNC_APP_ID == ''" in [ln.strip() for ln in warn_step.splitlines()]
+    warn_run = "\n".join(_extract_run_blocks(warn_step))
+    assert "::warning::" in warn_run
+    assert "exit 0" in warn_run
+
+    token_step = steps[1]
+    token_lines = [ln.strip() for ln in token_step.splitlines()]
+    assert "id: app_token" in token_lines
+    assert (
+        "if: vars.CATALOG_SYNC_APP_ID != '' && !contains(needs.release.outputs.version, '-')"
+        in token_lines
+    )
+    assert "uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" in [
+        ln.split("#", 1)[0].strip() for ln in token_lines
+    ]
+    token_with = _parse_simple_mapping(_section_block(token_step, "with:"))
+    assert token_with == {
+        "app-id": f"{EXPR_OPEN} vars.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
+        "private-key": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_PRIVATE_KEY {EXPR_CLOSE}",
+        "owner": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER || 'dominato-labs' {EXPR_CLOSE}",
+        "repositories": (
+            f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO || 'kuara-landing' {EXPR_CLOSE}"
+        ),
+        "permission-contents": "write",
+    }
+
+
+def test_dispatch_catalog_sync_validation_and_payload() -> None:
+    text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+    dispatch_job = _section_block(_section_block(text, "jobs:"), "dispatch-catalog-sync:")
+    assert dispatch_job, "missing `dispatch-catalog-sync` job"
+
+    steps = _extract_steps(dispatch_job)
+    assert len(steps) == 3
+    dispatch_step = steps[2]
+    assert "if: vars.CATALOG_SYNC_APP_ID != ''" in [ln.strip() for ln in dispatch_step.splitlines()]
+
+    env_map = _parse_simple_mapping(_section_block(dispatch_step, "env:"))
+    assert env_map == {
+        "GH_TOKEN": f"{EXPR_OPEN} steps.app_token.outputs.token {EXPR_CLOSE}",
+        "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
+        "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
+        "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
+        "TARGET_OWNER": (
+            f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER || 'dominato-labs' {EXPR_CLOSE}"
+        ),
+        "TARGET_REPO": (
+            f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO || 'kuara-landing' {EXPR_CLOSE}"
+        ),
+    }
+
+    run_blocks = _extract_run_blocks(dispatch_step)
+    assert len(run_blocks) == 1
+    script = run_blocks[0]
+    assert EXPR_OPEN not in script
+    assert "set -euo pipefail" in script
+
+    idx_prerelease = script.find("*-*")
+    idx_token_check = script.find('[ -n "${GH_TOKEN}" ]')
+    idx_api = script.find("gh api")
+    assert idx_prerelease >= 0
+    assert idx_token_check >= 0
+    assert idx_api >= 0
+    assert idx_prerelease < idx_token_check < idx_api
+    prerelease_segment = script[idx_prerelease:idx_token_check]
+    assert "::warning::" in prerelease_segment
+    assert "exit 0" in prerelease_segment
+
+    assert r"^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$" in script
+    assert "^[0-9a-f]{40}$" in script
+    assert "^[A-Za-z0-9_.-]+$" in script
+    assert '*".."*' in script
+    assert '"." | ".."' in script or ("'.'" in script and "'..'" in script)
+    assert '[ "${TAG}" = "v${VERSION}" ]' in script
+
+    expected_payload = (
+        'jq -n --arg tag "$TAG" --arg version "$VERSION" --arg commit_sha "$COMMIT_SHA"'
+        ' \'{event_type: "kuara-catalog-release",'
+        " client_payload: {tag: $tag, version: $version, commit_sha: $commit_sha}}'"
+        ' | gh api "repos/${TARGET_OWNER}/${TARGET_REPO}/dispatches" --method POST --input -'
+    )
+    normalized_script = " ".join(script.split())
+    assert expected_payload in normalized_script
+
+
+def test_pack_template_stays_agnostic_without_catalog_dispatch() -> None:
+    text = RELEASE_TEMPLATE_PATH.read_text(encoding="utf-8")
+    for forbidden in (
+        "dispatch-catalog-sync",
+        "kuara-landing",
+        "catalog-dispatch",
+        "CATALOG_SYNC_",
+        "create-github-app-token",
+    ):
+        assert forbidden not in text, f"unexpected coupling token in pack template: {forbidden}"
 
 
 @pytest.mark.parametrize(
