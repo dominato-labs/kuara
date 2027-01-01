@@ -14,10 +14,10 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
 - **Worktree / Branch:** `wt-catalog-sync-dispatch` (`chore/catalog-sync-dispatch`)
-- **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`) e Tarefa 1 (`.github/workflows/release.yml` + testes estáticos)
-- **Em andamento:** Tarefa 2 (`docs/adr/0020-cross-repo-catalog-sync-dispatch.md` + teste documental)
+- **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`), Tarefa 1 (`release.yml` + testes) e Tarefa 2 (`ADR-0020`)
+- **Em andamento:** Tarefa 3 (`verify.py` completo e auditorias independentes)
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** concluir a Tarefa 2 com `verify.py --fast` verde, registrar commit e avançar para a Tarefa 3 (`verify.py` completo + auditorias independentes)
+- **Próximo passo:** executar `verify.py` completo, revisar `git diff --stat origin/main` e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor`
 
 ## Gates
 

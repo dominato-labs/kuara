@@ -23,6 +23,7 @@ GITHUB_RULE_PATH = config.REPO_ROOT / "harness" / "packs" / "github" / "rules" /
 RELEASE_CRAFT_RULE_PATH = (
     config.REPO_ROOT / "harness" / "policies" / "release" / "rules" / "release-craft.md"
 )
+ADR_0020_PATH = config.REPO_ROOT / "docs" / "adr" / "0020-cross-repo-catalog-sync-dispatch.md"
 
 # Built at runtime so this test never embeds literal double opening braces (LEAK_TERMS).
 EXPR_OPEN = "$" + "{" + "{"
@@ -522,3 +523,40 @@ def test_release_docs_cover_template_draft_and_token_limits(doc_path: Path) -> N
     assert "RELEASE_DEFAULT_DRAFT" in text
     assert "só força rascunho" in text
     assert "refs/heads/main" in text
+
+
+def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
+    assert ADR_0020_PATH.is_file(), f"missing ADR: {ADR_0020_PATH}"
+    text = ADR_0020_PATH.read_text(encoding="utf-8")
+    lowered = text.lower()
+
+    for heading_or_meta in (
+        "# ADR-0020:",
+        "- Date: 2027-01-01",
+        "- Status: Accepted",
+        "## Context",
+        "## Decision",
+        "## Consequences",
+    ):
+        assert heading_or_meta in text, f"missing required ADR section/meta: {heading_or_meta}"
+
+    for token in (
+        "kuara-catalog-release",
+        "dispatch-catalog-sync",
+        "catalog-dispatch",
+        "dominato-catalog-sync",
+        "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
+        "dominato-labs/kuara-landing",
+        "github.repository == 'dominato-labs/kuara'",
+        "harness/packs/github/templates/workflows/release.yml",
+        "tests/harness/test_workflows.py",
+        "permission-contents: write",
+        "contents: write",
+        "with:",
+    ):
+        assert token in text, f"missing required ADR detail: {token}"
+
+    assert "draft" in lowered
+    assert "pré-release" in lowered or "prerelease" in lowered
+    assert "fork" in lowered
+    assert "{" + "{" not in text, "ADR must not contain literal double opening braces"

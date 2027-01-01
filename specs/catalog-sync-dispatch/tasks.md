@@ -14,14 +14,14 @@ A implementação está fatiada em três tarefas verticais sequenciais na worktr
   - Atualizar `.github/workflows/release.yml` conforme o design, mantendo `harness/packs/github/templates/workflows/release.yml` intocado.
   - _Demo: `uv run pytest tests/harness/test_workflows.py tests/harness/test_release_workflow.py -q && uv run python scripts/harness/verify.py --fast`_
 
-- [-] 2. Registro arquitetural `ADR-0020` e verificação documental
+- [x] 2. Registro arquitetural `ADR-0020` e verificação documental
   - _Requisitos: 4.1, 4.4_
   - _Depende de: 1_
   - Escrever primeiro teste determinístico em `tests/harness/test_release_workflow.py` exigindo `docs/adr/0020-cross-repo-catalog-sync-dispatch.md` com cobertura do contrato `kuara-catalog-release`, do modelo de segurança do GitHub App + Environment `catalog-dispatch`, da filtragem de drafts/pré-releases/forks, da fronteira com o template do pack `github` e da evolução de `tests/harness/test_workflows.py` (deve falhar antes de criar o ADR).
   - Criar `docs/adr/0020-cross-repo-catalog-sync-dispatch.md` seguindo o padrão dos ADRs existentes e as regras de higiene OSS (`repo-oss-hygiene`) e referências válidas (`check_structure.py`).
   - _Demo: `uv run pytest tests/harness/test_release_workflow.py -q && uv run python scripts/harness/verify.py --fast`_
 
-- [ ] 3. Verificação completa (`verify.py`) e auditorias independentes (`code-reviewer` + `security-auditor`)
+- [-] 3. Verificação completa (`verify.py`) e auditorias independentes (`code-reviewer` + `security-auditor`)
   - _Requisitos: 1.4, 3.1, 3.2, 4.2, 4.3, 4.4_
   - _Depende de: 2_
   - Executar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`, incluindo `release-version-bump` e `repo-oss-hygiene`), inspecionar `git diff --stat origin/main` confirmando zero alterações fora de `.github/workflows/release.yml`, `docs/adr/0020-cross-repo-catalog-sync-dispatch.md`, `specs/catalog-sync-dispatch/*` e `tests/harness/test_*workflow*.py`, e obter `VEREDITO: PASS` independente de `code-reviewer` e `security-auditor`.
