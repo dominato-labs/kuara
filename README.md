@@ -31,7 +31,7 @@ O **Kûara** (`kuara`) transforma qualquer repositório em um ambiente seguro e 
 
 | Superfície | Origem no repo | Onde atua | O que entrega |
 | :--- | :--- | :--- | :--- |
-| **Kit Local (standalone)** | `scripts/harness/` + `harness/` + `plugin/` | Cada repositório alvo, via `kuara init` / `cli.py init` | Core Bundle e packs em `<alvo>/.agents/`, `<alvo>/.claude/` e `<alvo>/.codex/` conforme os provedores ativos, hooks, baseline `<alvo>/.harness/core.toml`, `<alvo>/.harness/runtime/` (`check_tamper.py` + `<alvo>/.harness/baseline.json`, `verify.py`) e config `<alvo>/.harness/config.toml`. |
+| **Kit Local (standalone)** | `scripts/harness/` + `harness/` + `plugin/` | Cada repositório alvo, via `kuara init` / `cli.py init` | Core Bundle e packs em `<alvo>/.agents/`, `<alvo>/.claude/` e `<alvo>/.codex/` conforme os provedores ativos, hooks, baseline `<alvo>/.harness/baseline.json` e config `<alvo>/.harness/config.toml`. Com `--vendored`, inclui `<alvo>/.harness/core.toml` e `<alvo>/.harness/runtime/`. |
 | **Plugin Distribuível** | `plugin/` | Catálogo de plugin (`kuara`) | Catálogo completo: regras universais, `55 skills`, `5 subagentes` e scripts auxiliares (`check_secrets.py`, `validate_spec.py`, `pr_via_rest_api.py`). **Não** injeta `hooks.json` nem altera `mcp_config.json`. |
 
 ### Core Bundle (projetado em todo repositório)
@@ -85,9 +85,9 @@ kuara init --target <caminho-do-projeto> --agent all --profile 2 --packs python 
 kuara init --target <caminho-do-projeto> --agent antigravity --profile 2 --packs python,web-bff --skills verify-app
 ```
 
-No destino (`<alvo>`), a infraestrutura fica consolidada em `<alvo>/.harness/` (`<alvo>/.harness/config.toml`, `<alvo>/.harness/core.toml`, `<alvo>/.harness/baseline.json`, `<alvo>/.harness/runtime/`). Após a instalação, execute `python .harness/runtime/doctor.py` e `python .harness/runtime/verify.py` (ou `kuara doctor` / `kuara verify`).
+No destino (`<alvo>`), a infraestrutura fica em `<alvo>/.harness/`. No modo padrão, instale `kuara` de forma persistente no `PATH` do cliente e valide com `kuara doctor` e `kuara verify`. Com `--vendored`, mantenha Python 3.11 ou superior disponível como `python` no `PATH` do cliente e valide com `python .harness/runtime/doctor.py` e `python .harness/runtime/verify.py`.
 
-Para adotar no Codex, selecione `--agent codex` e revise a confiança dos hooks do projeto no comando `/hooks` do cliente. O marketplace do Codex usa `.agents/plugins/marketplace.json` para localizar o catálogo em `plugin/`. Para instalar também as regras de execução e os hooks do projeto, use `kuara init`.
+Para adotar no Codex, selecione `--agent codex`. Depois de validar a instalação, revise a confiança dos hooks do projeto no comando `/hooks` do cliente. O marketplace do Codex usa `.agents/plugins/marketplace.json` para localizar o catálogo em `plugin/`. Para instalar também as regras de execução e os hooks do projeto, use `kuara init`.
 
 ### 2. Desenvolver e verificar dentro deste repositório
 
