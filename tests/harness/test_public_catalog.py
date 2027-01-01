@@ -507,6 +507,7 @@ def test_derives_version_counts_and_excludes_contrib_packs(tmp_path: Path) -> No
     pyproject_project = cast(dict[str, object], pyproject["project"])
 
     assert project["version"] == pyproject_project["version"]
+    assert project["providers"] == ["Antigravity", "Claude Code", "OpenAI Codex"]
     assert install["runtime_dependencies"] == 0
 
     counts = _as_dict(payload["counts"])

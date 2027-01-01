@@ -3,7 +3,7 @@
 
 [project]
 display_name = "Kûara"
-providers = ["Antigravity", "Claude Code"]
+providers = ["Antigravity", "Claude Code", "OpenAI Codex"]
 quick_command = "uvx kuara init"
 
 # --- Tiers (3) ---

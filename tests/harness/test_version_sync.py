@@ -113,6 +113,7 @@ def test_install_with_agent_exists_and_covers_1_prompt_setup() -> None:
         "tools/install.py",
         "antigravity",
         "claude",
+        "--agent codex",
     ):
         assert token in guide_text, f"INSTALL_WITH_AGENT.md misses {token}"
     assert "openbot" not in guide_text.lower()
