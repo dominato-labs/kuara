@@ -4,7 +4,7 @@ Use estes moldes apenas quando o repositório for classificado como **Perfil 3 �
 
 ---
 
-## Template 1 — Regra de Subdomínio/Camada (`trigger: glob`) em `.agents/rules/<camada>.md`
+## Template 1 — Regra de Subdomínio/Camada no Google Antigravity (`trigger: glob`) em `.agents/rules/<camada>.md`
 
 Crie apenas para camadas ou subdomínios com invariantes próprias que não devem carregar quando o agente trabalha em outros módulos (**Camada Morna**). Mantenha abaixo de `24000` bytes.
 
@@ -37,7 +37,7 @@ description: "Invariantes e contratos especificos da camada ou subdominio <camad
 
 ## Template 2 — Resumo de Pipelines / Mapa de Domínio (`docs/context/pipeline-summary.md`)
 
-**Camada Fria (leitura sob demanda via `read_file`).** Indexe no `AGENTS.md` indicando ao agente ler antes de criar ou alterar fluxos de dados.
+**Camada Fria (leitura sob demanda via leitura de arquivos).** Indexe no `AGENTS.md` indicando ao agente ler antes de criar ou alterar fluxos de dados.
 
 ```markdown
 # Resumo de Pipelines e Fluxos de Domínio
@@ -89,9 +89,9 @@ Ao adotar o padrão do `ai-harness` em um repositório que já acumulou arquivos
 
 | Origem Legada | Destino Canônico (`ai-harness`) | Camada / Trigger | Regra de Higienização |
 | :--- | :--- | :--- | :--- |
-| `memory/tech-stack.md` | `.agents/rules/tech.md` | Camada Quente (`always_on`) | Enxugar para linguagens, versões fixadas e gerenciador de pacotes (`<= 80` linhas) |
-| `memory/architecture-decisions.md` | `docs/adr/NNNN-<titulo>.md` | Camada Fria (`read_file`) | Quebrar decisões históricas em ADRs individuais ou consolidar histórico congelado |
-| `knowledge/mistakes.md` | Manter: o próprio arquivo. Adotar: `.agents/rules/anti-patterns.md` | Camada Morna (`model_decision`) | Duas opções de `M-06` em `resources/adocao.md`. Manter: `[init] skip_templates = ["anti-patterns"]` e ponteiro no `AGENTS.md`, sem converter o formato. Adotar: converter as entradas para o formato `AP-NNN` (`Sintoma / Causa raiz / Correção / Prevenção`) só quando o humano escolhe adotar `anti-patterns.md` |
-| `context/<topologia>.md` | `docs/context/<topologia>.md` | Camada Fria (`read_file`) | Indexar na seção `## Mapa de Conhecimento` do `AGENTS.md` com critério explícito de consulta |
+| `memory/tech-stack.md` | `.harness/project/tech.md` | Camada Quente (`always_on`) | Enxugar para linguagens, versões fixadas e gerenciador de pacotes (`<= 80` linhas) |
+| `memory/architecture-decisions.md` | `docs/adr/NNNN-<titulo>.md` | Camada Fria (leitura de arquivos) | Quebrar decisões históricas em ADRs individuais ou consolidar histórico congelado |
+| `knowledge/mistakes.md` | Manter: o próprio arquivo. Adotar: `.harness/project/anti-patterns.md` | Camada Morna (`model_decision`) | Duas opções de `M-06` em `resources/adocao.md`. Manter: `[init] skip_templates = ["anti-patterns"]` e ponteiro no `AGENTS.md`, sem converter o formato. Adotar: converter as entradas para o formato `AP-NNN` (`Sintoma / Causa raiz / Correção / Prevenção`) só quando o humano escolhe adotar `anti-patterns.md` |
+| `context/<topologia>.md` | `docs/context/<topologia>.md` | Camada Fria (leitura de arquivos) | Indexar na seção `## Mapa de Conhecimento` do `AGENTS.md` com critério explícito de consulta |
 | Regras locais de subdomínio/camada | `.agents/rules/<camada>.md` | Camada Morna (`trigger: glob`) | Declarar `globs` estrito (ex.: `"src/silver/**"`) e manter abaixo de `24000` bytes |
 | Contratos/ontologias lidos em produção | `contracts/<dominio>.*` ou `schemas/<dominio>.*` | Artefato de código / runtime | Remover imediatamente de pastas de governança de agente para evitar quebra em produção |

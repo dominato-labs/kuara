@@ -26,7 +26,7 @@ Percorra a base sempre do geral para o atômico, parando assim que responder à 
 
 3. **Camada 3 — Notas Atômicas Candidatas:**
    - Abra apenas as 2 a 5 notas com maior densidade de sinal para a pergunta atual.
-   - Se a nota exceder ~150 linhas, leia apenas as seções localizadas via `StartLine`/`EndLine` a partir da busca por palavra-chave.
+   - Se a nota exceder ~150 linhas, leia apenas as seções localizadas via faixas de linhas a partir da busca por palavra-chave.
 
 4. **Camada 4 — Evidência e Síntese Rastreada:**
    - Extraia os trechos concretos citando `caminho/arquivo.md:linha` ou seção exata.
@@ -34,7 +34,7 @@ Percorra a base sempre do geral para o atômico, parando assim que responder à 
 
 ## Otimização por Subagentes
 
-- Ao pesquisar múltiplos domínios independentes em paralelo, lance um subagente `researcher` por domínio com `Model="flash"` (ou `"flash_lite"` para triagem de índices) passando um orçamento explícito de saída.
+- Ao pesquisar múltiplos domínios independentes em paralelo, lance um subagente `researcher` por domínio com o tier `fast` passando um orçamento explícito de saída.
 - Cada subagente devolve apenas o recorte sintetizado do seu domínio; o coordenador consolida sem carregar as notas originais no contexto principal.
 
 ## Segurança na Recuperação

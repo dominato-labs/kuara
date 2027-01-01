@@ -70,6 +70,13 @@ def test_plugin_shared_scripts_materialized_in_wheel_and_sdist(tmp_path: Path) -
             assert member is not None
             assert member.read() == canonical_bytes
 
+        codex_manifest = "plugin/.codex-plugin/plugin.json"
+        expected_manifest = (ROOT / codex_manifest).read_bytes()
+        assert zf.read(f"kuara/_kit/{codex_manifest}") == expected_manifest
+        manifest_member = tf.extractfile(f"{prefix}{codex_manifest}")
+        assert manifest_member is not None
+        assert manifest_member.read() == expected_manifest
+
         wheel_names = set(zf.namelist())
         tar_names = set(tf.getnames())
         for helper in PLUGIN_HELPER_SCRIPTS:
@@ -87,12 +94,13 @@ def test_plugin_ships_only_the_shared_scripts() -> None:
     assert in_skills == []
 
 
-def test_plugin_has_no_mcp_hooks_or_other_ide_files() -> None:
+def test_plugin_ships_only_one_native_marketplace_manifest() -> None:
     files = [p.relative_to(PLUGIN).as_posix() for p in PLUGIN.rglob("*") if p.is_file()]
 
     assert not [f for f in files if "mcp" in Path(f).name.lower()]
     assert "hooks.json" not in {Path(f).name for f in files}
-    assert not [f for f in files if any(part in f for part in (".claude", ".kiro", ".codex"))]
+    ide_files = [f for f in files if any(part in f for part in (".claude", ".kiro", ".codex"))]
+    assert ide_files == [".codex-plugin/plugin.json"]
 
 
 def test_plugin_manifest_declares_the_kuara_plugin() -> None:

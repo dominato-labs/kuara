@@ -41,15 +41,16 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import cast
 
 import cli
 import config
+import dialect
 import payload
 from config import ConfigError
+from dialect import HookResponse as Response
 from payload import Event, PayloadError
 
 _NATIVE_PATH: type[Path] = type(Path())
@@ -179,36 +180,14 @@ UNREADABLE_HINT = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class Response:
-    code: int
-    stdout: str = ""
-    stderr: str = ""
-
-
 def block(reason: str, *, agent: str = "antigravity") -> Response:
-    """Provider-native deny contract; defaults to Antigravity JSON so typos still fail closed."""
-    if agent == "claude":
-        return Response(2, stderr=reason)
-    return Response(0, json.dumps({"decision": "deny", "reason": reason}))
+    """Provider-native deny contract; defaults to Antigravity for malformed invocations."""
+    return dialect.hook_protocol(agent).block(reason)
 
 
 def ask(reason: str, *, agent: str = "antigravity") -> Response:
-    """Provider-native confirmation contract for gated actions such as PR creation."""
-    if agent == "claude":
-        return Response(
-            0,
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "ask",
-                        "permissionDecisionReason": reason,
-                    }
-                }
-            ),
-        )
-    return Response(0, json.dumps({"decision": "force_ask", "reason": reason}))
+    """Provider-native confirmation or a blocking response for gated actions."""
+    return dialect.hook_protocol(agent).ask(reason)
 
 
 def handle_pre(
@@ -873,29 +852,25 @@ def handle_stop(
     has_changes_fn: HasChangesFn = default_has_changes,
     session_mutated: bool = True,
 ) -> Response:
-    is_claude = event.agent == "claude"
+    protocol = dialect.hook_protocol(event.agent)
     counter = _counter_file(state_dir, event.session_id)
-    if is_claude and event.continuation_active is False and event.fully_idle:
+    if protocol.resets_stop_counter and not event.continuation_active and event.fully_idle:
         _write_count(counter, 0)
     tamper_reason = tamper_fn()
     if tamper_reason:
         _write_count(counter, 0)
-        if is_claude:
-            return Response(0, stderr=tamper_reason)
-        return Response(
-            0, json.dumps({"decision": "stop", "reason": tamper_reason}), stderr=tamper_reason
-        )
+        return protocol.stop(tamper_reason)
     if event.termination_reason in TERMINAL_REASONS:
         _write_count(counter, 0)
-        return Response(0) if is_claude else Response(0, json.dumps({"decision": "stop"}))
+        return protocol.stop()
     if not event.fully_idle:
-        return Response(0) if is_claude else Response(0, json.dumps({"decision": "stop"}))
+        return protocol.stop()
     if not session_mutated:
         _write_count(counter, 0)
-        return Response(0) if is_claude else Response(0, json.dumps({"decision": "stop"}))
+        return protocol.stop()
     if not has_changes_fn():
         _write_count(counter, 0)
-        return Response(0) if is_claude else Response(0, json.dumps({"decision": "stop"}))
+        return protocol.stop()
 
     count = _read_count(counter)
     ok, report = verify_fn()
@@ -903,40 +878,31 @@ def handle_stop(
         _write_count(counter, 0)
         if event.session_id:
             _clear_flag(_flag_file(state_dir, "mutated", event.session_id))
-        return Response(0) if is_claude else Response(0, json.dumps({"decision": "stop"}))
+        return protocol.stop()
 
     max_attempts = 1 if report.startswith("HARNESS CONFIG INVALID:") else MAX_CONTINUATIONS
     count += 1
     if count > max_attempts:
         # Keep count above cap until verify passes so IDE runs never restart the cycle forever.
         _write_count(counter, count)
-        if is_claude:
-            message = (
-                f"Harness: `verify --fast` still fails; gave up after {max_attempts} automatic "
-                f"attempts (continuation limit reached). Report the failure to the human instead "
-                f"of claiming done.\n{report}"
-            )
-            return Response(0, stderr=message)
-        message = (
-            f"Harness: `verify --fast` still fails; gave up after {max_attempts} automatic "
-            f"attempts. Report the failure to the human instead of claiming done.\n{report}"
-        )
-        return Response(0, json.dumps({"decision": "stop", "reason": message}), message)
+        return protocol.exhausted(report if protocol.includes_stop_report else "", max_attempts)
 
     _write_count(counter, count)
+    if not protocol.includes_stop_report:
+        return protocol.continue_stop(
+            "The harness fast gate failed after your changes. Run kuara verify --fast "
+            "or use the project's vendored verify.py to inspect the local diagnostics."
+        )
     reason = (
         f"The harness fast gate failed after your changes (automatic attempt {count}/"
         f"{max_attempts}). Fix the cause shown below before finishing; do not weaken gates "
         f"or tests.\n{report}"
     )
-    decision = "block" if is_claude else "continue"
-    return Response(0, json.dumps({"decision": decision, "reason": reason}))
+    return protocol.continue_stop(reason)
 
 
 def handle_post(event: Event) -> Response:
-    if event.agent == "claude":
-        return Response(0)
-    return Response(0, "{}")
+    return dialect.hook_protocol(event.agent).post()
 
 
 def handle_invocation(_event: Event) -> Response:
@@ -1190,7 +1156,12 @@ def _collect_active_spec_summary(root: Path) -> str:
         rel_path = f"specs/{entry.name}/progress.md"
         sanitized = _sanitize_spec_text(text, rel_path).strip()
         if sanitized:
-            sections.append(f"## {rel_path}\n{sanitized}")
+            heading = (
+                rel_path
+                if re.fullmatch(r"[a-z0-9][a-z0-9-]*", entry.name)
+                else "[spec path omitted]"
+            )
+            sections.append(f"## {heading}\n{sanitized}")
     if not sections:
         return ""
     return _format_compact_block("\n\n".join(sections))
@@ -1214,7 +1185,7 @@ def handle_pre_compact(
     state_dir: Path = STATE_DIR,
     root: Path = REPO_ROOT,
 ) -> Response:
-    if event.agent != "claude":
+    if not dialect.hook_protocol(event.agent).supports_compaction:
         return Response(0)
     summary = _collect_active_spec_summary(root)
     if not summary:
@@ -1282,7 +1253,7 @@ def handle_instructions_loaded(
     state_dir: Path = STATE_DIR,
     root: Path = REPO_ROOT,
 ) -> Response:
-    if event.agent != "claude":
+    if not dialect.hook_protocol(event.agent).supports_instructions_loaded:
         return Response(0)
     try:
         ensure_secure_state_dir(state_dir)
@@ -1329,16 +1300,7 @@ def handle_session_start(
     *,
     compact_context: str = "",
 ) -> Response:
-    message = notice_fn()
-    if event.agent == "claude":
-        parts = [part for part in (compact_context, message) if part]
-        if not parts:
-            return Response(0)
-        return Response(0, stdout="\n\n".join(parts))
-    if not message:
-        return Response(0, "{}")
-    body = {"injectSteps": [{"systemMessage": {"systemMessage": message}}]}
-    return Response(0, json.dumps(body))
+    return dialect.hook_protocol(event.agent).start(notice_fn(), compact_context)
 
 
 def run(
@@ -1359,7 +1321,13 @@ def run(
     cwd: Path | None = None,
 ) -> Response:
     env_project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
-    if repo_root is not None or env_project_dir or harness_root is not None or cwd is not None:
+    if (
+        agent == "codex"
+        or repo_root is not None
+        or env_project_dir
+        or harness_root is not None
+        or cwd is not None
+    ):
         try:
             if isinstance(repo_root, str):
                 if not repo_root.strip():
@@ -1367,7 +1335,7 @@ def run(
                 explicit_root: Path | None = Path(repo_root)
             else:
                 explicit_root = repo_root
-            effective_repo_root = config.resolve_repo_root(explicit_root, cwd=cwd)
+            effective_repo_root = config.resolve_repo_root(explicit_root, cwd=cwd, provider=agent)
         except ValueError as exc:
             if event_name == "pre":
                 return block(f"BLOCKED by harness: invalid repo_root ({exc}).", agent=agent)
@@ -1533,7 +1501,7 @@ def run(
         except PermissionError as exc:
             return Response(1, stderr=f"ERROR: harness refused insecure STATE_DIR ({exc}).")
     compact_context = ""
-    if event.agent == "claude" and event.session_source == "compact":
+    if dialect.hook_protocol(event.agent).supports_compaction and event.session_source == "compact":
         try:
             if os.path.lexists(state_dir):
                 validate_state_dir(state_dir)

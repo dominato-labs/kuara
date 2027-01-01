@@ -8,9 +8,9 @@ Baseado em evidências de engenharia de contexto (estudo da ETH Zurich sobre arq
 
 | Camada | Papel Cognitivo | Onde Vive | Carregamento | Orçamento |
 | :--- | :--- | :--- | :--- | :--- |
-| **Camada Quente (`Core Memory`)** | Mapa topográfico, comandos exatos, propósito e stack | `AGENTS.md` + `.agents/rules/{product,tech,structure}.md` | `always_on` (prefixo estático para *Prefix Caching*) | `AGENTS.md <= 150` linhas (teto `200`); cada regra `always_on <= 80` linhas, sem catálogos inline |
-| **Camada Morna (`Scoped / Recall Memory`)** | Armadilhas passadas, regras por camada/subdomínio e estado ativo | `.agents/rules/anti-patterns.md`, `.agents/rules/<escopo>.md`, `specs/<feature>/progress.md` | *Progressive Disclosure*: `trigger: model_decision` ou `trigger: glob` (ex.: `src/silver/**`) | Abaixo de `24000` bytes por arquivo; carregado só no escopo pertinente |
-| **Camada Fria (`Archival Context`)** | Catálogo de tabelas, resumo de pipelines, integrações e histórico | `docs/context/<arquivo>.md` e `docs/adr/` | Sob demanda via `read_file`, indexado na seção `## Mapa de Conhecimento` do `AGENTS.md` | `0` tokens no prompt base até ser explicitamente lido |
+| **Camada Quente (`Core Memory`)** | Mapa topográfico, comandos exatos, propósito e stack | `AGENTS.md` + `.harness/project/{product,tech,structure}.md` | `always_on` (prefixo estático para *Prefix Caching*) | `AGENTS.md <= 150` linhas (teto `200`); cada regra `always_on <= 80` linhas, sem catálogos inline |
+| **Camada Morna (`Scoped / Recall Memory`)** | Armadilhas passadas, regras por camada/subdomínio e estado ativo | `.harness/project/anti-patterns.md`, `.agents/rules/<escopo>.md`, `specs/<feature>/progress.md` | *Progressive Disclosure*: `trigger: model_decision` ou `trigger: glob` (ex.: `src/silver/**`) | Abaixo de `24000` bytes por arquivo; carregado só no escopo pertinente |
+| **Camada Fria (`Archival Context`)** | Catálogo de tabelas, resumo de pipelines, integrações e histórico | `docs/context/<arquivo>.md` e `docs/adr/` | Sob demanda via leitura de arquivos, indexado na seção `## Mapa de Conhecimento` do `AGENTS.md` | `0` tokens no prompt base até ser explicitamente lido |
 
 > [!IMPORTANT]
 > Contratos, ontologias e esquemas consumidos em **produção** por outros sistemas ou servidores MCP vivem sempre em `contracts/` ou `schemas/` na raiz do repositório — nunca dentro de `.agents/` nem misturados em `docs/context/`. Adote **Metadata & Lineage as Code** versionando catálogos, linhagem e métricas nessa Camada Fria (`docs/context/` + `contracts/`) com ponteiros enxutos no `AGENTS.md`, evitando inchar a Camada Quente e prevenindo **Context Rot**.
@@ -26,7 +26,7 @@ Avalie **4 sinais objetivos** (subdomínios/camadas independentes, catálogo de 
 | **Camada Morna (`Scoped / Recall`)** | `anti-patterns.md` + regras dos packs ativos | `anti-patterns.md` + regras dos packs ativos | `anti-patterns.md` + packs + regras segmentadas por `trigger: glob` (`.agents/rules/<camada>.md`) |
 | **Camada Fria (`docs/context/`)** | Nenhuma (evite pastas extras) | Apenas `docs/adr/` quando houver decisão arquitetural | `docs/context/` estruturado (`pipeline-summary.md`, `data-catalog.md`, `integrations.md`) + `docs/adr/` |
 | **Contratos externos** | N/A | `contracts/` ou `schemas/` na raiz, se aplicável | Obrigatório isolar em `contracts/` ou `schemas/` |
-| **Especialistas locais** | Não necessário | Opcional | Recomendado via [create-specialist](../../create-specialist/SKILL.md) em `.agents/agents/<dominio>-architect.md` |
+| **Especialistas locais** | Não necessário | Opcional | Recomendado via [create-specialist](../../create-specialist/SKILL.md) na pasta de agentes do provedor ativo |
 | **Fluxo predominante** | Tier 0 e Tier 1 (`spec-fast-track`, sem pasta em `specs/`) | Tier 1 no dia a dia; Tier 2 (`specs/<feature>/`) em mudança de contrato/segurança/`>5` arquivos | Tier 1 para ajustes pontuais; Tier 2 (`specs/<feature>/`) para novas pipelines, tabelas, contratos ou refatorações amplas |
 
 ## 3. Packs Disponíveis (`13` = `10` Core + `3` Contrib) e Políticas Opt-In

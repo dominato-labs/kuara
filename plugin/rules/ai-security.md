@@ -50,7 +50,7 @@ Soma-se a `security.md` e vale no repositório e em produtos com LLMs. Sensores 
 
 - Subagentes recebem só as ferramentas do seu papel (pesquisa/planejamento sem escrita nem shell; revisão/auditoria sem edição).
 - Use credenciais de escopo mínimo e curta duração (OIDC/ADC); nunca reutilize token pessoal longo.
-- O agente nunca altera os próprios controles: hooks, guardas, gates, `harness/core.toml`, `harness/baseline.json`, configuração MCP e configuração global do Antigravity exigem decisão humana e ADR em `docs/adr/`.
+- O agente nunca altera os próprios controles: hooks, guardas, gates, `harness/core.toml`, `harness/baseline.json`, configuração MCP e configuração global do provedor exigem decisão humana e ADR em `docs/adr/`.
 
 ## MCP03 / MCP09 / MCP10: Envenenamento, Shadow MCP e Over-Sharing
 

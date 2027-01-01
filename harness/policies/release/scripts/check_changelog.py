@@ -183,7 +183,12 @@ def _collect_manifest_versions(root_resolved: Path) -> tuple[dict[str, str], lis
         except tomllib.TOMLDecodeError as exc:
             errors.append(f"cannot parse `pyproject.toml`: {exc}")
 
-    json_candidates = ["package.json", "plugin/plugin.json", "gemini-extension.json"]
+    json_candidates = [
+        "package.json",
+        "plugin/plugin.json",
+        "gemini-extension.json",
+        "plugin/.codex-plugin/plugin.json",
+    ]
     for plugin_dir_manifest in sorted(root_resolved.glob("*-plugin/plugin.json")):
         if plugin_dir_manifest.parent.is_symlink() or os.path.islink(plugin_dir_manifest.parent):
             continue

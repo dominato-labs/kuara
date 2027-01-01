@@ -12,7 +12,7 @@ import doctor
 from kuara import __version__ as pkg_version
 
 REPO_ROOT = config.REPO_ROOT
-EXPECTED_VERSION = "0.18.1"
+EXPECTED_VERSION = "0.19.0"
 BOOTSTRAP_VERSION = "0.1.0"
 
 
@@ -62,6 +62,10 @@ def test_all_manifests_match_current_version() -> None:
         ".claude-plugin/marketplace.json:plugins[0].version": marketplace_plugin_version,
         ".antigravity-plugin/plugin.json": ag_plugin_version,
         "gemini-extension.json": gemini_ext_version,
+        ".codex-plugin/plugin.json": _read_json(".codex-plugin/plugin.json")["version"],
+        "plugin/.codex-plugin/plugin.json": _read_json("plugin/.codex-plugin/plugin.json")[
+            "version"
+        ],
         "scripts/harness/doctor.py:KIT_VERSION": doctor.KIT_VERSION,
         "uv.lock:kuara": uv_lock_version,
     }
@@ -178,9 +182,9 @@ def test_plugin_json_mit_metadata() -> None:
     assert plugin_data.get("homepage") == "https://github.com/dominato-labs/kuara"
 
 
-def test_all_54_skills_declare_mit_license() -> None:
+def test_all_55_skills_declare_mit_license() -> None:
     skill_files = sorted((REPO_ROOT / "plugin" / "skills").glob("*/SKILL.md"))
-    assert len(skill_files) == 54
+    assert len(skill_files) == 55
     missing: list[str] = []
     for skill_path in skill_files:
         text = skill_path.read_text(encoding="utf-8")

@@ -340,3 +340,54 @@ heavy_model_tokens = ["titan"]
         model="gemini-helium-titan-low",
     )
     assert guards.subagent_routing(ev_readonly, config_path=cfg_path) is None
+
+
+@pytest.mark.parametrize(
+    ("role", "model", "effort", "blocked"),
+    [
+        ("researcher", "gpt-6-luna", "medium", False),
+        ("researcher", "gpt-6.3-astra", "low", True),
+        ("researcher", "gpt-6-luna", "xhigh", True),
+        ("explorer", "gpt-6.1-terra", "high", False),
+        ("explorer", "gpt-6.2-sol", "max", True),
+        ("explorer", "gpt-6.2-sol", "ultra", True),
+        ("explorer", "gpt-6.2-sol", "high", False),
+        ("explorer", "gpt-6-mini", "low", False),
+        ("explorer", "", "", True),
+        ("researcher", "", "", False),
+        ("implementer", "inherit", "", False),
+        ("implementer", "gpt-6.2-sol", "", False),
+        ("implementer", "gpt-6.3-astra", "", True),
+    ],
+)
+def test_codex_routing_respects_role_model_and_effort(
+    tmp_path: Path, role: str, model: str, effort: str, blocked: bool
+) -> None:
+    cfg_path = _write_project(tmp_path, '[project]\nname = "routing-check"\n')
+    event = Event(
+        "codex",
+        "pre",
+        "spawn_agent",
+        "subagent",
+        subagent_type=role,
+        model=model,
+        reasoning_effort=effort,
+    )
+    assert (guards.subagent_routing(event, config_path=cfg_path) is not None) is blocked
+
+
+@pytest.mark.parametrize(
+    ("tool", "kind", "command"),
+    [
+        ("Bash", "shell", "gh pr merge 42"),
+        ("Bash", "shell", "gh -R demo/project pr merge 42"),
+        ("mcp__github__merge_pull_request", "other", ""),
+    ],
+)
+def test_codex_pr_merge_requires_an_independent_human_action(
+    tool: str, kind: str, command: str
+) -> None:
+    event = Event("codex", "pre", tool, kind, command=command)
+    reason = guards.pr_confirmation(event)
+    assert reason is not None
+    assert "confirmation" in reason

@@ -4,6 +4,14 @@ Todas as mudanças notáveis do **Kûara** (`kuara`) são documentadas neste arq
 
 O formato segue [Keep a Changelog 1.1.0](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Versionamento Semântico 2.0.0](https://semver.org/lang/pt-BR/).
 
+## [0.19.0] - 2027-01-01
+
+### Adicionado
+
+- **OpenAI Codex no Kûara.** Use `kuara init --agent codex` para configurar o Codex no projeto ou `--agent all` para instalar também Antigravity e Claude Code, com skills compartilhadas e guardas de projeto.
+- **Diagnóstico da integração Codex.** Use `kuara doctor` no projeto configurado para conferir hooks, regras e configuração MCP. O catálogo inclui 14 exemplos de configuração MCP para Codex.
+- **Skill OpenAI Responses API.** O pack `ai-agents` inclui a skill `openai-responses-api`, com instruções e exemplos Python para integrar a Responses API e o Agents SDK.
+
 ## [0.18.1] - 2026-12-31
 
 ### Corrigido

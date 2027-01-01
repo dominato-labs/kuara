@@ -47,13 +47,14 @@ def test_check_untrusted_ignores_google_drive_tmp_driveupload(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("agent_name", AGENTS)
-def test_subagents_keep_send_message_recipient_and_absolute_path_guidance(agent_name: str) -> None:
+def test_subagents_keep_native_response_recipient_and_absolute_path_guidance(
+    agent_name: str,
+) -> None:
     text = (REPO_ROOT / "plugin" / "agents" / f"{agent_name}.md").read_text(encoding="utf-8")
 
-    assert "via `send_message`" in text
-    assert '"parent"' in text
-    assert "Recipient" in text
-    assert "conversationId" in text
+    assert "retorno nativo ao coordenador" in text
+    assert 'Nunca invente um identificador nem use o apelido "parent"' in text
+    assert "confirme o identificador exato da conversa" in text
     assert "caminhos absolutos" in text
 
 

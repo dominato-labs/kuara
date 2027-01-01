@@ -10,7 +10,7 @@ description: "Conduz feature ou mudança Tier 2 pelas fases Specify, Design, Tas
 Quatro fases em ordem: `Specify -> Design -> Tasks -> Implement`. Nunca inicie uma fase sem que o gate da anterior passe (`SPEC VALID`) **e** sem aprovação explícita do usuário. Nunca pule um gate nem edite o validador: corrija o documento.
 
 Consulte as referências detalhadas:
-- [Diretivas, Papéis e Sync Ledger](references/diretivas-e-sync-ledger.md) — ecossistema `[ecosystem]`, `.spec-lock.json`, `handoff-*.md`, `--risk-tier`, atomicidade `- _Executor: humano_`, roteamento híbrido (`Gemini Helium`, `/swarm`, `Orchestrator`, tiers `dialect.py`) e `spec_sync.py`.
+- [Diretivas, Papéis e Sync Ledger](references/diretivas-e-sync-ledger.md) — ecossistema `[ecosystem]`, `.spec-lock.json`, `handoff-*.md`, `--risk-tier`, atomicidade `- _Executor: humano_`, roteamento por capacidades e tiers e `spec_sync.py`.
 - [Fases, Gates e Validador](references/fases-e-gates.md) — critérios EARS, `## Segurança`, painel opcional `spec-board-mcp`, `validate_spec.py`, contrato de saída e checklist.
 - Modelos em `resources/`: [requirements.md](resources/requirements.md), [design.md](resources/design.md), [tasks.md](resources/tasks.md), [progress.md](resources/progress.md) e [bugfix.md](resources/bugfix.md).
 
@@ -27,11 +27,11 @@ Consulte as referências detalhadas:
 
 ## 0. Preparação e Resumo das Fases
 
-- **Preparação (`0`):** feche `Plan Mode` (`exit_plan_mode`), crie `specs/<feature>/` a partir de `resources/`, delegue mapeamento ao `researcher` (`flash`/`flash_lite`, máx. `3` leitores em paralelo).
+- **Preparação (`0`):** encerre o modo de planejamento do provedor quando ativo, crie `specs/<feature>/` a partir de `resources/`, delegue mapeamento ao `researcher` (tier `fast`, máx. `3` leitores em paralelo).
 - **Specify (`1` -> `requirements.md`):** requisitos com EARS (`DEVE` + `QUANDO`/`SE...ENTÃO`/`ENQUANTO`/`ONDE`), testáveis, sem termos vagos e com `## Fora de Escopo`. **Gate 1:** `SPEC VALID` + aprovação do usuário.
 - **Design (`2` -> `design.md`):** arquitetura, contratos, decisões (`D1..`), seção `## Segurança` (OWASP LLM/ASI/MCP + `ai-security.md`) e estratégia de testes. **Gate 2:** `SPEC VALID` + aprovação do usuário.
 - **Tasks (`3` -> `tasks.md`):** fatias verticais TDD, `- _Executor: humano_` isolado, `_Requisitos:_` e `_Depende de:_` só para trás. **Gate 3:** `SPEC VALID` + aprovação do usuário.
-- **Implement (`4`):** `1` `implementer` por vez (`Gemini Helium (High)` -> escala para `inherit` após 1ª falha; para na 2ª falha) executando Red -> Green -> `verify --fast` e `git commit` por tarefa; ao final, `verify` completo + `git diff --stat` + `code-reviewer` (+ `security-auditor` se sensível) em contexto novo -> `VEREDITO: PASS` antes de pedir permissão para PR.
+- **Implement (`4`):** `1` `implementer` por vez (`balanced` -> escala para `frontier` (`inherit`) após 1ª falha; para na 2ª falha) executando Red -> Green -> `verify --fast` e `git commit` por tarefa; ao final, `verify` completo + `git diff --stat` + `code-reviewer` (+ `security-auditor` se sensível) em contexto novo -> `VEREDITO: PASS` antes de pedir permissão para PR.
 
 ## Validador e Memória
 

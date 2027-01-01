@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import tomllib
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError, is_dataclass
 from pathlib import Path
@@ -337,11 +338,78 @@ def test_init_force_strips_retired_invocation_groups_on_dotdir_and_legacy(tmp_pa
 
 
 def test_supported_providers_choices_and_semantic_tiers() -> None:
-    assert dialect.SUPPORTED_PROVIDERS == ("antigravity", "claude")
-    assert dialect.PROVIDER_CHOICES == ("antigravity", "claude", "all", "auto")
+    assert dialect.SUPPORTED_PROVIDERS == ("antigravity", "claude", "codex")
+    assert dialect.PROVIDER_CHOICES == ("antigravity", "claude", "codex", "all", "auto")
     assert dialect.SEMANTIC_TIERS == ("fast", "balanced", "frontier")
-    assert config.SUPPORTED_PROVIDERS == ("antigravity", "claude")
-    assert set(dialect.DIALECTS) >= {"antigravity", "claude"}
+    assert config.SUPPORTED_PROVIDERS == ("antigravity", "claude", "codex")
+    assert set(dialect.DIALECTS) >= {"antigravity", "claude", "codex"}
+
+
+@pytest.mark.parametrize(
+    ("provider", "skills_dir", "ext", "supports_ask"),
+    [
+        ("antigravity", ".agents/skills", ".md", True),
+        ("claude", ".claude/skills", ".md", True),
+        ("codex", ".agents/skills", ".toml", False),
+    ],
+)
+def test_provider_capabilities_define_native_projections(
+    provider: str, skills_dir: str, ext: str, supports_ask: bool
+) -> None:
+    adapter = dialect.get_dialect(provider)
+    assert adapter.capabilities.skills_dir == skills_dir
+    assert adapter.capabilities.agent_ext == ext
+    assert adapter.capabilities.supports_pre_tool_ask is supports_ask
+
+
+@pytest.mark.parametrize(
+    ("name", "codex_model", "shell", "ag_policy"),
+    [
+        ("researcher", "gpt-6-luna", False, "off"),
+        ("planner", None, False, "off"),
+        ("implementer", "gpt-6.2-sol", True, "sandbox"),
+        ("code-reviewer", None, True, "sandbox"),
+        ("security-auditor", None, True, "sandbox"),
+    ],
+)
+def test_manifest_compiles_agents_without_rewriting_neutral_prose(
+    name: str, codex_model: str | None, shell: bool, ag_policy: str
+) -> None:
+    manifest = dialect.load_agent_manifest(REPO_ROOT / "harness" / "agents.toml")
+    body = '# Instruções\n\nLeia a fonte e registre "citações" com referências.\n'
+    ag = dialect.get_dialect("antigravity").compile_agent(name, body, manifest)
+    cl = dialect.get_dialect("claude").compile_agent(name, body, manifest)
+    cx = dialect.get_dialect("codex").compile_agent(name, body, manifest)
+    ag_metadata = check_structure.parse_front_matter(ag)
+    cl_metadata = check_structure.parse_front_matter(cl)
+    assert ag_metadata is not None
+    assert set(ag_metadata) <= dialect.ANTIGRAVITY_AGENT_FRONTMATTER_KEYS
+    assert ag_metadata["commandExecutionPolicy"] == ag_policy
+    assert cl_metadata is not None
+    assert cl_metadata.get("omitClaudeMd") == ("true" if name == "researcher" else None)
+    assert cl_metadata.get("isolation") == ("worktree" if name == "implementer" else None)
+    assert "commandExecutionPolicy" not in cl_metadata
+    data = tomllib.loads(cx)
+    assert data["name"] == name
+    assert data["description"] == manifest[name].description
+    assert data["developer_instructions"] == body.strip()
+    assert data.get("model") == codex_model
+    assert data["features"] == {"shell_tool": shell, "request_permissions_tool": False}
+    assert ag.endswith(body)
+    assert cl.endswith(body)
+
+
+def test_codex_hooks_preserve_third_party_metadata_and_identify_managed_handlers() -> None:
+    adapter = dialect.get_dialect("codex")
+    document = adapter.load(
+        b'{"description":"local","hooks":{"PreToolUse":[{"hooks":['
+        b'{"type":"command","command":"kuara hook pre --agent codex"},'
+        b'{"type":"command","command":"python local_checks.py"}]}]}}'
+    )
+    entries, errors = adapter.walk(document)
+    assert errors == []
+    assert [entry.owner for entry in entries] == ["kit", "third"]
+    assert adapter.insert_kit(adapter.strip_kit(document), document) == document
 
 
 def test_get_dialect_returns_adapters_and_rejects_unknown() -> None:
@@ -673,13 +741,11 @@ def test_claude_dialect_adapts_real_agents_md_research_policy_and_subagents_clea
         encoding="utf-8"
     )
     cl_agents = cl.transform_skill_markdown(agents_template, "AGENTS.md")
-    assert ".claude/settings.json" in cl_agents
-    assert "${CLAUDE_PROJECT_DIR}" in cl_agents
-    assert "`haiku`" in cl_agents
-    assert "`sonnet`" in cl_agents
-    assert "hooks do Antigravity" not in cl_agents
+    assert "`.harness/project/`" in cl_agents
+    assert "`@AGENTS.md`" in cl_agents
+    assert "`fast`" in cl_agents
+    assert "`balanced`" in cl_agents
     assert "CWD = .claude/" not in cl_agents
-    assert "comandos sem aspas duplas" not in cl_agents
     assert "Gemini Helium" not in cl_agents
     assert "`flash`" not in cl_agents
 
@@ -1373,7 +1439,9 @@ def test_claude_translation_covers_all_known_antigravity_symbols() -> None:
         assert adapt_paths(src_path) == dest_path
 
     core_rule_files = sorted(
-        p.name for p in (REPO_ROOT / "plugin" / "rules").glob("*.md") if p.name != "AGENTS.md"
+        p.name
+        for p in (REPO_ROOT / "plugin" / "rules").glob("*.md")
+        if p.name != "global-contract.md"
     )
     for rule_name in core_rule_files:
         src_rule = f".agents/rules/{rule_name}"
@@ -1733,8 +1801,8 @@ def test_behavior_rule_authorizes_readonly_run_workflow_only() -> None:
         "cache_read_tokens",
         "BudgetExceeded",
         "asyncio.CancelledError",
-        "flash",
-        "flash_lite",
+        "Google Antigravity",
+        "tier `fast`",
         "JSON Schema",
     ):
         assert token in text, f"plugin/rules/behavior.md missing required token: {token}"

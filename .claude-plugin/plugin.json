@@ -1,7 +1,7 @@
 {
   "name": "kuara",
-  "version": "0.18.1",
-  "description": "Kûara: regras universais em PT-BR, 54 skills sob demanda e 5 subagentes nativos com auditoria baseada em evidências para Claude Code.",
+  "version": "0.19.0",
+  "description": "Kûara: regras universais em PT-BR, 55 skills sob demanda e 5 subagentes nativos com auditoria baseada em evidências para Claude Code.",
   "license": "MIT",
   "repository": "https://github.com/dominato-labs/kuara",
   "homepage": "https://github.com/dominato-labs/kuara",

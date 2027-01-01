@@ -50,8 +50,8 @@ Referência detalhada das fases `0` a `4`, critérios EARS, atomicidade de taref
 ## 6. Fase 4 — Implement
 
 - Nunca delegue tarefa marcada com `- _Executor: humano_` ao `implementer`: ao alcançar um nó humano pendente, pause imediatamente no estado `WAITING_HUMAN`, instrua o usuário sobre a ação necessária e retome somente após `[x]`.
-- Delegue ao `implementer` em `Model="Gemini Helium (High)"` uma tarefa por vez, em ordem, com as dependências concluídas e o caminho absoluto da worktree. O par TDD **Red -> Green** de cada tarefa (escreve o teste -> vê falhar -> implementa -> roda `verify --fast` verde) ocorre inteiro dentro do mesmo turno do `implementer` antes de encerrar.
-- Se `verify --fast` falhar 1 vez no modelo leve, escale a 2ª tentativa para `Model="inherit"` (`pro`) levando o erro do sensor; na 2ª falha consecutiva da mesma abordagem, pare pelo ciclo anti-loop, registre em `progress.md` e mude a estratégia ou pergunte ao usuário.
+- Delegue ao `implementer` em tier `balanced` uma tarefa por vez, em ordem, com as dependências concluídas e o caminho absoluto da worktree. O par TDD **Red -> Green** de cada tarefa (escreve o teste -> vê falhar -> implementa -> roda `verify --fast` verde) ocorre inteiro dentro do mesmo turno do `implementer` antes de encerrar.
+- Se `verify --fast` falhar 1 vez no modelo leve, escale a 2ª tentativa para `inherit` (`pro`) levando o erro do sensor; na 2ª falha consecutiva da mesma abordagem, pare pelo ciclo anti-loop, registre em `progress.md` e mude a estratégia ou pergunte ao usuário.
 - Entre tarefas: `python scripts/harness/verify.py --fast` verde antes de seguir (sem kit local, os testes e lint rápidos do projeto).
 - Ao fim de cada tarefa, marque-a como `[x]` em `tasks.md`, atualize o bloco ativo de `progress.md` (paginação: mantenha o estado atual enxuto no topo) e faça `git commit` na branch de feature após `verify --fast` verde.
 - Após a última tarefa: `python scripts/harness/verify.py` completo, `git diff --stat` relido e skill `review` com o `code-reviewer` em contexto novo, mais `security-auditor` se a mudança tocar autenticação, rede, entrada externa, segredos, permissões ou o harness.

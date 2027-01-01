@@ -117,7 +117,7 @@ Compilar cenas em paralelo com `-an`, validar paridade de `codec_name,width,heig
    - `|Δdur A/V| <= 120 ms` (`0,12 s`)
    - `ebur128=peak=true` pós-AAC: `Integrated loudness` em `-14,0 ± 0,2 LUFS` (`-14,2` a `-13,8`) e `True peak <= -1,0 dBTP`
    - Zero `blackdetect`, zero `freezedetect` fora de limites, zero `silencedetect` inesperado e detector de flicker `scdet=threshold=12.0` acusando pares separados por `<= 0,12 s` fora dos cortes planejados.
-2. **Estágio 2 — Inspeção Visual (`read_file`) e Teste Mudo:**
+2. **Estágio 2 — Inspeção Visual (leitura de arquivos) e Teste Mudo:**
    - Extrair folha de contato `4x3`, keyframes nativos `1920x1080` no ápice de cada cena e frames **`+450 ms` pós-clique** comprovando **zero contorno residual** de spotlight e alinhamento exato entre legenda na doca e alvo sob o cursor.
    - Executar o **Teste Mudo** (assistir sem áudio) comprovando que os slates, legendas na doca, SUI/Bento e destaques comunicam a entrega principal de forma autossuficiente.
    - Validar 3 Pilares (Verdade, Acesso, Privacidade), zero PII real, zero segredos e `git status` limpo na aplicação gravada.

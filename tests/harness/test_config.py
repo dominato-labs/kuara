@@ -673,6 +673,7 @@ def test_new_packs_ai_engineering_and_github() -> None:
 
     expected_ai_skills = (
         "anthropic-claude-api",
+        "openai-responses-api",
         "mcp-governance",
         "secure-rag-design",
         "chatbot-context-memory",
@@ -885,7 +886,7 @@ def test_load_catalog_validates_canonical_manifest() -> None:
     assert set(catalog.packs) == config.SUPPORTED_PACKS
 
     skill_dirs = {p.name for p in (config.REPO_ROOT / "plugin" / "skills").iterdir() if p.is_dir()}
-    assert len(skill_dirs) == 54
+    assert len(skill_dirs) == 55
     assert set(catalog.skills) == skill_dirs
 
     core_skills = {k for k, v in catalog.skills.items() if v.regime == "core"}
@@ -945,15 +946,15 @@ def test_load_catalog_validates_canonical_manifest() -> None:
     assert "frontend-visual-craft" in catalog.skills["dataviz-accessibility-darkmode"].composes_with
 
 
-def test_catalog_has_54_skills_and_26_constellation() -> None:
-    """Requisitos 2.4, 3.4 e 7.1: catalogo declara 54 skills (26 constellation, 18 standalone)."""
+def test_catalog_has_55_skills_and_26_constellation() -> None:
+    """Requisitos 2.4, 3.4 e 7.1: catalogo declara 55 skills (27 constellation, 18 standalone)."""
     catalog = config.load_catalog(config.REPO_ROOT)
 
-    assert len(catalog.skills) == 54
+    assert len(catalog.skills) == 55
     regimes = [entry.regime for entry in catalog.skills.values()]
     assert regimes.count("core") == 6
     assert regimes.count("profile") == 3
-    assert regimes.count("constellation") == 26
+    assert regimes.count("constellation") == 27
     assert regimes.count("standalone") == 18
     assert regimes.count("meta") == 1
 
@@ -2384,7 +2385,7 @@ def test_gardening_cross_repo_and_runtime_snapshot_reject_invalid_values(
 
 
 def test_supported_providers_constant_and_default() -> None:
-    assert config.SUPPORTED_PROVIDERS == ("antigravity", "claude")
+    assert config.SUPPORTED_PROVIDERS == ("antigravity", "claude", "codex")
     assert "providers" in config.PROJECT_KEYS
     cfg = config.parse({"project": {"name": "demo"}})
     assert cfg.providers == ("antigravity",)

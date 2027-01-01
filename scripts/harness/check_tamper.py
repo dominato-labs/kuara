@@ -28,6 +28,11 @@ HOOKS_REL = dialect.HOOKS_REL
 _HOOKS_BY_REL: dict[str, str] = {
     dialect.get_dialect(provider).hooks_rel: provider for provider in dialect.SUPPORTED_PROVIDERS
 }
+_EXEC_POLICIES = tuple(
+    relative
+    for provider in dialect.SUPPORTED_PROVIDERS
+    if (relative := dialect.get_dialect(provider).capabilities.execpolicy_rel) is not None
+)
 CORE_REL = "harness/core.toml"
 SOURCE_CLI_REL = "src/kuara/cli.py"
 SCRIPTS_DIR_REL = "scripts/harness"
@@ -103,7 +108,7 @@ def _resolve_verify_layout(root: Path, baseline_path: Path | None) -> config.Lay
 
 
 def is_monitored_path(rel: str, *, layout: config.Layout | None = None) -> bool:
-    if rel in _HOOKS_BY_REL:
+    if rel in _HOOKS_BY_REL or rel in _EXEC_POLICIES:
         return True
     layouts = (layout,) if layout is not None else (config.SOURCE_LAYOUT, config.DOTDIR_LAYOUT)
     for candidate in layouts:
@@ -127,7 +132,9 @@ def collect_blobs(
     _, core_rel, runtime_rel = layout_paths(root, layout=active)
     blobs: dict[str, bytes] = {}
     root_resolved = root.resolve()
-    candidates: list[tuple[str, Path]] = [(rel, root / rel) for rel in _HOOKS_BY_REL]
+    candidates: list[tuple[str, Path]] = [
+        (rel, root / rel) for rel in (*_HOOKS_BY_REL, *_EXEC_POLICIES)
+    ]
     candidates.append((core_rel, root / core_rel))
     if active == config.SOURCE_LAYOUT:
         candidates.append((SOURCE_CLI_REL, root / SOURCE_CLI_REL))
@@ -294,6 +301,23 @@ def verify(root: Path = REPO_ROOT, baseline_path: Path | None = None) -> list[st
         if rel not in expected:
             findings.append(f"unexpected harness file added: {rel}")
     return findings
+
+
+def verify_covered_file(root: Path, relative: str) -> list[str]:
+    """Validate coverage and integrity of one already-monitored project file."""
+    active = _resolve_verify_layout(root, None)
+    baseline = root / active.baseline_rel
+    expected, error = _load_expected_files(baseline, layout=active)
+    if expected is None:
+        return [error or f"invalid tamper baseline ({active.baseline_rel})"]
+    if relative not in expected:
+        return [f"protected file not listed in the tamper baseline: {relative}"]
+    actual = collect_blobs(root, layout=active).get(relative)
+    if actual is None:
+        return [f"missing protected harness file: {relative}"]
+    if digest_for(relative, actual) != expected[relative]:
+        return [f"modified protected harness file: {relative}"]
+    return []
 
 
 def notice(root: Path = REPO_ROOT, baseline_path: Path | None = None) -> str | None:

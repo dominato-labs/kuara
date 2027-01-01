@@ -328,6 +328,17 @@ def test_check_changelog_ignores_retired_claude_templates_file(tmp_path: Path) -
     assert (code, msg) == (0, "CHANGELOG SANITY PASSED")
 
 
+def test_release_version_sync_includes_nested_codex_manifest(tmp_path: Path) -> None:
+    mod = _load_changelog_module()
+    _write_versioned_repo(tmp_path, "0.18.1")
+    manifest = tmp_path / "plugin" / ".codex-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"version": "0.18.0"}')
+    code, message = mod.check_repo(tmp_path, check_version_sync=True)
+    assert code == 1
+    assert "plugin/.codex-plugin/plugin.json" in message
+
+
 def test_check_version_sync_rejects_mismatch_and_unreleased_only(tmp_path: Path) -> None:
     mod = _load_changelog_module()
     _write_versioned_repo(tmp_path, "0.7.0", changelog_version="0.6.2")

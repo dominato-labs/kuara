@@ -1,9 +1,10 @@
 [pack]
 name = "ai-agents"
-description = "Engenharia de IA e agentes em producao: API Claude, governanca MCP, RAG Authorization-First, context engineering, memoria CoALA, loop duravel, protocolos AG-UI/CaMeL e evals pass^k."
+description = "Engenharia de IA e agentes em producao: APIs OpenAI Responses e Anthropic Claude, governanca MCP, RAG Authorization-First, context engineering, memoria CoALA, loop duravel, protocolos AG-UI/CaMeL e evals pass^k."
 rules = ["rules/ai-agents.md"]
 skills = [
   "anthropic-claude-api",
+  "openai-responses-api",
   "mcp-governance",
   "secure-rag-design",
   "chatbot-context-memory",

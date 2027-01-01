@@ -113,6 +113,13 @@ _PRIVILEGED_PARENTS = (
     ".claude/rules/core",
     ".claude/rules/packs",
     ".claude/rules/policies",
+    ".codex",
+    ".codex/rules",
+    ".codex/agents",
+    ".codex/instructions",
+    ".codex/instructions/core",
+    ".codex/instructions/packs",
+    ".codex/instructions/policies",
     ".harness",
     ".harness/packs",
     ".harness/policies",
@@ -156,6 +163,10 @@ _CLAUDE_CONFIG_DIR_RE = re.compile(
     r"(?:/|$)",
     re.IGNORECASE,
 )
+_CODEX_HOME_RE = re.compile(
+    r"^(?:\$\{(?:env:)?CODEX_HOME\}|\$(?:env:)?CODEX_HOME|%CODEX_HOME%)(?=/|$)",
+    re.IGNORECASE,
+)
 _CLAUDE_OPERATIONAL_DIRS = frozenset({"projects", "plans", "worktrees", "todos", "tasks"})
 
 _PRIVILEGED_CATEGORY_LABELS = {
@@ -166,6 +177,7 @@ _PRIVILEGED_CATEGORY_LABELS = {
     "packs": "harness pack manifest/scripts (`.harness/packs/`)",
     "policies": "harness policy manifest/scripts (`.harness/policies/`)",
     "rules": "kit-owned rules (`.claude/rules/{core,packs,policies}/`)",
+    "codex": "Codex project configuration",
     "global": ("global configuration (`~/.gemini/config/`, `~/.claude/`, `$CLAUDE_CONFIG_DIR`)"),
 }
 
@@ -201,6 +213,11 @@ def _expand_home_vars(path_text: str) -> str:
             slashed = cfg_dir.replace("\\", "/").rstrip("/") + (
                 ("/" + tail.lstrip("/")) if tail else ""
             )
+
+    if (codex_match := _CODEX_HOME_RE.match(slashed)) and (
+        codex_home := config.configured_codex_home(_ENV)
+    ):
+        slashed = codex_home.as_posix().rstrip("/") + slashed[codex_match.end() :]
 
     def _lookup_home(var_name: str) -> str:
         if var_name.upper().endswith("USERPROFILE"):
@@ -259,7 +276,7 @@ def _check_claude_env_target(slashed: str) -> bool:
     return False
 
 
-def _check_home_global_target(resolved_key: str, posix: str) -> bool:
+def _check_home_global_target(resolved_key: str, posix: str, lexical_key: str) -> bool:
     home_config = _norm_case((Path.home() / ".gemini" / "config").resolve().as_posix())
     if resolved_key == home_config or resolved_key.startswith(home_config + "/"):
         return True
@@ -270,6 +287,13 @@ def _check_home_global_target(resolved_key: str, posix: str) -> bool:
             subpath = resolved_key[len(claude_dir) :].lstrip("/")
             if not _is_claude_operational_subpath(subpath):
                 return True
+    for directory in config.codex_home_paths(_ENV):
+        codex_dir = _norm_case(_norm_win_segments(directory.as_posix()))
+        if any(
+            key == codex_dir or key.startswith(codex_dir + "/")
+            for key in (resolved_key, lexical_key)
+        ):
+            return True
     return False
 
 
@@ -284,10 +308,12 @@ def _matches_dir_prefix(lower: str, names: tuple[str, ...]) -> bool:
 
 
 def _check_repo_privileged_target(lower: str) -> str | None:
+    if _matches_dir_prefix(lower, (".codex",)):
+        return "hook" if lower.endswith("/hooks.json") else "codex"
     if lower == ".agents/hooks.json" or lower.endswith("/.agents/hooks.json"):
         return "hook"
     if (
-        lower in (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json")
+        lower in (".claude/settings.json", ".claude/settings.local.json")
         or lower.endswith("/.claude/settings.json")
         or lower.endswith("/.claude/settings.local.json")
         or fnmatch.fnmatch(lower, ".kiro/hooks/*.json")
@@ -297,9 +323,8 @@ def _check_repo_privileged_target(lower: str) -> str | None:
         ("/harness/core.toml", "/.harness/core.toml")
     ):
         return "core"
-    if lower in ("harness/baseline.json", ".harness/baseline.json") or lower.endswith(
-        ("/harness/baseline.json", "/.harness/baseline.json")
-    ):
+    baseline_paths = ("harness/baseline.json", ".harness/baseline.json", ".harness/projection.json")
+    if lower in baseline_paths or lower.endswith(tuple(f"/{path}" for path in baseline_paths)):
         return "baseline"
     if _matches_dir_prefix(lower, (".harness/packs",)):
         return "packs"
@@ -348,8 +373,13 @@ def _is_privileged_target(raw_path: str, cwd: str, root: Path) -> str | None:
         resolved_posix = posix
 
     resolved_key = _norm_case(_norm_win_segments(resolved_posix))
-    if _check_home_global_target(resolved_key, posix):
+    lexical_key = _norm_case(_norm_win_segments(Path(os.path.abspath(candidate)).as_posix()))
+    if _check_home_global_target(resolved_key, posix, lexical_key):
         return "global"
+
+    # Keep a .codex link protected as a project path even if its target has another name.
+    if _matches_dir_prefix(posixpath.normpath(posix).lower(), (".codex",)):
+        return "hook" if posix.lower().endswith("/hooks.json") else "codex"
 
     rel = repo_relative(posix, cwd, root)
     lower = _norm_win_segments(rel or resolved_posix).lower()
@@ -589,6 +619,7 @@ def _privileged_folders(root: Path) -> tuple[str, ...]:
         *folders,
         _norm_case((Path.home() / ".gemini" / "config").resolve().as_posix()),
         *_claude_config_dirs(),
+        *(_norm_case(path.as_posix()) for path in config.codex_home_paths(_ENV)),
     )
 
 

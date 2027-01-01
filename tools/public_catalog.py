@@ -734,7 +734,9 @@ def build_catalog(root: Path, *, locale: str = DEFAULT_LOCALE) -> dict[str, obje
     controls = _require_dict_section(core_toml, "controls", "core")
     gate_ids = _require_str_list(controls, "required_gates", "core.controls")
     guard_ids = _require_str_list(controls, "required_guards", "core.controls")
-    rule_ids = _scan_stem_ids(root_resolved, Path("plugin") / "rules", "*.md", lowercase=True)
+    rule_stems = _scan_stem_ids(root_resolved, Path("plugin") / "rules", "*.md", lowercase=True)
+    # Keep the published ID when the source is renamed to avoid native AGENTS.md discovery.
+    rule_ids = sorted("agents" if stem == "global-contract" else stem for stem in rule_stems)
     subagent_ids = _scan_stem_ids(root_resolved, Path("plugin") / "agents", "*.md")
     tier_ids = ["tier-0", "tier-1", "tier-2"]
     pack_tomls = _scan_pack_tomls(root_resolved)

@@ -627,3 +627,62 @@ def test_payload_functions_cyclomatic_complexity_within_limit() -> None:
 
     assert measured, "expected functions in scripts/harness/payload.py"
     assert not exceeded, f"functions exceed CC <= 20: {exceeded}"
+
+
+def test_codex_patch_collects_every_path_and_only_added_text() -> None:
+    event = payload.parse("codex", "pre", raw("codex", "pre_apply_patch"))
+    assert event.kind == "write"
+    assert event.paths == ("src/old.py", "src/new.py", "tests/example.py", "src/obsolete.py")
+    assert event.content == "NEW_VALUE = 2\ndef sample():\n    return 2"
+    assert event.command == ""
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        "",
+        "*** Update File: no-envelope.py",
+        "*** Begin Patch\n*** End Patch",
+        "*** Begin Patch\n*** Add File: file.py\n+test",
+        "*** Begin Patch\n*** Add File:\n*** End Patch",
+        "*** Begin Patch\n*** Move to: orphan.py\n*** End Patch",
+        "*** Begin Patch\n*** Update File: old.py\n*** Move to:\n*** End Patch",
+    ],
+)
+def test_codex_patch_rejects_missing_or_invalid_paths(patch: str) -> None:
+    body = json.dumps({"tool_name": "apply_patch", "tool_input": {"command": patch}})
+    with pytest.raises(payload.PayloadError, match="apply_patch"):
+        payload.parse("codex", "pre", body)
+
+
+@pytest.mark.parametrize("tool", ["Bash", "exec_command", "shell"])
+def test_codex_shell_calls_reach_shell_guards(tool: str) -> None:
+    body = json.dumps({"tool_name": tool, "tool_input": {"command": "git status"}})
+    event = payload.parse("codex", "pre", body)
+    assert (event.kind, event.command) == ("shell", "git status")
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "role", "effort"),
+    [
+        ("spawn_agent", {"agent_type": "explorer", "reasoning_effort": "high"}, "explorer", "high"),
+        ("spawn_agent", {"role": "researcher"}, "researcher", ""),
+        ("spawn_agent", {"task_name": "researcher"}, "researcher", ""),
+        ("spawn_agent", {"message": "Inspect docs."}, "default", ""),
+        ("followup_task", {"target": "first", "message": "Read docs."}, "default", ""),
+        ("send_input", {"id": "first", "message": "Read docs."}, "default", ""),
+    ],
+)
+def test_codex_agent_calls_carry_roles_and_reasoning_effort(
+    tool: str, tool_input: dict[str, str], role: str, effort: str
+) -> None:
+    body = json.dumps({"tool_name": tool, "tool_input": tool_input})
+    event = payload.parse("codex", "pre", body)
+    assert (event.kind, event.subagent_type, event.reasoning_effort) == ("subagent", role, effort)
+
+
+@pytest.mark.parametrize("bad_input", [None, "", [], 3])
+def test_codex_mcp_payload_requires_argument_object(bad_input: object) -> None:
+    data = {"tool_name": "mcp__example__call", "tool_input": bad_input}
+    with pytest.raises(payload.PayloadError, match="tool_input"):
+        payload.parse("codex", "pre", json.dumps(data))

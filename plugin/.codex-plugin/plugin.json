@@ -1,0 +1,9 @@
+{
+  "name": "kuara",
+  "version": "0.19.0",
+  "description": "Kûara: catálogo de skills de engenharia em PT-BR para OpenAI Codex.",
+  "license": "MIT",
+  "repository": "https://github.com/dominato-labs/kuara",
+  "homepage": "https://github.com/dominato-labs/kuara",
+  "skills": "./skills"
+}

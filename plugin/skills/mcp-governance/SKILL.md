@@ -17,7 +17,7 @@ Consulte o detalhamento completo (5 indicadores, RFCs OAuth 2.1 e Unity Gateway)
 
 ## Regra Absoluta de Autoridade
 
-- Agentes **nunca** criam, alteram ou removem arquivos de configuração MCP (`mcp_config.json`, `.agents/mcp_config.json`, `.mcp.json`) nem hooks por iniciativa própria.
+- Agentes **nunca** criam, alteram ou removem arquivos de configuração MCP (`.agents/mcp_config.json`, `.mcp.json`, `.codex/config.toml`) nem hooks por iniciativa própria.
 - Todo servidor novo, atualização ou ampliação de escopo exige revisão no catálogo declarativo (`harness/mcp-catalog.toml`), aprovação explícita do humano, origem verificada e registro em ADR.
 
 ## Controles Compensatórios por Transporte

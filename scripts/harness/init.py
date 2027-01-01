@@ -64,6 +64,7 @@ TARGET_RUNTIME = TARGET_LAYOUT.runtime_rel.as_posix()
 TARGET_CORE = TARGET_LAYOUT.core_rel.as_posix()
 TARGET_CONFIG = TARGET_LAYOUT.config_rel.as_posix()
 TARGET_BASELINE = TARGET_LAYOUT.baseline_rel.as_posix()
+TARGET_PROJECTION = ".harness/projection.json"
 TARGET_CATALOG = TARGET_LAYOUT.catalog_rel.as_posix()
 TARGET_MCP_CATALOG = TARGET_LAYOUT.mcp_catalog_rel.as_posix()
 LEGACY_PBIP_BASELINE = "harness/pbip-sanity-baseline.json"
@@ -117,7 +118,8 @@ SKIPPED_SUFFIXES = frozenset({".pyc", ".pyo"})
 PROJECT_NAME_PLACEHOLDER = re.compile(r'(?m)^name = "projeto-sem-nome"$')
 PACKS_PLACEHOLDER = re.compile(r"(?m)^enabled = \[\]$")
 USAGE = (
-    "usage: cli.py init [--target PATH] [--agent antigravity|claude|all|auto] [--profile 1|2|3] "
+    "usage: cli.py init [--target PATH] [--agent antigravity|claude|codex|all|auto] "
+    "[--profile 1|2|3] "
     "[--packs python,node,web-ui,web-bff,data-engineering,databricks,"
     "data-contracts,api-contracts,bi-pbip,terraform,azure-cloud,ai-agents,github,"
     "research-guard,release-craft] "
@@ -171,6 +173,7 @@ class Action:
     path: str  # POSIX path relative to the target
     status: str  # create|overwrite|unchanged|kept|conflict|merge|migrate|remove|skipped
     data: bytes
+    expected_original: tuple[bytes | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,7 +335,7 @@ def _is_within(path: Path, parent: Path) -> bool:
 
 
 def check_target(source: Path, target: Path) -> Path:
-    """Resolve the target and refuse the kit itself and the global Antigravity config."""
+    """Resolve the target and refuse the kit source and global provider configurations."""
     resolved = target.resolve()
     if not resolved.is_dir():
         raise InitError(f"target `{target}` is not an existing directory")
@@ -366,6 +369,8 @@ def check_target(source: Path, target: Path) -> Path:
                 "refusing to write under `$CLAUDE_CONFIG_DIR`: the global Claude Code "
                 "configuration is managed by the human, never by `cli.py init`"
             )
+    if any(_is_within(resolved, folder) for folder in config.codex_home_paths()):
+        raise InitError("refusing to write under the global OpenAI Codex configuration")
     return resolved
 
 
@@ -564,6 +569,57 @@ def _rewrite_policy_toml(data: bytes, policy_name: str) -> bytes:
     return rewritten.encode("utf-8")
 
 
+def _project_rule(path: Path, root: Path, dest: str, adapter: dialect.DialectAdapter) -> bytes:
+    if adapter.name == "antigravity":
+        return _read_consumer_asset(path, root, dest)
+    raw = _read_bytes(path, root)
+    if adapter.name == "claude":
+        return _transform_claude_rule(raw, dest)
+    text = raw.decode("utf-8-sig")
+    return _rewrite_consumer_markdown(adapter.transform_rule(text, dest).encode(), dest)
+
+
+def _project_agents(
+    source: Path, plugin_root: Path, agents: Sequence[str], adapter: dialect.DialectAdapter
+) -> Iterator[tuple[str, bytes]]:
+    manifest_path = source / "harness" / "agents.toml"
+    manifest: dict[str, dialect.AgentDefinition] = {}
+    if manifest_path.exists() or manifest_path.is_symlink() or adapter.name == "codex":
+        _ensure_safe_source(manifest_path, source)
+        try:
+            manifest = dialect.load_agent_manifest(manifest_path)
+        except (OSError, ValueError) as exc:
+            raise InitError(f"invalid agent manifest ({exc})") from exc
+    for agent in agents:
+        cap = adapter.capabilities
+        dest = f"{cap.agents_dir}/{agent}{cap.agent_ext}"
+        raw = _read_bytes(plugin_root / "agents" / f"{agent}.md", plugin_root)
+        if agent in manifest or adapter.name == "codex":
+            try:
+                markdown_path = f"{dest}.md" if adapter.name == "codex" else dest
+                prompt = _rewrite_consumer_markdown(raw, markdown_path).decode("utf-8")
+                raw = adapter.compile_agent(agent, prompt, manifest).encode()
+            except ValueError as exc:
+                raise InitError(f"cannot project {dest}: {exc}") from exc
+        elif adapter.name == "claude":
+            raw = _transform_claude_agent(agent, raw, dest)
+        else:
+            raw = _rewrite_consumer_markdown(raw, dest)
+        yield dest, raw
+
+
+def _project_skills(
+    plugin_root: Path, skills: Sequence[str], adapter: dialect.DialectAdapter
+) -> Iterator[tuple[str, bytes]]:
+    read_asset = _transform_claude_skill_asset if adapter.name == "claude" else _read_consumer_asset
+    for skill in skills:
+        skill_root = plugin_root / "skills" / skill
+        for path in _tree(skill_root, root=plugin_root):
+            relative = path.relative_to(skill_root).as_posix()
+            dest = f"{adapter.capabilities.skills_dir}/{skill}/{relative}"
+            yield dest, read_asset(path, plugin_root, dest)
+
+
 def kit_files(
     source: Path, *, providers: Sequence[str] = ("antigravity",), vendored: bool = False
 ) -> Iterator[tuple[str, bytes]]:
@@ -591,37 +647,16 @@ def kit_files(
     _ensure_safe_source(plugin_root, source, allow_dir=True)
     if not plugin_root.is_dir():
         raise InitError(f"kit source `{source.as_posix()}` has no plugin/ directory")
-    if "antigravity" in providers:
+    for provider in providers:
+        adapter = dialect.get_dialect(provider)
+        cap = adapter.capabilities
         for rule in CORE_RULES:
-            dest = f".agents/rules/{rule}"
-            yield dest, _read_consumer_asset(plugin_root / "rules" / rule, plugin_root, dest)
-        for agent in CORE_AGENTS:
-            dest = f".agents/agents/{agent}.md"
-            yield (
-                dest,
-                _read_consumer_asset(plugin_root / "agents" / f"{agent}.md", plugin_root, dest),
-            )
-        for skill in CORE_SKILLS:
-            skill_root = plugin_root / "skills" / skill
-            for path in _tree(skill_root, root=plugin_root):
-                relative = path.relative_to(skill_root).as_posix()
-                dest = f".agents/skills/{skill}/{relative}"
-                yield dest, _read_consumer_asset(path, plugin_root, dest)
-    if "claude" in providers:
-        for rule in CORE_RULES:
-            dest = f".claude/rules/core/{rule}"
-            raw = _read_bytes(plugin_root / "rules" / rule, plugin_root)
-            yield dest, _transform_claude_rule(raw, dest)
-        for agent in CORE_AGENTS:
-            dest = f".claude/agents/{agent}.md"
-            raw = _read_bytes(plugin_root / "agents" / f"{agent}.md", plugin_root)
-            yield dest, _transform_claude_agent(agent, raw, dest)
-        for skill in CORE_SKILLS:
-            skill_root = plugin_root / "skills" / skill
-            for path in _tree(skill_root, root=plugin_root):
-                relative = path.relative_to(skill_root).as_posix()
-                dest = f".claude/skills/{skill}/{relative}"
-                yield dest, _transform_claude_skill_asset(path, plugin_root, dest)
+            dest = f"{cap.core_rules_dir}/{rule}"
+            yield dest, _project_rule(plugin_root / "rules" / rule, plugin_root, dest, adapter)
+        yield from _project_agents(source, plugin_root, CORE_AGENTS, adapter)
+        yield from _project_skills(plugin_root, CORE_SKILLS, adapter)
+        if cap.execpolicy_rel is not None:
+            yield cap.execpolicy_rel, _read_bytes(source / TEMPLATES / "kuara.codex.rules", source)
 
 
 def load_packs(source: Path, names: Sequence[str]) -> tuple[Pack, ...]:
@@ -649,7 +684,6 @@ def _iter_item_assets(
     *,
     target_prefix: str,
     manifest_name: str,
-    claude_rules_dir: str,
     providers: Sequence[str],
 ) -> Iterator[tuple[str, bytes]]:
     for path in _tree(item.root, root=item.root):
@@ -666,44 +700,21 @@ def _iter_item_assets(
         else:
             data = raw
         yield f"{target_prefix}/{item.name}/{rel_in_item}", data
-    if "antigravity" in providers:
+    for provider in providers:
+        adapter = dialect.get_dialect(provider)
+        cap = adapter.capabilities
+        rules_dir = (
+            cap.policy_rules_dir if manifest_name == config.POLICY_FILE else cap.pack_rules_dir
+        )
         for rule in item.rules:
-            dest = f".agents/rules/{Path(rule).name}"
-            yield dest, _read_consumer_asset(item.root / rule, item.root, dest)
-    if "claude" in providers:
-        for rule in item.rules:
-            dest = f".claude/rules/{claude_rules_dir}/{Path(rule).name}"
-            yield dest, _transform_claude_rule(_read_bytes(item.root / rule, item.root), dest)
-    if not (item.skills or item.agents):
-        return
-    plugin_root = source / "plugin"
-    _ensure_safe_source(plugin_root, source, allow_dir=True)
-    if not plugin_root.is_dir():
-        raise InitError(f"kit source `{source.as_posix()}` has no plugin/ directory")
-    if "antigravity" in providers:
-        for skill in item.skills:
-            skill_root = plugin_root / "skills" / skill
-            for path in _tree(skill_root, root=plugin_root):
-                relative = path.relative_to(skill_root).as_posix()
-                dest = f".agents/skills/{skill}/{relative}"
-                yield dest, _read_consumer_asset(path, plugin_root, dest)
-        for agent in item.agents:
-            dest = f".agents/agents/{agent}.md"
-            yield (
-                dest,
-                _read_consumer_asset(plugin_root / "agents" / f"{agent}.md", plugin_root, dest),
-            )
-    if "claude" in providers:
-        for skill in item.skills:
-            skill_root = plugin_root / "skills" / skill
-            for path in _tree(skill_root, root=plugin_root):
-                relative = path.relative_to(skill_root).as_posix()
-                dest = f".claude/skills/{skill}/{relative}"
-                yield dest, _transform_claude_skill_asset(path, plugin_root, dest)
-        for agent in item.agents:
-            dest = f".claude/agents/{agent}.md"
-            raw = _read_bytes(plugin_root / "agents" / f"{agent}.md", plugin_root)
-            yield dest, _transform_claude_agent(agent, raw, dest)
+            dest = f"{rules_dir}/{Path(rule).name}"
+            yield dest, _project_rule(item.root / rule, item.root, dest, adapter)
+        if item.skills or item.agents:
+            plugin_root = source / "plugin"
+            _ensure_safe_source(plugin_root, source, allow_dir=True)
+            yield from _project_skills(plugin_root, item.skills, adapter)
+            if item.agents:
+                yield from _project_agents(source, plugin_root, item.agents, adapter)
 
 
 def pack_files(
@@ -714,7 +725,6 @@ def pack_files(
         pack,
         target_prefix=TARGET_PACKS,
         manifest_name=config.PACK_FILE,
-        claude_rules_dir="packs",
         providers=providers,
     )
 
@@ -727,13 +737,8 @@ def policy_files(
         policy,
         target_prefix=TARGET_POLICIES,
         manifest_name=config.POLICY_FILE,
-        claude_rules_dir="policies",
         providers=providers,
     )
-
-
-def _agent_dir() -> str:
-    return Path(PROJECT_TEMPLATES[1][0]).parts[0]
 
 
 def extra_skill_files(
@@ -745,16 +750,8 @@ def extra_skill_files(
     _ensure_safe_source(plugin_root, source, allow_dir=True)
     if not plugin_root.is_dir():
         raise InitError(f"kit source `{source.as_posix()}` has no plugin/ directory")
-    for skill in skills:
-        skill_root = plugin_root / "skills" / skill
-        for path in _tree(skill_root, root=plugin_root):
-            relative = path.relative_to(skill_root).as_posix()
-            if "antigravity" in providers:
-                dest = f"{_agent_dir()}/skills/{skill}/{relative}"
-                yield dest, _read_consumer_asset(path, plugin_root, dest)
-            if "claude" in providers:
-                dest = f".claude/skills/{skill}/{relative}"
-                yield dest, _transform_claude_skill_asset(path, plugin_root, dest)
+    for provider in providers:
+        yield from _project_skills(plugin_root, skills, dialect.get_dialect(provider))
 
 
 def render_hooks(
@@ -1071,11 +1068,6 @@ def project_files(
     policies: config.PoliciesConfig = _DEFAULT_POLICIES,
 ) -> Iterator[tuple[str, bytes]]:
     agents_md_bytes = _render_project_template(_read_bytes(source / TEMPLATES / "AGENTS.md"))
-    if providers == ("claude",):
-        claude_adapter = dialect.get_dialect("claude")
-        agents_md_bytes = claude_adapter.transform_skill_markdown(
-            agents_md_bytes.decode("utf-8"), "AGENTS.md"
-        ).encode("utf-8")
     yield "AGENTS.md", agents_md_bytes
     for destination, template in CANONICAL_PROJECT_TEMPLATES:
         canonical_bytes = _render_canonical_project_rule(_read_bytes(source / TEMPLATES / template))
@@ -1178,6 +1170,90 @@ def _status(target: Path, relative: str, data: bytes, *, kit_owned: bool, force:
     return "overwrite" if force else "conflict"
 
 
+_CODEX_CONFIG_START = "# >>> kuara managed start >>>"
+_CODEX_CONFIG_END = "# <<< kuara managed end <<<"
+_CODEX_REQUIRED_TABLES = {
+    "features": "omit_skill_descriptions",
+    "shell_environment_policy": "ignore_default_excludes",
+}
+
+
+def _codex_toml(text: str, path: str) -> dict[str, object]:
+    try:
+        # Comparing raw float spellings keeps valid NaNs comparable across the merge.
+        return tomllib.loads(text, parse_float=str)
+    except tomllib.TOMLDecodeError as exc:
+        raise InitError(f"{path} is not valid TOML ({exc})") from exc
+
+
+def _codex_manual_config(
+    text: str, path: str, owned_keys: set[str]
+) -> tuple[str, dict[str, object]]:
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == _CODEX_CONFIG_START]
+    ends = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == _CODEX_CONFIG_END]
+    if not starts and not ends:
+        return text, _codex_toml(text, path)
+    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+        raise InitError(f"{path}: invalid Kûara managed block markers")
+    start, end = starts[0], ends[0]
+    manual = "".join([*lines[:start], *lines[end + 1 :]])
+    external = _codex_toml(manual, path)
+    former = _codex_toml("".join(lines[start : end + 1]), path)
+    if (
+        not former.keys() <= owned_keys
+        or former.keys() & external.keys()
+        or _codex_toml(text, path) != (external | former)
+    ):
+        raise InitError(f"{path}: Kûara managed block overlaps manual settings")
+    return manual, external
+
+
+def _codex_config_action(source: Path, target: Path, path: str) -> Action:
+    destination = _validate_target_rel(target, target, path)
+    try:
+        current = destination.read_bytes()
+    except FileNotFoundError:
+        current = None
+    raw = current if current is not None else b""
+    try:
+        old = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise InitError(f"{path} is not valid UTF-8") from exc
+    template = _read_bytes(source / TEMPLATES / "config.codex.toml", source).decode("utf-8")
+    owned = _codex_toml(template, "config.codex.toml template")
+    manual, external = _codex_manual_config(old, path, set(owned))
+    unmanaged = owned.keys() & external.keys()
+    for table, key in _CODEX_REQUIRED_TABLES.items():
+        if table not in unmanaged:
+            continue
+        values = external[table]
+        if not isinstance(values, dict) or cast(dict[str, object], values).get(key) is not False:
+            raise InitError(f"{path}: set {table}.{key} = false outside the Kûara managed block")
+        invalid_hook = (
+            config.disabled_codex_hook_setting(cast(dict[str, object], values))
+            if table == "features"
+            else None
+        )
+        if invalid_hook is not None:
+            raise InitError(f"{path}: {invalid_hook} must enable hooks without duplicate aliases")
+
+    kept: list[str] = []
+    for line in template.splitlines():
+        key = line.split("=", 1)[0].strip().split(".", 1)[0]
+        if key not in unmanaged:
+            kept.append(line)
+    newline = "\r\n" if "\r\n" in old else "\n"
+    merged = newline.join(kept) + newline + manual
+    expected = external | {key: value for key, value in owned.items() if key not in unmanaged}
+    if _codex_toml(merged, path) != expected:
+        raise InitError(f"{path}: Kûara managed block changed manual TOML values")
+    encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+    data = merged.encode(encoding)
+    status = "create" if current is None else "unchanged" if current == data else "merge"
+    return Action(path, status, data, (current,))
+
+
 def _kit_multiset(doc: dict[str, object], adapter: dialect.DialectAdapter) -> Counter[bytes]:
     return Counter(check_tamper.canonical_bytes(item) for item in adapter.kit_items(doc))
 
@@ -1270,7 +1346,7 @@ def _existing_providers(target: Path) -> tuple[str, ...]:
 def _resolve_providers(target: Path, options: Options) -> tuple[str, ...]:
     if options.agent_explicit and options.agent != "auto":
         if options.agent == "all":
-            return ("antigravity", "claude")
+            return config.SUPPORTED_PROVIDERS
         return (options.agent,)
     configured = _existing_providers(target)
     return dialect.detect_providers(target, configured=configured)
@@ -1593,6 +1669,117 @@ def _plan_legacy_migration(
     return sorted([*actions, *removals], key=lambda item: item.path)
 
 
+def _projection_directory(relative: str, providers: Sequence[str]) -> str | None:
+    if "\\" in relative or any(part in ("", ".", "..") for part in relative.split("/")):
+        return None
+    for provider in providers:
+        folder = dialect.get_dialect(provider).capabilities.skills_dir
+        tail = relative.removeprefix(folder + "/")
+        if (
+            tail != relative
+            and "/" in tail
+            and config.PACK_ITEM_RE.fullmatch(tail.split("/", 1)[0])
+        ):
+            return folder
+    return None
+
+
+def _projection_actions(
+    source: Path,
+    target: Path,
+    kit: dict[str, bytes],
+    actions: Sequence[Action],
+    providers: Sequence[str],
+    *,
+    sync_config: bool,
+) -> list[Action]:
+    """Remove only unchanged outputs of an earlier projection, after building the new union."""
+    path = _validate_target_rel(target, target, TARGET_PROJECTION)
+    previous_data: bytes | None = None
+    if path.exists():
+        if not path.is_file() or path.stat().st_size > 1_048_576:
+            raise InitError(f"{TARGET_PROJECTION}: expected a bounded projection inventory")
+        previous_data = path.read_bytes()
+    try:
+        decoded: object = json.loads(previous_data) if previous_data is not None else {}
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise InitError(f"{TARGET_PROJECTION}: invalid projection inventory") from exc
+    if not isinstance(decoded, dict):
+        raise InitError(f"{TARGET_PROJECTION}: expected path-to-digest mapping")
+    previous: dict[str, str] = {}
+    for relative, sha in cast(dict[str, object], decoded).items():
+        if _projection_directory(relative, config.SUPPORTED_PROVIDERS) is None or not (
+            isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)
+        ):
+            raise InitError(f"{TARGET_PROJECTION}: invalid projection inventory entry")
+        previous[relative] = sha
+
+    current = {
+        action.path: check_tamper.digest_bytes(kit[action.path])
+        for action in actions
+        if action.path in kit
+        and _projection_directory(action.path, providers) is not None
+        and action.status in (WRITE_STATUSES | {"unchanged"})
+    }
+    written = {action.path for action in actions if action.status in WRITE_STATUSES}
+    recorded = previous | {
+        path: sha for path, sha in current.items() if path in written or previous.get(path) == sha
+    }
+    changes: list[Action] = []
+    if sync_config or set(_existing_providers(target) or providers) == set(providers):
+        adapters = {
+            dialect.get_dialect(p).capabilities.skills_dir: dialect.get_dialect(p)
+            for p in providers
+        }
+        obsolete: dict[tuple[str, str], list[str]] = {}
+        for relative in sorted(previous.keys() - kit.keys()):
+            folder = _projection_directory(relative, providers)
+            if folder is not None:
+                slug = relative.removeprefix(folder + "/").split("/", 1)[0]
+                obsolete.setdefault((folder, slug), []).append(relative)
+        for (folder, slug), group in obsolete.items():
+            for relative in group:
+                recorded.pop(relative)
+            scope = f"{folder}/{slug}"
+            original_skill = source / "plugin" / "skills" / slug / "SKILL.md"
+            if not original_skill.is_file() or _has_symlink_component(target, scope):
+                continue
+            directory = _validate_target_rel(target, target, scope)
+            if not directory.is_dir():
+                continue
+            members = {
+                path.relative_to(target).as_posix()
+                for path in directory.rglob("*")
+                if path.is_symlink() or not path.is_dir()
+            }
+            if members - previous.keys():
+                continue
+            canonical = dict(_project_skills(source / "plugin", (slug,), adapters[folder]))
+            removals: list[Action] = []
+            for relative in group:
+                if _has_symlink_component(target, relative):
+                    break
+                candidate = _validate_target_rel(target, target, relative)
+                if not candidate.exists():
+                    continue
+                if not candidate.is_file():
+                    break
+                data = candidate.read_bytes()
+                if (
+                    data != canonical.get(relative)
+                    or check_tamper.digest_bytes(data) != previous[relative]
+                ):
+                    break
+                removals.append(Action(relative, "remove", b"", (data,)))
+            else:
+                changes.extend(removals)
+    inventory = (json.dumps(recorded, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    if inventory != previous_data:
+        status = "create" if previous_data is None else "merge"
+        changes.append(Action(TARGET_PROJECTION, status, inventory, (previous_data,)))
+    return changes
+
+
 def plan(source: Path, options: Options) -> list[Action]:
     """Every file the projection touches, decided before anything is written."""
     target = check_target(source, options.target)
@@ -1613,7 +1800,7 @@ def plan(source: Path, options: Options) -> list[Action]:
     raw_kit: list[tuple[str, bytes]] = [
         *kit_files(source, providers=providers, vendored=options.vendored)
     ]
-    skill_prefixes = tuple(f"{dialect.get_dialect(p).agent_dir}/skills/" for p in providers)
+    skill_prefixes = tuple(f"{dialect.get_dialect(p).capabilities.skills_dir}/" for p in providers)
     for pack in packs:
         for relative, data in pack_files(source, pack, providers=providers):
             if selection.exclude_set and any(relative.startswith(pref) for pref in skill_prefixes):
@@ -1644,9 +1831,12 @@ def plan(source: Path, options: Options) -> list[Action]:
                 ),
             )
         )
+    kit_digests: dict[str, bytes] = {}
     for relative, data in raw_kit:
-        if relative in kit_map and kit_map[relative] != data:
+        digest = hashlib.sha256(data).digest()
+        if relative in kit_digests and kit_digests[relative] != digest:
             raise InitError(f"two kit sources want to write `{relative}` with different content")
+        kit_digests[relative] = digest
         kit_map[relative] = data
     # The hooks digest covers only the kit entries, which a merge copies from the rendered file.
     kit_map[TARGET_BASELINE] = _render_target_baseline(kit_map, providers)
@@ -1689,6 +1879,16 @@ def plan(source: Path, options: Options) -> list[Action]:
             Action(TARGET_CONFIG, sync_status, synced) if action.path == TARGET_CONFIG else action
             for action in actions
         ]
+    for provider in providers:
+        path = dialect.get_dialect(provider).capabilities.config_toml_rel
+        if path is not None:
+            actions.append(_codex_config_action(source, target, path))
+    if "codex" in providers:
+        actions.extend(
+            _projection_actions(
+                source, target, kit_map, actions, providers, sync_config=options.sync_config
+            )
+        )
     return _plan_legacy_migration(source, target, actions, options, selection, providers=providers)
 
 
@@ -1764,14 +1964,26 @@ def _legacy_dir_candidates() -> list[str]:
 def apply(target: Path, actions: Sequence[Action]) -> None:
     resolved_target = target.resolve()
     for action in actions:
-        if action.status in WRITE_STATUSES:
+        if action.expected_original is not None:
+            destination = _validate_target_rel(target, resolved_target, action.path)
+            try:
+                current = destination.read_bytes()
+            except FileNotFoundError:
+                current = None
+            if (current,) != action.expected_original:
+                raise InitError(f"{action.path} changed since planning; rerun init")
+    for action in actions:
+        if action.status in WRITE_STATUSES and action.path != TARGET_PROJECTION:
             dest = _validate_target_rel(target, resolved_target, action.path)
             _atomic_write(dest, action.data)
     removed_any = False
+    projection_directories: set[Path] = set()
     for action in actions:
         if action.status != "remove":
             continue
-        if not _is_allowed_legacy_remove(action.path):
+        folder = _projection_directory(action.path, config.SUPPORTED_PROVIDERS)
+        managed = folder is not None and action.expected_original is not None
+        if not managed and not _is_allowed_legacy_remove(action.path):
             raise InitError(f"refusing to remove non-allowlisted path `{action.path}`")
         dest = _validate_target_rel(target, resolved_target, action.path)
         if action.path == "harness.toml" and not (target / TARGET_CONFIG).is_file():
@@ -1784,8 +1996,26 @@ def apply(target: Path, actions: Sequence[Action]) -> None:
                 f"`{TARGET_PBIP_BASELINE}` exists on disk"
             )
         if dest.is_file():
+            if managed and (dest.read_bytes(),) != action.expected_original:
+                raise InitError(f"{action.path} changed since planning; rerun init")
             dest.unlink()
-            removed_any = True
+            if folder is None:
+                removed_any = True
+            else:
+                prefix = target / folder
+                projection_directories.update(
+                    parent
+                    for parent in dest.parents
+                    if parent != prefix and parent.is_relative_to(prefix)
+                )
+    for directory in sorted(projection_directories, key=lambda path: (-len(path.parts), path)):
+        if not directory.is_symlink():
+            with contextlib.suppress(FileNotFoundError, OSError):
+                directory.rmdir()
+    for action in actions:
+        if action.path == TARGET_PROJECTION and action.status in WRITE_STATUSES:
+            dest = _validate_target_rel(target, resolved_target, action.path)
+            _atomic_write(dest, action.data)
     if removed_any:
         for rel_dir in _legacy_dir_candidates():
             if _has_symlink_component(target, rel_dir):
@@ -1980,7 +2210,7 @@ def main(
         return 0
     try:
         apply(target, actions)
-    except OSError as exc:
+    except (OSError, InitError) as exc:
         print(f"HARNESS INIT FAILED: could not write the target ({exc})")
         return 1
     written = sum(1 for action in actions if action.status in WRITE_STATUSES)

@@ -32,7 +32,7 @@ Skill dedicada a vídeos explicativos editoriais em formato horizontal **exclusi
 1. **`validate`:** validar `episode.yaml`, `brand.tokens.json` (`2025.10`) e `forbidden_terms`.
 2. **`audio-dag`:** gerar áudio/`words.json` e alinhar via `SequenceMatcher` lançando `ValueError` se qualquer âncora faltar.
 3. **`stage` & `capture`:** compilar `stage.html` (M3E sem `linear`), gravar com `playwright>=1.66` (`device_scale_factor=2`) e checar bitstream no `ffprobe` antes do `concat`.
-4. **`post` & `qa`:** aplicar `display_replacements`, acoplar doca `libass`, rodar sensores FFmpeg (`120 ms`, `ebur128=peak=true`, `blackdetect`, `freezedetect`, `silencedetect`, `scdet=threshold=12.0`) e inspecionar `contact_sheet_4x3.png` + **Teste Mudo** via `read_file`.
+4. **`post` & `qa`:** aplicar `display_replacements`, acoplar doca `libass`, rodar sensores FFmpeg (`120 ms`, `ebur128=peak=true`, `blackdetect`, `freezedetect`, `silencedetect`, `scdet=threshold=12.0`) e inspecionar `contact_sheet_4x3.png` + **Teste Mudo** via leitura de arquivos.
 
 ## Segurança (`OWASP LLM01` / `OWASP LLM02`)
 

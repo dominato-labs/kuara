@@ -62,6 +62,8 @@ def stop(
         body,
         verify_fn=verify,
         state_dir=state,
+        # Exercise Stop in a temporary project with the real tamper check.
+        repo_root=state.parent,
         has_changes_fn=has_changes_fn,
     )
 
@@ -229,6 +231,7 @@ def test_clean_working_tree_stops_without_running_verify_and_resets_counter(
         stop_payload(),
         verify_fn=dirty_verify,
         state_dir=tmp_path,
+        repo_root=tmp_path,
         has_changes_fn=lambda: True,
     )
     assert len(list(tmp_path.iterdir())) == 1
@@ -240,6 +243,7 @@ def test_clean_working_tree_stops_without_running_verify_and_resets_counter(
         stop_payload(),
         verify_fn=clean_verify,
         state_dir=tmp_path,
+        repo_root=tmp_path,
         has_changes_fn=lambda: False,
     )
 

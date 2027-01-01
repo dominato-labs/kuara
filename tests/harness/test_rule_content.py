@@ -43,7 +43,7 @@ CONSUMER_AGENTS_CONTRACT = (
     "`python .harness/runtime/verify.py`",  # full gate at completion in consumer
 )
 REQUIRED_TERMS: dict[str, tuple[str, ...]] = {
-    "plugin/rules/AGENTS.md": AGENTS_CONTRACT,
+    "plugin/rules/global-contract.md": AGENTS_CONTRACT,
     "harness/templates/AGENTS.md": CONSUMER_AGENTS_CONTRACT,
     "plugin/rules/ai-security.md": (
         "LLM01",
@@ -78,7 +78,7 @@ REQUIRED_TERMS: dict[str, tuple[str, ...]] = {
         "git diff --stat",
         "Tier 1",
         "spec-fast-track",
-        "flash",
+        "tier `fast`",
     ),
     "plugin/rules/testing.md": (
         "tmp_path",
@@ -157,6 +157,7 @@ SKILLS = (
     "ux-ia-workspaces",
     "azure-terraform-waf",
     "anthropic-claude-api",
+    "openai-responses-api",
     "ecosystem-audit-triage",
     "ecosystem-delivery-orchestrator",
     "code-gardening",
@@ -478,7 +479,7 @@ AGENTS_TEMPLATE_MAX_LINES = 150
 FIX_BUG = PLUGIN / "skills" / "fix-bug" / "SKILL.md"
 CONTEXT_TEMPLATES = HARNESS_SETUP / "resources" / "context-templates.md"
 REGISTRY_LOADING = "trigger: model_decision"
-REGISTRY_DEFAULT = ".agents/rules/anti-patterns.md"
+REGISTRY_DEFAULT = ".harness/project/anti-patterns.md"
 REGISTRY_POINTER = "Registro de erros indicado no `AGENTS.md`"
 REGISTRY_MAP_LABEL = "Registro de erros (sob demanda)"
 REGISTRY_TERMS: dict[str, tuple[str, ...]] = {
@@ -753,7 +754,7 @@ def test_specialist_exemplar_and_creator_skill_cover_hybrid_grounding() -> None:
             "Grounding Híbrido",
             "Release Notes",
             "VEREDITO: PASS",
-            "send_message",
+            "coordenador",
             "tools: [read_file, search_web]",
         ):
             assert term in content, f"{label} missing `{term}`"
@@ -811,11 +812,11 @@ def test_harness_setup_skill_documents_adoption() -> None:
 
 
 def test_plan_mode_bridge_to_spec_driven_in_agents_and_behavior() -> None:
-    agents_text = (PLUGIN / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+    agents_text = (PLUGIN / "rules" / "global-contract.md").read_text(encoding="utf-8")
     behavior_text = (PLUGIN / "rules" / "behavior.md").read_text(encoding="utf-8")
 
     for label, text in (
-        ("plugin/rules/AGENTS.md", agents_text),
+        ("plugin/rules/global-contract.md", agents_text),
         ("plugin/rules/behavior.md", behavior_text),
     ):
         for term in (
@@ -835,7 +836,7 @@ def test_git_rules_describe_worktree_as_optional() -> None:
     """Spec optional-worktree 4.1: feature branch is mandatory, the worktree is a choice."""
     for rel in (
         "plugin/rules/behavior.md",
-        "plugin/rules/AGENTS.md",
+        "plugin/rules/global-contract.md",
         "harness/templates/AGENTS.md",
         "plugin/skills/git-worktree-flow/SKILL.md",
     ):
@@ -1187,7 +1188,7 @@ def test_agents_template_lists_13_packs_and_local_specialists() -> None:
     assert "api-contracts" in text
     assert "databricks" in text
     assert "ai-agents" in text
-    assert ".agents/agents/" in text
+    assert ".harness/project/" in text
     assert "5 subagentes core" in text
     assert "especialistas locais" in text
 
@@ -1443,9 +1444,9 @@ def test_implementer_has_no_fixed_model_frontmatter() -> None:
     assert not any(line.startswith("model:") for line in meta.splitlines())
 
 
-IMPLEMENTER_HELIUM_FILES = (
+IMPLEMENTER_ROUTING_FILES = (
     "plugin/agents/implementer.md",
-    "plugin/rules/AGENTS.md",
+    "plugin/rules/global-contract.md",
     "plugin/rules/behavior.md",
     "plugin/skills/spec-driven/SKILL.md",
     "plugin/skills/spec-fast-track/SKILL.md",
@@ -1472,25 +1473,25 @@ def _read_governance_target(rel_path: str) -> str:
     return (ROOT / rel_path).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("rel_path", IMPLEMENTER_HELIUM_FILES)
-def test_implementer_defaults_to_gemini_helium(rel_path: str) -> None:
-    """Requisitos 1.1-1.5: implementer defaults to Gemini Helium (High) across governance docs."""
+@pytest.mark.parametrize("rel_path", IMPLEMENTER_ROUTING_FILES)
+def test_implementer_routing_retains_balanced_tier(rel_path: str) -> None:
+    """Check the shared tier and keep the native model mapping in provider documentation."""
     text = _read_governance_target(rel_path)
-    assert "Gemini Helium (High)" in text, f"{rel_path} missing `Gemini Helium (High)`"
+    expected = "Gemini Helium (High)" if rel_path == "docs/harness-principles.md" else "`balanced`"
+    assert expected in text, f"{rel_path} missing {expected}"
     lowered = text.lower()
     for legacy in LEGACY_IMPLEMENTER_FLASH_PATTERNS:
         assert legacy.lower() not in lowered, f"{rel_path} still contains `{legacy}`"
 
 
-def test_plugin_manifest_mentions_gemini_helium_routing() -> None:
-    """Requisito 1.3: plugin.json description reflects flash/Gemini Helium/inherit routing."""
+def test_plugin_manifest_uses_provider_neutral_routing() -> None:
     text = (PLUGIN / "plugin.json").read_text(encoding="utf-8")
-    assert "(flash/Gemini Helium/inherit)" in text
-    assert "(flash/inherit)" not in text
+    assert "roteamento por capacidades do provedor" in text
+    assert "(flash/" not in text
 
 
 HYBRID_ROUTING_FILES = (
-    "plugin/rules/AGENTS.md",
+    "plugin/rules/global-contract.md",
     "plugin/rules/behavior.md",
     "plugin/skills/spec-driven/SKILL.md",
     "plugin/skills/spec-fast-track/SKILL.md",
@@ -1508,7 +1509,13 @@ LEGACY_HYDROGEN_LABELS = (
 def test_hybrid_routing_evolution_in_rules_skills_and_principles(rel_path: str) -> None:
     """Requisito 2.1: governance docs evolve from Hydrogen Routing to Roteamento Híbrido."""
     text = _read_governance_target(rel_path)
-    assert missing_terms(text, ("Roteamento Híbrido", "Gemini Helium", "Orchestrator")) == []
+    assert "Roteamento Híbrido" in text
+    if rel_path == "docs/harness-principles.md":
+        assert missing_terms(text, ("Gemini Helium", "Orchestrator")) == []
+    elif rel_path != "plugin/skills/spec-fast-track/SKILL.md":
+        assert "Orchestrator" in text
+    else:
+        assert "spec-driven/references/diretivas-e-sync-ledger.md" in text
     lowered = text.lower()
     for legacy in LEGACY_HYDROGEN_LABELS:
         assert legacy.lower() not in lowered, f"{rel_path} still contains `{legacy}`"
@@ -1535,7 +1542,7 @@ def test_swarm_light_models_and_xhigh_extra_block_documented(rel_path: str) -> N
 @pytest.mark.parametrize(
     "rel_path",
     (
-        "plugin/rules/AGENTS.md",
+        "plugin/rules/global-contract.md",
         "plugin/rules/behavior.md",
         "plugin/skills/spec-driven/SKILL.md",
     ),
@@ -2496,7 +2503,7 @@ def test_create_specialist_is_strictly_local_only() -> None:
 
     assert ".agents/agents/<dominio>-architect.md" in text
     assert "plugin/agents/" not in text
-    assert "plugin/rules/AGENTS.md" not in text
+    assert "plugin/rules/global-contract.md" not in text
     assert "SUBAGENTS" not in text
 
 
@@ -2549,7 +2556,7 @@ def test_create_specialist_uses_internal_anonymous_example() -> None:
         "ASI01",
         "MCP03",
         "LLM02",
-        "send_message",
+        "Entrega ao coordenador",
         "VEREDITO: PASS",
         "VEREDITO: FAIL",
     )
@@ -2569,7 +2576,7 @@ def test_create_specialist_description_reflects_local_scope() -> None:
     description = meta.get("description", "")
     assert isinstance(description, str)
     assert 30 <= len(description) <= 1024
-    assert ".agents/agents/" in description
+    assert "diretório de agentes do provedor ativo" in description
     lowered_desc = description.lower()
     assert "use quando" in lowered_desc or "use ao" in lowered_desc
     assert "não use para" in lowered_desc
@@ -2739,7 +2746,7 @@ def test_ecosystem_delivery_orchestrator_skill_structure_and_contracts() -> None
             (
                 "spec_sync.py",
                 "--transport antigravity",
-                ".agents/hooks.json",
+                "hooks do provedor ativo",
                 "pr_confirmation",
                 "/swarm",
                 "code-reviewer",
@@ -2785,7 +2792,7 @@ def test_ecosystem_delivery_orchestrator_skill_structure_and_contracts() -> None
 
 def test_plugin_agents_map_and_harness_setup_mention_ecosystem_skills() -> None:
     """Requisito 4.3: +1 linha em Mapa do Plugin (<24KB) e mencao em harness-setup."""
-    agents_path = PLUGIN / "rules" / "AGENTS.md"
+    agents_path = PLUGIN / "rules" / "global-contract.md"
     assert agents_path.stat().st_size < 24_000
     agents_text = agents_path.read_text(encoding="utf-8")
     map_section = markdown_section(agents_text, "Mapa do Plugin")
@@ -3314,27 +3321,33 @@ def test_multi_provider_skills_document_agent_flag_and_semantic_tiers() -> None:
         == []
     )
 
-    for rel in (
-        "plugin/skills/spec-driven/SKILL.md",
-        "plugin/skills/spec-fast-track/SKILL.md",
-    ):
-        text = _read_governance_target(rel)
-        assert (
-            missing_terms(
-                text,
-                (
-                    "`fast`",
-                    "`balanced`",
-                    "`frontier`",
-                    "`flash`",
-                    "`haiku`",
-                    "Gemini Helium (High)",
-                    "`sonnet`",
-                    "`inherit`",
-                ),
-            )
-            == []
-        ), f"{rel} missing semantic tier mapping terms"
+    spec = _read_governance_target("plugin/skills/spec-driven/SKILL.md")
+    assert (
+        missing_terms(
+            spec,
+            (
+                "`fast`",
+                "`balanced`",
+                "`frontier`",
+                "`flash`",
+                "`haiku`",
+                "Gemini Helium (High)",
+                "`sonnet`",
+                "`inherit`",
+                "`gpt-6-luna`",
+                "`gpt-6.2-sol`",
+            ),
+        )
+        == []
+    )
+    fast_track = _read_governance_target("plugin/skills/spec-fast-track/SKILL.md")
+    assert (
+        missing_terms(
+            fast_track,
+            ("`fast`", "`balanced`", "`frontier`", "`inherit`", "diretivas-e-sync-ledger.md"),
+        )
+        == []
+    )
 
 
 def test_consumer_agents_template_is_multi_provider_and_within_budget() -> None:
@@ -3600,3 +3613,15 @@ def test_mcp_governance_skill_dual_2025_11_and_2026_07() -> None:
     assert missing_terms(ref_text, full_required_2026) == []
     assert missing_terms(ref_text, full_required_2025) == []
     assert missing_terms(bundle_text, full_required_2026 + full_required_2025) == []
+
+
+def test_portable_workflow_and_global_contract() -> None:
+    contract = PLUGIN / "rules" / "global-contract.md"
+    assert contract.is_file()
+    assert not (PLUGIN / "rules" / "AGENTS.md").exists()
+    for path in (ROOT / "AGENTS.md", ROOT / "harness/templates/AGENTS.md"):
+        text = path.read_text(encoding="utf-8")
+        assert all(name in text for name in ("Google Antigravity", "Claude Code", "OpenAI Codex"))
+        assert len(text.splitlines()) <= 200
+        assert len(text.encode()) < 24_000
+        assert "Somente Antigravity" not in text

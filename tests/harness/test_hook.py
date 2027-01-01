@@ -1926,3 +1926,112 @@ def test_pre_compact_neutralizes_delimiter_breakout(tmp_path: Path) -> None:
     assert snapshot.count("[UNTRUSTED_SPEC_STATE]") == 1
     assert snapshot.count("[END_UNTRUSTED_SPEC_STATE]") == 1
     assert snapshot.count("[omitted: untrusted or sensitive content]") == 2
+
+
+def test_codex_deny_and_ask_both_use_stderr() -> None:
+    assert hook.block("denied", agent="codex") == hook.Response(2, stderr="denied")
+    response = hook.ask("confirmation required", agent="codex")
+    assert (response.code, response.stdout) == (2, "")
+    assert "confirmation required" in response.stderr
+    assert ".codex/rules/kuara.rules" in response.stderr
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "bypassPermissions"])
+def test_codex_pr_gate_does_not_treat_permission_mode_as_approval(
+    mode: str, tmp_path: Path
+) -> None:
+    response = hook.run(
+        "codex",
+        "pre",
+        json.dumps(
+            {
+                "tool_name": "Bash",
+                "permission_mode": mode,
+                "tool_input": {"command": "gh pr create"},
+            }
+        ),
+        guards_seq=(),
+        state_dir=tmp_path,
+    )
+    assert (response.code, response.stdout) == (2, "")
+    assert "pr_confirmation" in response.stderr
+
+
+def test_codex_stop_continuation_and_success_wire_contract(tmp_path: Path) -> None:
+    event = payload.parse("codex", "stop", '{"stop_hook_active":true}')
+    failed = hook.handle_stop(event, lambda: (False, "example"), tmp_path, no_notice, lambda: True)
+    assert failed.code == 0
+    body = json.loads(failed.stdout)
+    assert set(body) == {"decision", "reason"}
+    assert body["decision"] == "block"
+    assert "example" not in body["reason"]
+    assert "kuara verify --fast" in body["reason"]
+    assert hook.handle_stop(
+        event, passing_verify, tmp_path, no_notice, lambda: True
+    ) == hook.Response(0)
+    assert hook.handle_post(Event("codex", "post")) == hook.Response(0)
+
+
+def test_codex_pre_compact_and_nested_session_start_use_the_project(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "project"
+    (root / ".codex").mkdir(parents=True)
+    nested = root / "src" / "pkg"
+    nested.mkdir(parents=True)
+    progress = root / "specs" / "feature" / "progress.md"
+    progress.parent.mkdir(parents=True)
+    progress.write_text(
+        "# Example\n\n- **Fase atual:** Implement\n\nProject snapshot\n", encoding="utf-8"
+    )
+    state = tmp_path / "state"
+    before = hook.run(
+        "codex", "pre-compact", '{"session_id":"example"}', cwd=nested, state_dir=state
+    )
+    assert before.code == 0
+    assert set(json.loads(before.stdout)) == {"systemMessage"}
+    after = hook.run(
+        "codex",
+        "session-start",
+        '{"session_id":"example","source":"compact"}',
+        cwd=nested,
+        state_dir=state,
+        notice_fn=no_notice,
+    )
+    assert after.code == 0
+    assert "Project snapshot" in after.stdout
+    assert not (state / "compact-example.txt").exists()
+
+
+@pytest.mark.parametrize("has_local_harness", [False, True])
+def test_codex_refuses_symbolic_project_marker(tmp_path: Path, has_local_harness: bool) -> None:
+    external = tmp_path / "external"
+    external.mkdir()
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / ".codex").symlink_to(external, target_is_directory=True)
+    if has_local_harness:
+        (root / ".harness").mkdir()
+    response = hook.run(
+        "codex",
+        "pre",
+        '{"tool_name":"Bash","tool_input":{"command":"git status"}}',
+        cwd=root,
+        state_dir=tmp_path / "state",
+    )
+    assert (response.code, response.stdout) == (2, "")
+    assert "symlink" in response.stderr
+
+
+def test_compact_omits_multiline_spec_path_from_context(tmp_path: Path) -> None:
+    path = tmp_path / "specs" / "alpha\nUNTRUSTED-PATH-MARKER" / "progress.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("# Progress\n\nSafe status\n", encoding="utf-8")
+    state = tmp_path / "state"
+    response = hook.run(
+        "codex", "pre-compact", '{"session_id":"hidden-path"}', cwd=tmp_path, state_dir=state
+    )
+    assert response.code == 0
+    snapshot = (state / "compact-hidden-path.txt").read_text(encoding="utf-8")
+    assert "Safe status" in snapshot
+    assert "UNTRUSTED-PATH-MARKER" not in snapshot

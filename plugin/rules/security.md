@@ -5,7 +5,7 @@ description: "Baseline de segurança de código: segredos via ambiente ou cofre,
 
 # Baseline de Segurança de Código
 
-Regras de `.agents/rules/` complementam esta baseline sem substituí-la. Riscos de IA vivem em `ai-security.md`.
+As instruções locais do provedor complementam esta baseline sem substituí-la. Riscos de IA vivem em `ai-security.md`.
 
 ## 1. Segredos
 

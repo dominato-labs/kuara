@@ -1,0 +1,123 @@
+# harness/agents.toml — Representação Intermediária (IR) declarativa dos 5 subagentes core do Kûara.
+# Compilada por cada DialectAdapter para:
+#   - Google Antigravity: .agents/agents/<name>.md (14 chaves oficiais, commandExecutionPolicy)
+#   - Claude Code:        .claude/agents/<name>.md (tools, isolation, omitClaudeMd)
+#   - OpenAI Codex:       .codex/agents/<name>.toml (developer_instructions, model, features.*)
+
+schema_version = 1
+
+[agents.researcher]
+description = "Pesquisador somente leitura. Mapeia arquivos, contratos, dependências e riscos antes de uma mudança não trivial e devolve ao coordenador um relatório com referências arquivo:linha. Use antes do planner, ou em paralelo a ele quando as perguntas forem independentes."
+tier = "fast"
+capabilities = ["read", "search"]
+execution_policy = "read-only"
+worktree_isolated = false
+omit_project_guidance = true
+
+[agents.researcher.providers.antigravity]
+frontmatter_model = "flash"
+command_execution_policy = "off"
+tools = ["read_file"]
+
+[agents.researcher.providers.claude]
+model = "haiku"
+tools = ["Read", "Grep", "Glob"]
+omit_claude_md = true
+
+[agents.researcher.providers.codex]
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+shell_tool = false
+request_permissions_tool = false
+
+[agents.planner]
+description = "Planejador arquitetural somente leitura. Decompõe requisitos aprovados em design técnico, modelo de ameaças OWASP LLM/ASI/MCP e tarefas TDD atômicas verificáveis sem editar código."
+tier = "frontier"
+capabilities = ["read", "search", "web_search"]
+execution_policy = "read-only"
+worktree_isolated = false
+omit_project_guidance = false
+
+[agents.planner.providers.antigravity]
+frontmatter_model = "inherit"
+command_execution_policy = "off"
+tools = ["read_file", "search_web"]
+
+[agents.planner.providers.claude]
+model = "inherit"
+tools = ["Read", "Grep", "Glob", "WebSearch", "WebFetch"]
+
+[agents.planner.providers.codex]
+# model omitido para herdar o modelo ativo da sessão pai (ex.: gpt-6.3-astra ou gpt-6.2-sol)
+model_reasoning_effort = "high"
+shell_tool = false
+request_permissions_tool = false
+
+[agents.implementer]
+description = "Implementador que executa exatamente uma tarefa aprovada por vez, com testes escritos antes (Red -> Green), mudança cirúrgica e verify --fast verde antes de encerrar."
+tier = "balanced"
+capabilities = ["read", "search", "edit", "shell", "plan"]
+execution_policy = "workspace-sandbox"
+worktree_isolated = true
+omit_project_guidance = false
+
+[agents.implementer.providers.antigravity]
+frontmatter_model = "inherit"
+runtime_model = "Gemini Helium (High)"
+command_execution_policy = "sandbox"
+tools = ["read_file", "edit_file", "write_file", "run_command", "manage_task"]
+
+[agents.implementer.providers.claude]
+model = "sonnet"
+tools = ["Read", "Grep", "Glob", "Edit", "MultiEdit", "Write", "Bash"]
+isolation = "worktree"
+
+[agents.implementer.providers.codex]
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+shell_tool = true
+request_permissions_tool = false
+
+[agents.code-reviewer]
+description = "Revisor independente em contexto limpo. Audita o diff real e executa sensores somente leitura emitindo VEREDITO: PASS ou FAIL com severidades [blocker | major | minor] e evidências arquivo:linha."
+tier = "frontier"
+capabilities = ["read", "search", "shell", "plan"]
+execution_policy = "workspace-sandbox"
+worktree_isolated = false
+omit_project_guidance = false
+
+[agents.code-reviewer.providers.antigravity]
+frontmatter_model = "inherit"
+command_execution_policy = "sandbox"
+tools = ["read_file", "run_command", "manage_task"]
+
+[agents.code-reviewer.providers.claude]
+model = "inherit"
+tools = ["Read", "Grep", "Glob", "Bash"]
+
+[agents.code-reviewer.providers.codex]
+model_reasoning_effort = "high"
+shell_tool = true
+request_permissions_tool = false
+
+[agents.security-auditor]
+description = "Auditor independente de segurança (OWASP Top 10, LLM01-10, ASI01-03, MCP01-10, EchoLeak e supply chain). Inspeciona diffs, fronteiras de confiança e gates emitindo VEREDITO: PASS ou FAIL fundamentado em evidências."
+tier = "frontier"
+capabilities = ["read", "search", "shell", "plan"]
+execution_policy = "workspace-sandbox"
+worktree_isolated = false
+omit_project_guidance = false
+
+[agents.security-auditor.providers.antigravity]
+frontmatter_model = "inherit"
+command_execution_policy = "sandbox"
+tools = ["read_file", "run_command", "manage_task"]
+
+[agents.security-auditor.providers.claude]
+model = "inherit"
+tools = ["Read", "Grep", "Glob", "Bash"]
+
+[agents.security-auditor.providers.codex]
+model_reasoning_effort = "high"
+shell_tool = true
+request_permissions_tool = false

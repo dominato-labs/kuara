@@ -129,6 +129,7 @@ RISK_TIER_HITL = "TIER_2_HITL"
 PROTECTED_PATH_PREFIXES = (
     ".agents/",
     ".claude/",
+    ".codex/",
     ".github/workflows/",
     "harness/",
     "scripts/harness/",
@@ -137,6 +138,7 @@ PROTECTED_EXACT_PATHS = frozenset(
     {
         ".agents",
         ".claude",
+        ".codex",
         ".github/workflows",
         "harness",
         "scripts/harness",

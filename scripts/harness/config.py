@@ -14,14 +14,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_RELATIVE = Path("harness") / "core.toml"
 CORE_KEYS = frozenset({"controls", "gates", "subagent_routing"})
 DEFAULT_TIMEOUT = 600
 GROUPS = ("core", "harness", "stack")
-SUPPORTED_PROVIDERS: tuple[str, ...] = ("antigravity", "claude")
+SUPPORTED_PROVIDERS: tuple[str, ...] = ("antigravity", "claude", "codex")
 CORE_PACKS = frozenset(
     {
         "python",
@@ -208,6 +208,7 @@ DEFAULT_PROD_EXCLUDE: tuple[str, ...] = (
     "harness.toml",
     ".agents/**",
     ".claude/**",
+    ".codex/**",
     # Tests
     "tests/**",
     "test/**",
@@ -334,15 +335,69 @@ def _validate_explicit_repo_root(raw: str | Path, *, source_label: str) -> Path:
     return candidate.resolve()
 
 
+def configured_codex_home(
+    env: Mapping[str, str] | None = None, *, resolve: bool = True
+) -> Path | None:
+    raw = (os.environ if env is None else env).get("CODEX_HOME", "").strip()
+    if not raw:
+        return None
+    path = Path(os.path.abspath(Path(raw).expanduser()))
+    return path.resolve() if resolve else path
+
+
+def codex_home_paths(env: Mapping[str, str] | None = None) -> tuple[Path, ...]:
+    default = Path.home() / ".codex"
+    configured = configured_codex_home(env, resolve=False)
+    roots = (default, configured) if configured is not None else (default,)
+    return tuple(dict.fromkeys(path for root in roots for path in (root, root.resolve())))
+
+
+def disabled_codex_hook_setting(features: object) -> str | None:
+    if not isinstance(features, dict):
+        return None
+    values = cast(dict[str, object], features)
+    for name in ("hooks", "codex_hooks"):
+        if name in values and values[name] is not True:
+            return f"features.{name}"
+    # Codex treats the legacy spelling as an alias for the same field.
+    if "hooks" in values and "codex_hooks" in values:
+        return "features.codex_hooks"
+    return None
+
+
+def _codex_local_path(path: Path) -> Path:
+    local = path.absolute()
+    if any(directory.is_symlink() for directory in (local, *local.parents)):
+        raise ValueError("Codex project path traverses a symlink")
+    return local
+
+
+def _codex_repo_root(cwd: Path) -> Path:
+    local = _codex_local_path(cwd)
+    for directory in (local, *local.parents):
+        markers = tuple(directory / label for label in (".harness", ".codex", ".git"))
+        for marker in markers:
+            if marker.is_symlink():
+                raise ValueError(f"Codex repository marker {marker.name} is a symlink")
+        if any(marker.is_dir() for marker in markers) or (directory / ".git").is_file():
+            return directory.resolve()
+    return local.resolve()
+
+
 def resolve_repo_root(
     explicit: Path | None = None,
     *,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
+    provider: str = "",
 ) -> Path:
-    """Resolve target repository root (`--repo-root` > CLAUDE_PROJECT_DIR > .agents > cwd)."""
+    """Resolve the explicit target or the project root for the active provider."""
     if explicit is not None:
+        if provider == "codex":
+            _codex_local_path(explicit)
         return _validate_explicit_repo_root(explicit, source_label="--repo-root")
+    if provider == "codex":
+        return _codex_repo_root(Path.cwd() if cwd is None else cwd)
     effective_env = os.environ if env is None else env
     env_dir = effective_env.get("CLAUDE_PROJECT_DIR", "").strip()
     if env_dir:
@@ -451,6 +506,8 @@ class SubagentRoutingConfig:
         "extra",
     )
     light_claude_tokens: tuple[str, ...] = ("haiku", "sonnet")
+    # This provider default is built in; the sealed core.toml requires no new routing key.
+    light_codex_tokens: ClassVar[tuple[str, ...]] = ("luna", "terra", "sol", "mini")
     light_antigravity_models: tuple[str, ...] = ("flash", "flash_lite", "flash-lite")
     light_antigravity_tokens: tuple[str, ...] = ("flash", "helium")
     light_swarm_unconditional_tokens: tuple[str, ...] = ("helium", "flash", "hydrogen", "haiku")

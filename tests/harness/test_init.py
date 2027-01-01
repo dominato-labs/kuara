@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import check_structure
 import check_tamper
 import cli
 import config
+import dialect
 import doctor
 import init
 import pytest
@@ -893,10 +895,13 @@ def test_init_projects_exact_core_bundle(tmp_path: Path) -> None:
         assert (rules_dir / rule).read_bytes() == init._rewrite_consumer_markdown(  # pyright: ignore[reportPrivateUsage]
             (SOURCE / "plugin" / "rules" / rule).read_bytes(), f".agents/rules/{rule}"
         )
+    manifest = dialect.load_agent_manifest(SOURCE / "harness" / "agents.toml")
+    adapter = dialect.get_dialect("antigravity")
     for agent_file in CORE_AGENT_FILES:
+        path = SOURCE / "plugin" / "agents" / agent_file
+        prompt = adapter.compile_agent(path.stem, path.read_text(encoding="utf-8"), manifest)
         assert (agents_dir / agent_file).read_bytes() == init._rewrite_consumer_markdown(  # pyright: ignore[reportPrivateUsage]
-            (SOURCE / "plugin" / "agents" / agent_file).read_bytes(),
-            f".agents/agents/{agent_file}",
+            prompt.encode(), f".agents/agents/{agent_file}"
         )
     for skill in CORE_SKILL_DIRS:
         expected_files = {
@@ -996,7 +1001,6 @@ def test_init_force_overwrites_kit_owned_and_keeps_project_owned(tmp_path: Path)
 
     expected_sources = {
         ".agents/rules/security.md": SOURCE / "plugin" / "rules" / "security.md",
-        ".agents/agents/researcher.md": SOURCE / "plugin" / "agents" / "researcher.md",
         ".agents/skills/spec-driven/SKILL.md": (
             SOURCE / "plugin" / "skills" / "spec-driven" / "SKILL.md"
         ),
@@ -1008,6 +1012,11 @@ def test_init_force_overwrites_kit_owned_and_keeps_project_owned(tmp_path: Path)
         assert (target / rel).read_bytes() == init._rewrite_consumer_markdown(  # pyright: ignore[reportPrivateUsage]
             src_path.read_bytes(), rel
         )
+
+    researcher = (target / ".agents/agents/researcher.md").read_text(encoding="utf-8")
+    assert '"read_file"' in researcher
+    assert "model: flash" in researcher
+    assert "# " in researcher
 
     for rel, content in project_edits.items():
         assert (target / rel).read_text(encoding="utf-8") == content
@@ -2122,7 +2131,7 @@ def test_init_agent_claude_projects_single_dotdir_and_claude_layout(tmp_path: Pa
     assert ".harness/runtime/cli.py" in baseline["files"]
 
 
-def test_init_agent_all_shares_single_dotdir_and_projects_both_providers(tmp_path: Path) -> None:
+def test_init_agent_all_shares_single_dotdir_and_projects_three_providers(tmp_path: Path) -> None:
     target = make_target(tmp_path, "proj-all")
 
     assert run_init(target, "--vendored", "--agent=all", "--packs", "python,research-guard") == 0
@@ -2143,7 +2152,7 @@ def test_init_agent_all_shares_single_dotdir_and_projects_both_providers(tmp_pat
     assert (target / ".claude" / "skills" / "spec-driven" / "SKILL.md").is_file()
 
     cfg = config.load(target / ".harness" / "config.toml")
-    assert cfg.providers == ("antigravity", "claude")
+    assert cfg.providers == ("antigravity", "claude", "codex")
 
     baseline = json.loads((target / ".harness" / "baseline.json").read_text(encoding="utf-8"))
     assert baseline["version"] == 2
@@ -2317,7 +2326,7 @@ def test_init_omitted_agent_preserves_existing_claude_and_all_on_sync_config(
     assert run_init(target_all, "--agent", "all") == 0
     assert run_init(target_all, "--profile", "2", "--sync-config", "--force") == 0
     cfg_all = config.load(target_all / ".harness" / "config.toml", harness_root=SOURCE)
-    assert cfg_all.providers == ("antigravity", "claude")
+    assert cfg_all.providers == ("antigravity", "claude", "codex")
     assert cfg_all.profile == 2
 
     # Detect from directory alone when config.toml has no [project].providers key.
@@ -2356,7 +2365,11 @@ def test_init_sync_config_updates_providers_preserving_comments(tmp_path: Path) 
     assert run_init(target, "--agent", "all", "--sync-config", "--force") == 0
     text = cfg_path.read_text(encoding="utf-8")
     assert "# header-comentario" in text
-    assert config.load(cfg_path, harness_root=SOURCE).providers == ("antigravity", "claude")
+    assert config.load(cfg_path, harness_root=SOURCE).providers == (
+        "antigravity",
+        "claude",
+        "codex",
+    )
     assert (target / ".claude" / "settings.json").is_file()
     assert (target / "CLAUDE.md").read_text(encoding="utf-8") == "@AGENTS.md\n"
 
@@ -2365,7 +2378,7 @@ def test_init_sync_config_updates_providers_preserving_comments(tmp_path: Path) 
     ("args", "message"),
     [
         (["--agent", "cursor"], "unsupported --agent `cursor`"),
-        (["--agent=codex"], "unsupported --agent `codex`"),
+        (["--agent=cursor"], "unsupported --agent `cursor`"),
         (["--agent"], "--agent needs a value"),
         (["--catalog", "--agent", "claude"], "--catalog and --recommend cannot be combined"),
     ],
@@ -2733,3 +2746,265 @@ def test_init_skip_templates_and_legacy_layout_backward_compat(
     assert (legacy / ".agents" / "rules" / "product.md").read_text(
         encoding="utf-8"
     ) == custom_legacy_product
+
+
+def test_codex_projection_and_managed_config_are_idempotent(tmp_path: Path) -> None:
+    target = make_target(tmp_path)
+    settings = target / ".codex/config.toml"
+    settings.parent.mkdir()
+    manual = (
+        b'# keep this comment\nmodel = "gpt-local"\n'
+        b"[features]\nomit_skill_descriptions = false\ncustom_feature = true\n"
+        b"[shell_environment_policy]\nignore_default_excludes = false\n"
+        b'[mcp_servers.reader]\nurl = "https://example.org/mcp"\n'
+    )
+    settings.write_bytes(manual)
+    manual_agents = "# Team guidance\n"
+    (target / "AGENTS.md").write_text(manual_agents)
+    opts = init.parse_args(
+        ["--target", str(target), "--agent", "all", "--packs", "python"], tmp_path
+    )
+
+    plan = init.plan(SOURCE, opts)
+    paths = [action.path for action in plan]
+    assert paths.count("AGENTS.md") == 1
+    assert paths.count(".agents/skills/spec-driven/SKILL.md") == 1
+    assert settings.read_bytes() == manual
+    init.apply(target, plan)
+
+    hooks = json.loads((target / ".codex/hooks.json").read_bytes())
+    assert set(hooks["hooks"]) == {
+        "PreToolUse",
+        "PostToolUse",
+        "Stop",
+        "SessionStart",
+        "PreCompact",
+    }
+    assert hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "kuara hook pre --agent codex"
+    assert (target / ".codex/instructions/core/security.md").is_file()
+    assert (target / ".codex/instructions/packs/python.md").is_file()
+    definition = tomllib.loads((target / ".codex/agents/researcher.toml").read_text())
+    assert definition["model"] == "gpt-6-luna"
+    assert definition["features"]["shell_tool"] is False
+    after = settings.read_bytes()
+    assert after.endswith(manual)
+    before_data = tomllib.loads(manual.decode())
+    after_data = tomllib.loads(after.decode())
+    assert all(after_data[key] == value for key, value in before_data.items())
+    assert after_data["project_doc_max_bytes"] == 65_536
+    assert (target / "AGENTS.md").read_text() == manual_agents
+    assert init.plan(SOURCE, opts)
+    assert run_init(target, "--agent", "all", "--packs", "python") == 0
+    assert settings.read_bytes() == after
+    assert check_tamper.verify(target) == []
+    rules = target / ".codex/rules/kuara.rules"
+    rules.write_bytes(rules.read_bytes() + b"# changed\n")
+    assert any(".codex/rules/kuara.rules" in error for error in check_tamper.verify(target))
+
+
+@pytest.mark.parametrize(
+    ("manual", "error"),
+    [
+        ("[features]\nother = true\n", "features.omit_skill_descriptions"),
+        ("[features]\nomit_skill_descriptions = true\n", "features.omit_skill_descriptions"),
+        (
+            "[shell_environment_policy]\nignore_default_excludes = true\n",
+            "shell_environment_policy.ignore_default_excludes",
+        ),
+        ("# >>> kuara managed start >>>\nmodel = 42\n", "managed block"),
+        (
+            'text = """\n# >>> kuara managed start >>>\nproject_doc_max_bytes = 42\n'
+            '# <<< kuara managed end <<<\n"""\n',
+            "managed block",
+        ),
+    ],
+)
+def test_codex_rejects_invalid_managed_config_before_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], manual: str, error: str
+) -> None:
+    target = make_target(tmp_path)
+    settings = target / ".codex/config.toml"
+    settings.parent.mkdir()
+    settings.write_text(manual)
+
+    assert run_init(target, "--agent", "codex") == 1
+
+    assert error in capsys.readouterr().out
+    assert settings.read_text() == manual
+    assert not (target / ".harness").exists()
+    assert not (target / "AGENTS.md").exists()
+
+
+def test_codex_only_projects_shared_skills_without_antigravity(tmp_path: Path) -> None:
+    target = make_target(tmp_path)
+    assert run_init(target, "--agent", "codex", "--skills", "verify-app") == 0
+    settings = tomllib.loads((target / ".codex/config.toml").read_text())
+    assert settings["features"]["hooks"]
+    assert settings["features"]["omit_skill_descriptions"] is False
+    assert settings["shell_environment_policy"]["ignore_default_excludes"] is False
+    assert (target / ".agents/skills/verify-app/SKILL.md").is_file()
+    assert not (target / ".agents/hooks.json").exists()
+    assert config.load(target / ".harness/config.toml").providers == ("codex",)
+    assert run_init(target, "--agent", "auto") == 0
+
+
+def test_codex_runtime_refuses_global_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    user_config = tmp_path / ".codex"
+    user_config.mkdir()
+    alias = tmp_path / "config-link"
+    alias.symlink_to(user_config, target_is_directory=True)
+    monkeypatch.setenv("CODEX_HOME", "~/config-link")
+    with pytest.raises(init.InitError, match="global OpenAI Codex"):
+        init.check_target(SOURCE, user_config)
+
+
+def test_codex_project_structure_rejects_hook_and_agent_drift(tmp_path: Path) -> None:
+    target = make_target(tmp_path)
+    assert run_init(target, "--agent", "codex") == 0
+    assert check_structure.check_all(target) == []
+    file = target / ".codex" / "hooks.json"
+    doc = json.loads(file.read_bytes())
+    handler = doc["hooks"]["PreToolUse"][0]["hooks"][0]
+    handler["onFailure"] = "block"
+    doc["hooks"]["PreToolUse"][0]["matcher"] = "Bash"
+    del doc["hooks"]["Stop"]
+    file.write_text(json.dumps(doc))
+    profile = target / ".codex" / "agents" / "researcher.toml"
+    profile.write_text(profile.read_text().replace("shell_tool = false", "shell_tool = true"))
+
+    errors = check_structure.check_all(target)
+    assert any("onFailure" in error for error in errors)
+    assert any("matcher" in error for error in errors)
+    assert any("Stop" in error for error in errors)
+    assert any("researcher.toml" in error and "shell_tool" in error for error in errors)
+
+
+def test_codex_guidance_counts_each_selected_ancestor_in_bytes(tmp_path: Path) -> None:
+    target = make_target(tmp_path)
+    assert run_init(target, "--agent", "codex") == 0
+    nested = target / "src"
+    nested.mkdir()
+    (target / "AGENTS.md").write_text("é" * 10_000, encoding="utf-8")
+    (nested / "AGENTS.md").write_text("é" * 12_000, encoding="utf-8")
+    override = nested / "AGENTS.override.md"
+    override.write_text("é" * 6384, encoding="utf-8")
+    assert check_structure.check_codex_guidance(target) == []
+
+    with override.open("a", encoding="utf-8") as stream:
+        stream.write("x")
+    assert any(
+        "32768" in error and "src/AGENTS.override.md" in error
+        for error in check_structure.check_codex_guidance(target)
+    )
+
+
+@pytest.mark.parametrize("in_monorepo", (False, True))
+def test_codex_vendored_hook_uses_local_runtime_from_subfolder(
+    tmp_path: Path,
+    in_monorepo: bool,
+) -> None:
+    import shlex
+
+    if in_monorepo:
+        (tmp_path / ".git").mkdir()
+        target = tmp_path / "components" / "backend"
+        target.mkdir(parents=True)
+    else:
+        target = make_target(tmp_path)
+    assert run_init(target, "--agent", "codex", "--vendored") == 0
+    nested = target / "src" / "pkg"
+    nested.mkdir(parents=True)
+    handler = json.loads((target / ".codex/hooks.json").read_bytes())["hooks"]["PreToolUse"][0][
+        "hooks"
+    ][0]
+    argv = shlex.split(handler["command"])
+    assert argv[0] == "python"
+    completed = subprocess.run(
+        [sys.executable, *argv[1:]],
+        cwd=nested,
+        capture_output=True,
+        text=True,
+        input=json.dumps(
+            {
+                "tool_name": "apply_patch",
+                "cwd": str(nested),
+                "tool_input": {
+                    "command": (
+                        f"*** Begin Patch\n*** Add File: {target / '.codex/a.toml'}\n"
+                        "+x = 1\n*** End Patch"
+                    )
+                },
+            }
+        ),
+        check=False,
+        timeout=20,
+    )
+    assert completed.returncode == 2
+    assert "privileged_config" in completed.stderr
+    assert check_structure.check_all(target) == []
+    assert check_tamper.verify(target) == []
+
+
+def test_codex_projection_prunes_only_owned_orphans_after_all_providers(tmp_path: Path) -> None:
+    target = make_target(tmp_path)
+    assert (
+        run_init(target, "--agent", "all", "--sync-config", "--skills", "verify-app,issue-craft")
+        == 0
+    )
+    kept = target / ".claude/skills/issue-craft/SKILL.md"
+    kept.write_bytes(kept.read_bytes() + b"\nPersonal update.\n")
+    kept_assets = set(kept.parent.rglob("*.md"))
+    assert kept_assets - {kept}
+    extended = target / ".agents/skills/issue-craft"
+    added = extended / "references/user-context.md"
+    added.parent.mkdir(exist_ok=True)
+    added.write_text("Manual reference", encoding="utf-8")
+    manual = target / ".agents/skills/handwritten/SKILL.md"
+    manual.parent.mkdir()
+    manual.write_text("manual content", encoding="utf-8")
+    assert (
+        run_init(
+            target, "--agent", "all", "--sync-config", "--exclude-skills", "verify-app,issue-craft"
+        )
+        == 0
+    )
+    for directory in (".agents/skills", ".claude/skills"):
+        assert not (target / directory / "verify-app").exists()
+    assert b"Personal update" in kept.read_bytes()
+    assert all(path.is_file() for path in kept_assets)
+    assert (extended / "SKILL.md").is_file()
+    assert added.is_file()
+    assert manual.read_text(encoding="utf-8") == "manual content"
+
+
+def test_codex_init_rejects_disabled_native_hook_alias(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = make_target(tmp_path)
+    cfg = target / ".codex/config.toml"
+    cfg.parent.mkdir()
+    old = b"[features]\ncodex_hooks = false\nomit_skill_descriptions = false\n"
+    cfg.write_bytes(old)
+    assert run_init(target, "--agent", "codex") == 1
+    assert "features.codex_hooks" in capsys.readouterr().out
+    assert cfg.read_bytes() == old
+
+
+def test_codex_orphan_plan_rejects_untrusted_ownership_claim(tmp_path: Path) -> None:
+    target = make_target(tmp_path)
+    assert run_init(target, "--agent", "all", "--sync-config") == 0
+    manual = target / ".agents/skills/manual/SKILL.md"
+    manual.parent.mkdir()
+    manual.write_text("# Manual skill")
+    inventory = target / ".harness/projection.json"
+    current = json.loads(inventory.read_bytes())
+    path = manual.relative_to(target).as_posix()
+    current[path] = check_tamper.digest_bytes(manual.read_bytes())
+    inventory.write_text(json.dumps(current))
+    options = init.parse_args(["--target", str(target), "--agent", "all", "--sync-config"], target)
+    assert path not in {
+        action.path for action in init.plan(SOURCE, options) if action.status == "remove"
+    }

@@ -34,13 +34,13 @@ Se qualquer item falhar, promova imediatamente para `../spec-driven/SKILL.md` (T
    - **Não crie** pasta ou arquivo em `specs/` para economizar contexto e evitar churn documental.
 
 2. **Localização econômica (opcional):**
-   - Para 1–2 arquivos conhecidos, leia apenas os trechos relevantes diretamente (`StartLine`/`EndLine`) usando caminho absoluto.
-   - Para localizar símbolos em múltiplos módulos sem poluir o contexto principal, delegue ao subagente `researcher` com `Model="flash"` ou `"flash_lite"`, informando o **caminho absoluto da worktree/workspace** e pedindo apenas lista de `arquivo:linha` e assinaturas.
+   - Para 1–2 arquivos conhecidos, leia apenas os trechos relevantes diretamente (faixas de linhas) usando caminho absoluto.
+   - Para localizar símbolos em múltiplos módulos sem poluir o contexto principal, delegue ao subagente `researcher` com o tier `fast`, informando o **caminho absoluto da worktree/workspace** e pedindo apenas lista de `arquivo:linha` e assinaturas.
 
-3. **Implementação delegada com Roteamento Híbrido (`Gemini Helium` / `Orchestrator`):**
-   - Para tarefa simples e bem delimitada, invoque o subagente `implementer` com `Model="Gemini Helium (High)"`, passando o **caminho absoluto da worktree/workspace** (obrigatório em `read_file`/`edit_file`/`write_file`), o mini-plano e os trechos necessários (*Observation Masking*). Oriente que `send_message` aceita apenas o `conversationId` UUID exato do coordenador (nunca `"parent"` nem UUID inventado), ou retorno completo na saída final do turno quando o runtime entrega automaticamente ao pai. Caso opere no modo `Orchestrator` (`Neon` + `Helium`) ou via `/swarm` em `Gemini Helium` (`gemini-helium-medium`/`high`), mantenha o escopo fechado e os gates determinísticos verdes.
-   - **Tiers semânticos por provedor:** `fast` -> `flash` / `haiku`; `balanced` -> `Gemini Helium (High)` / `sonnet`; `frontier` -> `inherit`.
-   - Se o `verify --fast` ou teste unitário falhar na 1ª tentativa, escale a próxima tentativa para `Model="inherit"` (modelo principal/pro).
+3. **Implementação delegada com Roteamento Híbrido:**
+   - Para tarefa simples e delimitada, delegue ao `implementer` no tier `balanced` e passe o caminho absoluto da worktree, o mini-plano e os trechos necessários. Recolha o relatório pelo mecanismo nativo de retorno ao coordenador.
+   - Para mapear os tiers ao provedor ativo, consulte [Diretivas, Papéis e Sync Ledger](../spec-driven/references/diretivas-e-sync-ledger.md).
+   - Se o `verify --fast` ou teste unitário falhar na 1ª tentativa, escale a próxima tentativa ao tier `frontier` (`inherit`).
    - Se falhar 2 vezes consecutivas pela mesma causa, pare pelo ciclo Anti-Loop e reavalie a abordagem com o usuário.
 
 4. **Verificação rápida e fechamento:**
