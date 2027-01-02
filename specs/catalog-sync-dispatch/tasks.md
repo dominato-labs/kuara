@@ -2,7 +2,7 @@
 
 ## Visão Geral
 
-A implementação está fatiada em sete tarefas verticais sequenciais na worktree `wt-catalog-sync-dispatch` (`chore/catalog-sync-log-masking`), preservando `v0.19.0` sem bump SemVer (`0` edições em `harness/baseline.json`, `_PRODUCT_SURFACE_PREFIXES` ou `CHANGELOG.md`). Cada fatia de código segue TDD (`Red -> Green` no mesmo turno do `implementer`) e encerra com `verify.py --fast` verde.
+A implementação está fatiada em nove tarefas verticais sequenciais na worktree `wt-catalog-sync-dispatch` (`chore/catalog-sync-in-memory-token`), preservando `v0.19.0` sem bump SemVer (`0` edições em `harness/baseline.json`, `_PRODUCT_SURFACE_PREFIXES` ou `CHANGELOG.md`). Cada fatia de código segue TDD (`Red -> Green` no mesmo turno do `implementer`) e encerra com `verify.py --fast` verde.
 
 ## Tarefas
 
@@ -47,6 +47,19 @@ A implementação está fatiada em sete tarefas verticais sequenciais na worktre
   - _Requisitos: 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 4.1, 4.2, 4.3, 4.4_
   - _Depende de: 6_
   - Executar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`), obter `VEREDITO: PASS` atualizado de `code-reviewer` e `security-auditor` em contexto novo, registrar a conclusão em `progress.md` / `tasks.md` e reconfirmar `verify.py` no commit final antes da abertura do PR complementar pós-#49.
+  - _Demo: `uv run python scripts/harness/verify.py`_
+
+- [x] 8. Omissão de `app-slug` em `$GITHUB_OUTPUT` via emissão direta de token pela API REST, verificação de logs de depuração (`ACTIONS_STEP_DEBUG`) e ajuste documental no `ADR-0020` (`D10`)
+  - _Requisitos: 2.5, 2.6, 4.1, 4.2, 4.3_
+  - _Depende de: 7_
+  - Atualizar primeiro `tests/harness/test_workflows.py` e `tests/harness/test_release_workflow.py` (devem falhar contra o YAML/ADR anteriores) exigindo zero `uses:` e zero outputs `app-slug`/`token` em `dispatch-catalog-sync`, emissão de JWT RS256 em memória (`openssl`), mascaramento `::add-mask::` de `app_jwt`, `app_slug` e `install_token` (rejeitando `\r`/`\n`), revogação em `trap cleanup EXIT`, simulação de logs de depuração (`ACTIONS_STEP_DEBUG` / `##[debug]Set output`) com `app_slug` fictício distinto de `APP_ID` (mais controle negativo provando que `Set output app-slug = ...` vazaria sem a proteção) e distinção no `ADR-0020` entre `APP_ID`/`TARGET_*` vazios (`ready=false`, `exit 0`) e `APP_PRIVATE_KEY` ausente (`exit 1`).
+  - Atualizar `.github/workflows/release.yml` e `docs/adr/0020-cross-repo-catalog-sync-dispatch.md` substituindo `actions/create-github-app-token` pela etapa direta via API REST e ajustando a documentação operacional.
+  - _Demo: `uv run pytest tests/harness/test_workflows.py tests/harness/test_release_workflow.py -q && uv run python scripts/harness/verify.py --fast`_
+
+- [x] 9. Revalidação final pós-`D10` (`verify.py`), fechamento de `progress.md` e nova rodada de auditorias independentes (`code-reviewer` + `security-auditor`)
+  - _Requisitos: 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 4.1, 4.2, 4.3, 4.4_
+  - _Depende de: 8_
+  - Executar `uv run python scripts/harness/verify.py` completo (`ALL GATES PASSED`), obter `VEREDITO: PASS` atualizado de `code-reviewer` e `security-auditor` em contexto novo, fechar `tasks.md` / `progress.md` e reconfirmar `verify.py` no commit final antes da abertura do PR complementar pós-#50.
   - _Demo: `uv run python scripts/harness/verify.py`_
 
 ## Notas

@@ -160,21 +160,11 @@ jobs:
           done
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Create ephemeral GitHub App installation token
-        id: app_token
-        if: steps.prepare.outputs.ready == 'true'
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          app-id: ${{ secrets.CATALOG_SYNC_APP_ID }}
-          private-key: ${{ secrets.CATALOG_SYNC_APP_PRIVATE_KEY }}
-          owner: ${{ secrets.CATALOG_SYNC_TARGET_OWNER }}
-          repositories: ${{ secrets.CATALOG_SYNC_TARGET_REPO }}
-          permission-contents: write
-
-      - name: Dispatch kuara-catalog-release event
+      - name: Mint ephemeral GitHub App token and dispatch kuara-catalog-release
         if: steps.prepare.outputs.ready == 'true'
         env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          APP_ID: ${{ secrets.CATALOG_SYNC_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.CATALOG_SYNC_APP_PRIVATE_KEY }}
           TAG: ${{ needs.release.outputs.tag }}
           VERSION: ${{ needs.release.outputs.version }}
           COMMIT_SHA: ${{ needs.release.outputs.commit_sha }}
@@ -182,8 +172,103 @@ jobs:
           TARGET_REPO: ${{ secrets.CATALOG_SYNC_TARGET_REPO }}
         run: |
           set -euo pipefail
-          if ! [ -n "${GH_TOKEN}" ]; then
-            echo "Missing installation token for catalog dispatch." >&2
+          umask 077
+          if ! [ -n "${APP_PRIVATE_KEY}" ]; then
+            echo "Missing GitHub App private key for catalog dispatch." >&2
             exit 1
           fi
+          resp_file="$(mktemp)"
+          install_token=""
+          cleanup() {
+            local step_status=$? revoke_status
+            if ! rm -f "${resp_file}" 2>/dev/null; then
+              echo "::warning::Could not remove the catalog dispatch response file."
+            fi
+            if [ -n "${install_token}" ]; then
+              if ! revoke_status="$(curl --silent --output /dev/null -w '%{http_code}' \
+                --max-time 15 --proto '=https' --tlsv1.2 \
+                --request DELETE \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                -H @<(printf 'Authorization: Bearer %s\n' "${install_token}") \
+                "https://api.github.com/installation/token")" || [ "${revoke_status}" != "204" ]; then
+                echo "::warning::Could not confirm GitHub App installation token revocation."
+              fi
+            fi
+            exit "${step_status}"
+          }
+          trap cleanup EXIT
+          b64url() {
+            openssl base64 -A | tr '+/' '-_' | tr -d '='
+          }
+          now="$(date +%s)"
+          iat="$((now - 60))"
+          exp="$((now + 300))"
+          jwt_header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+          jwt_payload="$(jq -cn --arg iss "${APP_ID}" --argjson iat "${iat}" --argjson exp "${exp}" '{iat: $iat, exp: $exp, iss: $iss}' | b64url)"
+          signing_input="${jwt_header}.${jwt_payload}"
+          if ! jwt_sig="$(printf '%s' "${signing_input}" | openssl dgst -sha256 -binary -sign <(printf '%s\n' "${APP_PRIVATE_KEY}" | tr -d '\r') 2>/dev/null | b64url)" || [ -z "${jwt_sig}" ]; then
+            echo "Failed to sign GitHub App JWT." >&2
+            exit 1
+          fi
+          app_jwt="${signing_input}.${jwt_sig}"
+          echo "::add-mask::${app_jwt}"
+          status="$(curl --silent --output "${resp_file}" -w '%{http_code}' --max-time 15 --proto '=https' --tlsv1.2 \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H @<(printf 'Authorization: Bearer %s\n' "${app_jwt}") \
+            "https://api.github.com/repos/${TARGET_OWNER}/${TARGET_REPO}/installation" || true)"
+          status="${status:-000}"
+          if [ "${status}" != "200" ]; then
+            echo "Failed to resolve GitHub App installation (HTTP ${status})." >&2
+            exit 1
+          fi
+          app_slug="$(jq -er '.app_slug // empty' "${resp_file}" 2>/dev/null || true)"
+          if [ -n "${app_slug}" ]; then
+            case "${app_slug}" in
+              *$'\n'* | *$'\r'*)
+                echo "Unexpected newline in GitHub App metadata." >&2
+                exit 1
+                ;;
+            esac
+            echo "::add-mask::${app_slug}"
+          fi
+          unset app_slug
+          installation_id="$(jq -er '.id // empty' "${resp_file}" 2>/dev/null || true)"
+          id_re='^[1-9][0-9]*$'
+          if ! [[ "${installation_id}" =~ $id_re ]]; then
+            echo "Invalid GitHub App installation identifier." >&2
+            exit 1
+          fi
+          token_req="$(jq -cn --arg repo "${TARGET_REPO}" '{repositories: [$repo], permissions: {contents: "write"}}')"
+          status="$(curl --silent --output "${resp_file}" -w '%{http_code}' --max-time 15 --proto '=https' --tlsv1.2 \
+            --request POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H @<(printf 'Authorization: Bearer %s\n' "${app_jwt}") \
+            --data-binary @<(printf '%s' "${token_req}") \
+            "https://api.github.com/app/installations/${installation_id}/access_tokens" || true)"
+          status="${status:-000}"
+          app_jwt=""
+          unset app_jwt jwt_sig jwt_payload jwt_header signing_input token_req
+          if [ "${status}" != "201" ]; then
+            echo "Failed to create ephemeral installation token (HTTP ${status})." >&2
+            exit 1
+          fi
+          install_token="$(jq -er '.token // empty' "${resp_file}" 2>/dev/null || true)"
+          rm -f "${resp_file}"
+          if [ -z "${install_token}" ]; then
+            echo "Missing installation token in GitHub API response." >&2
+            exit 1
+          fi
+          case "${install_token}" in
+            *$'\n'* | *$'\r'*)
+              install_token=""
+              echo "Unexpected newline in installation token response." >&2
+              exit 1
+              ;;
+          esac
+          echo "::add-mask::${install_token}"
+          export GH_TOKEN="${install_token}"
           jq -n --arg tag "$TAG" --arg version "$VERSION" --arg commit_sha "$COMMIT_SHA" '{event_type: "kuara-catalog-release", client_payload: {tag: $tag, version: $version, commit_sha: $commit_sha}}' | gh api "repos/${TARGET_OWNER}/${TARGET_REPO}/dispatches" --method POST --input -
