@@ -335,6 +335,40 @@ jobs:
             exit 1
           fi
 
+          mkdir -p "${work_dir}/trusted-main"
+          run_git -C "${work_dir}/trusted-main" init -q
+          run_git -C "${work_dir}/trusted-main" remote add origin "${origin_url}"
+          run_git -C "${work_dir}/trusted-main" fetch --no-tags --depth=1 origin refs/heads/main
+          run_git -C "${work_dir}/trusted-main" checkout -q --detach FETCH_HEAD
+
+          TRUSTED_HARNESS_DIR="${work_dir}/trusted-main/scripts/harness" \
+            REPO_DIR="${work_dir}/repo" \
+            VALIDATED_BASELINE="${work_dir}/validated-baseline.json" \
+            python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          trusted_harness = os.environ["TRUSTED_HARNESS_DIR"]
+          repo_dir = Path(os.environ["REPO_DIR"])
+          validated_baseline = Path(os.environ["VALIDATED_BASELINE"])
+
+          sys.path.insert(0, trusted_harness)
+          import check_tamper
+
+          findings = check_tamper.verify(root=repo_dir, baseline_path=validated_baseline)
+          if findings:
+              print("Baseline verification against expected_sha failed:", file=sys.stderr)
+              for finding in findings:
+                  print(f"- {finding}", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+          if [ -L "${work_dir}/repo/harness" ] || [ -L "${work_dir}/repo/harness/baseline.json" ]; then
+            echo "Refusing symlinked harness path." >&2
+            exit 1
+          fi
+
           mkdir -p "${work_dir}/repo/harness"
           cp "${work_dir}/validated-baseline.json" "${work_dir}/repo/harness/baseline.json"
 

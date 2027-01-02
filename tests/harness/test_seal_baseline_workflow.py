@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Protocol, cast
 
+import check_tamper
 import config
 import pytest
 
@@ -618,16 +619,68 @@ def _run_publish(
     )
 
 
+def _setup_publish_repo_with_origin(
+    tmp_path: Path,
+    *,
+    branch: str = "feat/test-seal",
+) -> tuple[Path, Path, str, bytes]:
+    """Create bare origin: `main` holds trusted check_tamper, feature holds monitored files."""
+    env = _isolated_env(tmp_path)
+    origin = tmp_path / "origin.git"
+    repo = tmp_path / "repo"
+
+    _run_git(["init", "--bare", str(origin)], cwd=tmp_path, env=env)
+    _run_git(["symbolic-ref", "HEAD", "refs/heads/main"], cwd=origin, env=env)
+    _run_git(["clone", str(origin), str(repo)], cwd=tmp_path, env=env)
+    _run_git(["checkout", "-b", "main"], cwd=repo, env=env)
+
+    scripts_dest = repo / "scripts" / "harness"
+    scripts_dest.mkdir(parents=True)
+    for name in ("check_tamper.py", "config.py", "dialect.py"):
+        src = config.REPO_ROOT / "scripts" / "harness" / name
+        (scripts_dest / name).write_bytes(src.read_bytes())
+
+    (repo / ".agents").mkdir(parents=True)
+    (repo / ".agents" / "hooks.json").write_text('{"PreToolUse": []}\n', encoding="utf-8")
+    (repo / "harness").mkdir(parents=True)
+    (repo / "harness" / "core.toml").write_text(
+        "[controls]\nrequired_gates = []\n", encoding="utf-8"
+    )
+    (repo / "harness" / "baseline.json").write_text(
+        '{"files": {}, "version": 2}\n',
+        encoding="utf-8",
+    )
+
+    _run_git(["add", "."], cwd=repo, env=env)
+    _run_git(["commit", "-m", "chore: initial trusted main"], cwd=repo, env=env)
+    _run_git(["push", "-u", "origin", "main"], cwd=repo, env=env)
+
+    _run_git(["checkout", "-b", branch], cwd=repo, env=env)
+    (repo / "harness" / "core.toml").write_text(
+        "[controls]\nrequired_gates = []\n# feature change\n",
+        encoding="utf-8",
+    )
+    _run_git(["add", "harness/core.toml"], cwd=repo, env=env)
+    _run_git(["commit", "-m", "feat: update core.toml on branch"], cwd=repo, env=env)
+    _run_git(["push", "-u", "origin", branch], cwd=repo, env=env)
+
+    head_sha = _run_git(["rev-parse", "HEAD"], cwd=repo, env=env).stdout.strip()
+    valid_bytes = check_tamper.render_baseline(check_tamper.collect_blobs(repo))
+    return origin, repo, head_sha, valid_bytes
+
+
 def test_publish_conditional_on_exact_remote_sha(tmp_path: Path) -> None:
     branch = "feat/test-seal"
-    origin, repo, expected_sha = _setup_local_repo_with_origin(tmp_path, branch=branch)
+    origin, repo, expected_sha, valid_bytes = _setup_publish_repo_with_origin(
+        tmp_path,
+        branch=branch,
+    )
     env = _isolated_env(tmp_path)
     main_sha_before = _run_git(
         ["rev-parse", "refs/heads/main"],
         cwd=origin,
         env=env,
     ).stdout.strip()
-    valid_bytes = _valid_baseline_bytes()
     valid_b64, valid_sha256 = _encode_baseline(valid_bytes)
 
     # Scenario 1: exact remote SHA -> creates single child commit touching only baseline.json.
@@ -779,6 +832,54 @@ def test_publish_conditional_on_exact_remote_sha(tmp_path: Path) -> None:
             == expected_sha
         )
 
+    # Scenario 6: valid v2 baseline with incomplete files map -> fails via trusted main check.
+    parsed_valid = cast(dict[str, object], json.loads(valid_bytes.decode("utf-8")))
+    valid_files = cast(dict[str, str], parsed_valid["files"])
+    incomplete_files = {k: v for k, v in valid_files.items() if k != "harness/core.toml"}
+    assert "harness/core.toml" in valid_files
+    incomplete_raw = (
+        json.dumps({"version": 2, "files": incomplete_files}, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    incomplete_b64, incomplete_sha256 = _encode_baseline(incomplete_raw)
+    incomplete_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=expected_sha,
+        baseline_b64=incomplete_b64,
+        baseline_sha256=incomplete_sha256,
+    )
+    assert incomplete_res.returncode == 1
+    assert "Baseline verification against expected_sha failed" in incomplete_res.stderr
+    assert "unexpected harness file added: harness/core.toml" in incomplete_res.stderr
+    assert (
+        _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
+        == expected_sha
+    )
+
+    # Scenario 7: valid v2 baseline with mismatched digest vs expected_sha git object -> fails.
+    divergent_files = dict(valid_files)
+    divergent_files["harness/core.toml"] = "0" * 64
+    divergent_raw = (
+        json.dumps({"version": 2, "files": divergent_files}, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    divergent_b64, divergent_sha256 = _encode_baseline(divergent_raw)
+    divergent_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=expected_sha,
+        baseline_b64=divergent_b64,
+        baseline_sha256=divergent_sha256,
+    )
+    assert divergent_res.returncode == 1
+    assert "Baseline verification against expected_sha failed" in divergent_res.stderr
+    assert "modified protected harness file: harness/core.toml" in divergent_res.stderr
+    assert (
+        _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
+        == expected_sha
+    )
+
 
 @pytest.mark.parametrize(
     "token",
@@ -804,6 +905,8 @@ def test_publish_conditional_on_exact_remote_sha(tmp_path: Path) -> None:
         "Re-run jobs",
         "reopened",
         "verify",
+        "check_tamper.py",
+        "trusted-main",
     ],
 )
 def test_adr_0022_documents_security_and_ci_retrigger(token: str) -> None:
@@ -812,3 +915,5 @@ def test_adr_0022_documents_security_and_ci_retrigger(token: str) -> None:
     assert token in text, f"missing required ADR-0022 content: {token!r}"
     assert "reutiliza o SHA original" in text
     assert "SHA exato do commit de selagem" in text
+    assert "aprovando uma execução nova já pendente na aba **Checks**" in text
+    assert "árvore Git de `EXPECTED_SHA`" in text

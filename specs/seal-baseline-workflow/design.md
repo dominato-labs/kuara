@@ -20,7 +20,8 @@ flowchart TD
     I --> J["Job publish (runner limpo, zero uses:, contents: write)"]
     J --> K["Revalidar inputs, SHA-256 e schema JSON v2"]
     K --> L["Repo Git temporario limpo + ls-remote == EXPECTED_SHA"]
-    L --> M["Commit filho de EXPECTED_SHA + push --force-with-lease=ref:EXPECTED_SHA via GIT_CONFIG_*"]
+    L --> M["Validar baseline vs EXPECTED_SHA via trusted-main/scripts/harness/check_tamper.py + guarda anti-symlink"]
+    M --> N["Commit filho de EXPECTED_SHA + push --force-with-lease=ref:EXPECTED_SHA via GIT_CONFIG_*"]
 ```
 
 ## Componentes e Contratos
@@ -50,13 +51,13 @@ flowchart TD
     1. Revalida em Python (`python3 - <<'PY'`): formato de `TARGET_BRANCH` e `EXPECTED_SHA`, decodificação estrita de `BASELINE_B64`, integridade `sha256(decoded) == BASELINE_SHA256` e esquema JSON v2 estrito (`version == 2`, `files` dict não vazio, caminhos monitorados válidos e digests `^[0-9a-f]{64}$`), gravando o payload validado em arquivo temporário fora do workspace com `umask 077`.
     2. Inicializa um repositório Git temporário limpo (`mktemp -d`), usando `-c core.hooksPath=/dev/null -c core.fsmonitor=false` em todos os comandos Git e autenticação efêmera via `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=http.https://github.com/.extraheader`, `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}"` após `::add-mask::${auth_header}`.
     3. Consulta `git ls-remote --heads origin "refs/heads/${TARGET_BRANCH}"`: se vazio (branch removida) ou SHA remoto diferente de `EXPECTED_SHA` (branch avançada ou recuada) -> falha com `exit 1`.
-    4. Faz `git fetch --no-tags --depth=1 origin "${EXPECTED_SHA}"` e `git checkout --detach "${EXPECTED_SHA}"`, verifica `git rev-parse HEAD == EXPECTED_SHA`, grava **somente** `harness/baseline.json` a partir do arquivo validado, confirma que `git status --porcelain` indica alteração exclusiva em `harness/baseline.json`, e commita com `-c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(harness): seal baseline.json via workflow_dispatch"`.
+    4. Faz `git fetch --no-tags --depth=1 origin "${EXPECTED_SHA}"` e `git checkout --detach "${EXPECTED_SHA}"`, verifica `git rev-parse HEAD == EXPECTED_SHA`, busca `refs/heads/main` em um diretório isolado separado (`${work_dir}/trusted-main`), valida o conjunto completo de caminhos monitorados e todos os digests da baseline contra a árvore Git de `EXPECTED_SHA` importando `check_tamper` exclusivamente de `${work_dir}/trusted-main/scripts/harness` (nunca da branch alvo), recusa symlinks em `harness` ou `harness/baseline.json`, grava **somente** `harness/baseline.json` a partir do arquivo validado, confirma que `git status --porcelain` indica alteração exclusiva em `harness/baseline.json`, e commita com `-c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(harness): seal baseline.json via workflow_dispatch"`.
     5. Executa `git push --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_SHA}" origin "HEAD:refs/heads/${TARGET_BRANCH}"`: compare-and-swap atômico no protocolo Git que rejeita atomicamente qualquer remoção, avanço ou recuo concorrente da branch remota; como o commit local tem `parent == EXPECTED_SHA`, o único caso aceito é fast-forward estrito a partir de `EXPECTED_SHA`.
 
 ### 2. `docs/adr/0022-workflow-dispatch-baseline-sealing.md`
 
 - Registra a arquitetura de dois jobs isolados (`compute` read-only + `publish` em runner limpo), a obrigatoriedade do GitHub Environment `baseline-sealing` com revisores humanos obrigatórios restrito à branch `main`, a trava anti-TOCTOU de ponta a ponta (checkout + publicação atômica via `--force-with-lease=<ref>:<expected_sha>`), e o procedimento correto de CI pós-selagem:
-  - Como pushes feitos por `GITHUB_TOKEN` não disparam o evento `pull_request` no GitHub Actions, e `"Re-run jobs"` em um run antigo reutiliza o SHA anterior (não o commit selado), o mantenedor deve iniciar uma nova execução sobre o **novo commit selado** (fechando e reabrindo o PR para gerar um novo evento `pull_request` `reopened` no HEAD selado, ou efetuando um commit/push autenticado como usuário) e conferir explicitamente na aba **Checks** do PR que o job `verify` passou vinculado ao SHA exato do commit selado antes do merge manual.
+  - Como pushes feitos por `GITHUB_TOKEN` não disparam o evento `pull_request` no GitHub Actions, e `"Re-run jobs"` em um run antigo reutiliza o SHA anterior (não o commit selado), o mantenedor deve iniciar uma nova execução sobre o **novo commit selado** (aprovando uma execução nova já pendente na aba **Checks** do PR, estado previsto pelo GitHub para eventos `pull_request`, fechando e reabrindo o PR para gerar um novo evento `pull_request` `reopened` no HEAD selado, ou efetuando um commit/push autenticado como usuário) e conferir explicitamente na aba **Checks** do PR que o job `verify` passou vinculado ao SHA exato do commit selado antes do merge manual.
 
 ### 3. `tests/harness/test_workflows.py` e `tests/harness/test_seal_baseline_workflow.py`
 
@@ -87,7 +88,7 @@ flowchart TD
 
 ### Ameaças Consideradas e Não Cobertas
 
-- **Aprovação humana inadvertida de uma branch comprometida:** o mantenedor humano aprova a execução no environment `baseline-sealing` após revisar o diff do commit apontado por `expected_sha`; mesmo que `compute` produzisse um `harness/baseline.json` adulterado, `publish` valida o esquema JSON v2 estrito e escreve exclusivamente em `harness/baseline.json` na branch de feature (nunca em `main`, sem `workflows: write` e sem secrets).
+- **Aprovação humana inadvertida de uma branch comprometida:** o mantenedor humano aprova a execução no environment `baseline-sealing` após revisar o diff do commit apontado por `expected_sha`; além disso, `publish` valida o esquema JSON v2 estrito e confere o conjunto completo de caminhos monitorados e todos os digests contra a árvore Git de `EXPECTED_SHA` usando `scripts/harness/check_tamper.py` obtido de `refs/heads/main`, escrevendo exclusivamente em `harness/baseline.json` na branch de feature (nunca em `main`, sem `workflows: write` e sem secrets).
 - **Re-disparo automático do CI após selagem:** intencionalmente não coberto para evitar PATs/Apps privilegiados; o procedimento correto de reexecução no novo SHA selado está documentado no `ADR-0022`.
 
 ## Estratégia de Testes
