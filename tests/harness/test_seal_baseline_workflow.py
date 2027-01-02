@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -26,6 +29,7 @@ EXPR_CLOSE = "}" + "}"
 RUN_KEY_RE = re.compile(r"^(?P<indent>\s*)(?:-\s+)?run:\s*(?P<rhs>.*)$")
 USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)", re.MULTILINE)
 VALID_SHA = "a1b2c3d4" * 5
+VALID_DIGEST = "0123456789abcdef" * 4
 
 
 class _ViolationProto(Protocol):
@@ -151,11 +155,26 @@ def _step_by_name(job_text: str, name: str) -> str:
     return matches[0]
 
 
-def _seal_job_text() -> str:
+def _job_text(name: str) -> str:
     text = SEAL_WORKFLOW_PATH.read_text(encoding="utf-8")
-    job = _section_block(_section_block(text, "jobs:"), "seal:")
-    assert job, "missing `seal` job"
+    job = _section_block(_section_block(text, "jobs:"), f"{name}:")
+    assert job, f"missing `{name}` job"
     return job
+
+
+def _valid_baseline_bytes() -> bytes:
+    payload = {
+        "version": 2,
+        "files": {
+            "harness/core.toml": VALID_DIGEST,
+            "scripts/harness/verify.py": "fedcba9876543210" * 4,
+        },
+    }
+    return (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _encode_baseline(raw: bytes) -> tuple[str, str]:
+    return base64.b64encode(raw).decode("ascii"), hashlib.sha256(raw).hexdigest()
 
 
 def _fake_token() -> str:
@@ -217,7 +236,10 @@ def _setup_local_repo_with_origin(
     (repo / "docs" / "adr").mkdir(parents=True)
     (repo / "docs" / "adr" / "0000-template.md").write_text("# Template\n", encoding="utf-8")
     (repo / "harness").mkdir(parents=True)
-    (repo / "harness" / "baseline.json").write_text('{"version": 1}\n', encoding="utf-8")
+    (repo / "harness" / "baseline.json").write_text(
+        '{"files": {}, "version": 2}\n',
+        encoding="utf-8",
+    )
 
     _run_git(["add", "."], cwd=repo, env=env)
     _run_git(["commit", "-m", "chore: initial commit"], cwd=repo, env=env)
@@ -231,6 +253,15 @@ def _setup_local_repo_with_origin(
 
     head_sha = _run_git(["rev-parse", "HEAD"], cwd=repo, env=env).stdout.strip()
     return origin, repo, head_sha
+
+
+def _parse_github_output(output_file: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for line in output_file.read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, val = line.split("=", 1)
+            result[key] = val
+    return result
 
 
 def test_seal_workflow_passes_github_workflow_lint_strict_finops() -> None:
@@ -278,7 +309,7 @@ def test_workflow_trigger_and_inputs() -> None:
         )
 
 
-def test_permissions_and_hardening() -> None:
+def test_two_job_isolation_permissions_and_environment() -> None:
     text = SEAL_WORKFLOW_PATH.read_text(encoding="utf-8")
 
     assert re.search(r"(?m)^permissions:\s*\{\}\s*$", text) is not None
@@ -293,13 +324,34 @@ def test_permissions_and_hardening() -> None:
     assert concurrency_block, "missing `concurrency:` block"
     assert "cancel-in-progress: false" in concurrency_block
 
-    seal_job = _seal_job_text()
-    assert re.search(r"(?m)^    permissions:\n      contents: write$", seal_job) is not None
-    job_lines = [line.strip() for line in seal_job.splitlines()]
-    assert "if: github.ref == 'refs/heads/main'" in job_lines
-    assert job_lines.index("if: github.ref == 'refs/heads/main'") < job_lines.index("steps:")
-    assert "runs-on: ubuntu-24.04" in job_lines
-    assert "timeout-minutes: 10" in job_lines
+    compute_job = _job_text("compute")
+    assert re.search(r"(?m)^    permissions:\n      contents: read$", compute_job) is not None
+    assert not re.search(r"(?m)^\s+contents:\s*write\s*$", compute_job)
+    compute_lines = [line.strip() for line in compute_job.splitlines()]
+    assert "if: github.ref == 'refs/heads/main'" in compute_lines
+    assert compute_lines.index("if: github.ref == 'refs/heads/main'") < compute_lines.index(
+        "steps:"
+    )
+    assert "runs-on: ubuntu-24.04" in compute_lines
+    assert "timeout-minutes: 10" in compute_lines
+    outputs_block = _section_block(compute_job, "outputs:")
+    for output_key in ("changed", "baseline_b64", "baseline_sha256"):
+        assert f"{output_key}: {EXPR_OPEN} steps.export.outputs.{output_key} {EXPR_CLOSE}" in (
+            outputs_block
+        )
+
+    publish_job = _job_text("publish")
+    assert re.search(r"(?m)^    permissions:\n      contents: write$", publish_job) is not None
+    assert USES_RE.findall(publish_job) == []
+    publish_lines = [line.strip() for line in publish_job.splitlines()]
+    assert "needs: compute" in publish_lines
+    assert (
+        "if: github.ref == 'refs/heads/main' && needs.compute.outputs.changed == 'true'"
+        in publish_lines
+    )
+    assert "runs-on: ubuntu-24.04" in publish_lines
+    assert "timeout-minutes: 5" in publish_lines
+    assert "environment: baseline-sealing" in publish_lines
 
 
 def test_actions_pinned_and_no_cache() -> None:
@@ -307,15 +359,17 @@ def test_actions_pinned_and_no_cache() -> None:
     refs = USES_RE.findall(text)
     assert refs == [CHECKOUT_ACTION_REF]
 
-    seal_job = _seal_job_text()
-    checkout_step = _step_by_name(seal_job, "Checkout target branch")
+    compute_job = _job_text("compute")
+    checkout_step = _step_by_name(compute_job, "Checkout target branch")
+    expected_ref = f"ref: refs/heads/{EXPR_OPEN} inputs.branch {EXPR_CLOSE}"
+    assert expected_ref in checkout_step
     assert "persist-credentials: false" in checkout_step
     assert "fetch-depth: 0" in checkout_step
 
     for forbidden in ("astral-sh/setup-uv", "uv sync", "enable-cache"):
         assert forbidden not in text
 
-    seal_step = _step_by_name(seal_job, "Seal baseline and verify controls")
+    seal_step = _step_by_name(compute_job, "Seal baseline and verify controls")
     seal_run = _extract_run_blocks(seal_step)[0]
     assert "python3 scripts/harness/check_tamper.py --update" in seal_run
     assert "python3 scripts/harness/check_controls.py" in seal_run
@@ -324,41 +378,43 @@ def test_actions_pinned_and_no_cache() -> None:
 def test_inputs_and_token_isolation() -> None:
     text = SEAL_WORKFLOW_PATH.read_text(encoding="utf-8")
     run_blocks = _extract_run_blocks(text)
-    assert len(run_blocks) >= 4
+    assert len(run_blocks) == 5
     for block in run_blocks:
         for line in block.splitlines():
             assert EXPR_OPEN not in line, f"expression found inside run block: {line}"
 
-    seal_job = _seal_job_text()
+    compute_job = _job_text("compute")
+    publish_job = _job_text("publish")
     # Job-level `env:` is forbidden so tokens never leak into steps running branch code.
-    assert re.search(r"(?m)^    env:", seal_job) is None
+    assert re.search(r"(?m)^    env:", compute_job) is None
+    assert re.search(r"(?m)^    env:", publish_job) is None
 
-    seal_step = _step_by_name(seal_job, "Seal baseline and verify controls")
+    seal_step = _step_by_name(compute_job, "Seal baseline and verify controls")
     assert "env:" not in seal_step
     assert "GH_TOKEN" not in seal_step
     assert "GITHUB_TOKEN" not in seal_step
 
-    verify_step = _step_by_name(seal_job, "Verify expected SHA and ADR presence")
-    commit_step = _step_by_name(seal_job, "Commit and push sealed baseline")
+    verify_step = _step_by_name(compute_job, "Verify expected SHA and ADR presence")
+    publish_step = _step_by_name(publish_job, "Verify remote SHA and publish sealed baseline")
     for step_name, step_text in (
         ("Verify expected SHA and ADR presence", verify_step),
-        ("Commit and push sealed baseline", commit_step),
+        ("Verify remote SHA and publish sealed baseline", publish_step),
     ):
         assert "core.hooksPath=/dev/null" in step_text, f"missing hooksPath disable in {step_name}"
+        assert "core.fsmonitor=false" in step_text, f"missing fsmonitor disable in {step_name}"
         assert "GIT_CONFIG_COUNT=1" in step_text, f"missing GIT_CONFIG_COUNT in {step_name}"
         assert "GIT_CONFIG_KEY_0=" in step_text, f"missing GIT_CONFIG_KEY_0 in {step_name}"
         assert "GIT_CONFIG_VALUE_0=" in step_text, f"missing GIT_CONFIG_VALUE_0 in {step_name}"
         assert "::add-mask::" in step_text, f"missing ::add-mask:: in {step_name}"
         assert f"GH_TOKEN: {EXPR_OPEN} github.token {EXPR_CLOSE}" in step_text
 
-    assert "--force" not in text
-    assert "--force-with-lease" not in text
-    assert 'push origin "HEAD:refs/heads/${TARGET_BRANCH}"' in commit_step
+    assert '--force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_SHA}"' in publish_step
+    assert re.search(r"--force(?!-with-lease)", text) is None
 
 
 def test_input_validation_script_accepts_and_rejects_cases(tmp_path: Path) -> None:
-    seal_job = _seal_job_text()
-    validate_step = _step_by_name(seal_job, "Validate inputs")
+    compute_job = _job_text("compute")
+    validate_step = _step_by_name(compute_job, "Validate inputs")
     run_script = _extract_run_blocks(validate_step)[0]
     match = re.search(r"(?s)python3 - <<'PY'\n(.*?)\nPY\s*$", run_script)
     assert match is not None, "could not extract inline Python validator"
@@ -419,8 +475,8 @@ def test_input_validation_script_accepts_and_rejects_cases(tmp_path: Path) -> No
 
 
 def test_expected_sha_and_adr_guard_behavior(tmp_path: Path) -> None:
-    seal_job = _seal_job_text()
-    verify_step = _step_by_name(seal_job, "Verify expected SHA and ADR presence")
+    compute_job = _job_text("compute")
+    verify_step = _step_by_name(compute_job, "Verify expected SHA and ADR presence")
     verify_script = _extract_run_blocks(verify_step)[0]
 
     _, repo, head_sha = _setup_local_repo_with_origin(tmp_path)
@@ -467,23 +523,19 @@ def test_expected_sha_and_adr_guard_behavior(tmp_path: Path) -> None:
     assert adr_ok_res.returncode == 0, adr_ok_res.stderr
 
 
-def test_seal_commit_guard_behavior(tmp_path: Path) -> None:
-    seal_job = _seal_job_text()
-    commit_step = _step_by_name(seal_job, "Commit and push sealed baseline")
-    commit_script = _extract_run_blocks(commit_step)[0]
+def test_compute_export_guard_behavior(tmp_path: Path) -> None:
+    compute_job = _job_text("compute")
+    export_step = _step_by_name(compute_job, "Validate and export sealed baseline")
+    export_script = _extract_run_blocks(export_step)[0]
 
-    branch = "feat/test-seal"
-    origin, repo, initial_sha = _setup_local_repo_with_origin(tmp_path, branch=branch)
-    env = _isolated_env(tmp_path, TARGET_BRANCH=branch, GH_TOKEN=_fake_token())
-    main_sha_before = _run_git(
-        ["rev-parse", "refs/heads/main"],
-        cwd=origin,
-        env=env,
-    ).stdout.strip()
+    _, repo, _ = _setup_local_repo_with_origin(tmp_path)
+    output_file = tmp_path / "github_output.txt"
+    env = _isolated_env(tmp_path, GITHUB_OUTPUT=str(output_file))
 
-    def _run_commit_step() -> subprocess.CompletedProcess[str]:
+    def _run_export() -> subprocess.CompletedProcess[str]:
+        output_file.write_text("", encoding="utf-8")
         return subprocess.run(
-            ["bash", "--noprofile", "--norc", "-c", commit_script],
+            ["bash", "--noprofile", "--norc", "-c", export_script],
             cwd=repo,
             env=env,
             capture_output=True,
@@ -492,47 +544,125 @@ def test_seal_commit_guard_behavior(tmp_path: Path) -> None:
             timeout=15,
         )
 
-    # Scenario 1: clean tree -> no-op exit 0, no new commit.
-    clean_res = _run_commit_step()
+    # Scenario 1: clean tree -> changed=false, exit 0.
+    clean_res = _run_export()
     assert clean_res.returncode == 0, clean_res.stderr
-    assert "already up to date" in clean_res.stdout
-    assert _run_git(["rev-parse", "HEAD"], cwd=repo, env=env).stdout.strip() == initial_sha
+    assert _parse_github_output(output_file) == {"changed": "false"}
 
-    # Scenario 2: baseline modified + extra untracked file -> abort exit 1, no commit.
+    # Scenario 2: baseline modified + extra untracked file -> abort exit 1.
     baseline_path = repo / "harness" / "baseline.json"
-    baseline_path.write_text('{"version": 2}\n', encoding="utf-8")
+    valid_bytes = _valid_baseline_bytes()
+    baseline_path.write_bytes(valid_bytes)
     extra_path = repo / "extra.txt"
     extra_path.write_text("unexpected\n", encoding="utf-8")
 
-    dirty_res = _run_commit_step()
+    dirty_res = _run_export()
     assert dirty_res.returncode == 1
     assert "Unexpected working tree changes" in dirty_res.stderr
-    assert _run_git(["rev-parse", "HEAD"], cwd=repo, env=env).stdout.strip() == initial_sha
-    assert (
-        _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
-        == initial_sha
-    )
+    assert _parse_github_output(output_file) == {}
 
-    # Scenario 3: only harness/baseline.json modified -> commit + push under github-actions[bot].
+    # Scenario 3: invalid baseline schema (version != 2) -> abort exit 1.
     extra_path.unlink()
-    seal_res = _run_commit_step()
-    assert seal_res.returncode == 0, seal_res.stderr
-    assert "::add-mask::" in seal_res.stdout
+    baseline_path.write_text('{"version": 1, "files": {}}\n', encoding="utf-8")
+    bad_schema_res = _run_export()
+    assert bad_schema_res.returncode == 1
+    assert "Invalid baseline.json" in bad_schema_res.stderr
+    assert _parse_github_output(output_file) == {}
 
-    sealed_sha = _run_git(["rev-parse", "HEAD"], cwd=repo, env=env).stdout.strip()
-    assert sealed_sha != initial_sha
-    assert (
-        _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
-        == sealed_sha
+    # Scenario 4: only harness/baseline.json modified with valid v2 JSON -> export outputs.
+    baseline_path.write_bytes(valid_bytes)
+    ok_res = _run_export()
+    assert ok_res.returncode == 0, ok_res.stderr
+    expected_b64, expected_sha256 = _encode_baseline(valid_bytes)
+    assert _parse_github_output(output_file) == {
+        "changed": "true",
+        "baseline_b64": expected_b64,
+        "baseline_sha256": expected_sha256,
+    }
+
+
+def _publish_script() -> str:
+    publish_job = _job_text("publish")
+    publish_step = _step_by_name(publish_job, "Verify remote SHA and publish sealed baseline")
+    return _extract_run_blocks(publish_step)[0]
+
+
+def _run_publish(
+    tmp_path: Path,
+    *,
+    origin: Path,
+    branch: str,
+    expected_sha: str,
+    baseline_b64: str,
+    baseline_sha256: str,
+) -> subprocess.CompletedProcess[str]:
+    env = _isolated_env(
+        tmp_path,
+        ORIGIN_URL=str(origin),
+        TARGET_BRANCH=branch,
+        EXPECTED_SHA=expected_sha,
+        BASELINE_B64=baseline_b64,
+        BASELINE_SHA256=baseline_sha256,
+        GH_TOKEN=_fake_token(),
     )
+    runner_cwd = tmp_path / "publish_runner"
+    runner_cwd.mkdir(exist_ok=True)
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", _publish_script()],
+        cwd=runner_cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+
+
+def test_publish_conditional_on_exact_remote_sha(tmp_path: Path) -> None:
+    branch = "feat/test-seal"
+    origin, repo, expected_sha = _setup_local_repo_with_origin(tmp_path, branch=branch)
+    env = _isolated_env(tmp_path)
+    main_sha_before = _run_git(
+        ["rev-parse", "refs/heads/main"],
+        cwd=origin,
+        env=env,
+    ).stdout.strip()
+    valid_bytes = _valid_baseline_bytes()
+    valid_b64, valid_sha256 = _encode_baseline(valid_bytes)
+
+    # Scenario 1: exact remote SHA -> creates single child commit touching only baseline.json.
+    ok_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=expected_sha,
+        baseline_b64=valid_b64,
+        baseline_sha256=valid_sha256,
+    )
+    assert ok_res.returncode == 0, ok_res.stderr
+    assert "::add-mask::" in ok_res.stdout
+
+    sealed_sha = _run_git(
+        ["rev-parse", f"refs/heads/{branch}"],
+        cwd=origin,
+        env=env,
+    ).stdout.strip()
+    assert sealed_sha != expected_sha
     assert (
         _run_git(["rev-parse", "refs/heads/main"], cwd=origin, env=env).stdout.strip()
         == main_sha_before
     )
 
+    parents_line = _run_git(
+        ["rev-list", "--parents", "-n", "1", sealed_sha],
+        cwd=origin,
+        env=env,
+    ).stdout.strip()
+    assert parents_line == f"{sealed_sha} {expected_sha}"
+
     commit_meta = _run_git(
-        ["log", "-1", "--format=%s%n%an%n%ae"],
-        cwd=repo,
+        ["log", "-1", "--format=%s%n%an%n%ae", sealed_sha],
+        cwd=origin,
         env=env,
     ).stdout.splitlines()
     assert commit_meta == [
@@ -540,6 +670,114 @@ def test_seal_commit_guard_behavior(tmp_path: Path) -> None:
         "github-actions[bot]",
         "41898282+github-actions[bot]@users.noreply.github.com",
     ]
+    changed_files = _run_git(
+        ["diff-tree", "--no-commit-id", "--name-only", "-r", sealed_sha],
+        cwd=origin,
+        env=env,
+    ).stdout.splitlines()
+    assert changed_files == ["harness/baseline.json"]
+
+    # Scenario 2: remote branch removed -> fails without recreating it.
+    _run_git(["update-ref", "-d", f"refs/heads/{branch}"], cwd=origin, env=env)
+    removed_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=sealed_sha,
+        baseline_b64=valid_b64,
+        baseline_sha256=valid_sha256,
+    )
+    assert removed_res.returncode == 1
+    assert "Remote branch does not exist" in removed_res.stderr
+    assert (
+        _run_git(
+            ["rev-parse", "--verify", f"refs/heads/{branch}"],
+            cwd=origin,
+            env=env,
+            check=False,
+        ).returncode
+        != 0
+    )
+
+    # Scenario 3: remote branch advanced past expected_sha -> fails without overwriting.
+    _run_git(["update-ref", f"refs/heads/{branch}", expected_sha], cwd=origin, env=env)
+    (repo / "README.md").write_text("concurrent advance\n", encoding="utf-8")
+    _run_git(["add", "README.md"], cwd=repo, env=env)
+    _run_git(["commit", "-m", "feat: concurrent commit"], cwd=repo, env=env)
+    _run_git(["push", "origin", branch], cwd=repo, env=env)
+    advanced_sha = _run_git(
+        ["rev-parse", f"refs/heads/{branch}"],
+        cwd=origin,
+        env=env,
+    ).stdout.strip()
+    assert advanced_sha != expected_sha
+
+    advanced_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=expected_sha,
+        baseline_b64=valid_b64,
+        baseline_sha256=valid_sha256,
+    )
+    assert advanced_res.returncode == 1
+    assert "Remote branch SHA mismatch" in advanced_res.stderr
+    assert (
+        _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
+        == advanced_sha
+    )
+
+    # Scenario 4: remote branch rolled back to an ancestor of expected_sha -> fails.
+    _run_git(["update-ref", f"refs/heads/{branch}", main_sha_before], cwd=origin, env=env)
+    rewound_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=expected_sha,
+        baseline_b64=valid_b64,
+        baseline_sha256=valid_sha256,
+    )
+    assert rewound_res.returncode == 1
+    assert "Remote branch SHA mismatch" in rewound_res.stderr
+    assert (
+        _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
+        == main_sha_before
+    )
+
+    # Scenario 5: invalid SHA-256 or invalid baseline JSON -> fails before touching remote.
+    _run_git(["update-ref", f"refs/heads/{branch}", expected_sha], cwd=origin, env=env)
+    bad_digest_res = _run_publish(
+        tmp_path,
+        origin=origin,
+        branch=branch,
+        expected_sha=expected_sha,
+        baseline_b64=valid_b64,
+        baseline_sha256="f" * 64,
+    )
+    assert bad_digest_res.returncode == 1
+    assert "baseline_sha256 mismatch" in bad_digest_res.stderr
+
+    invalid_json_cases = (
+        b"not-json",
+        json.dumps({"version": 1, "files": {"harness/core.toml": VALID_DIGEST}}).encode("utf-8"),
+        json.dumps({"version": 2, "files": {"../escape": VALID_DIGEST}}).encode("utf-8"),
+    )
+    for bad_raw in invalid_json_cases:
+        bad_b64, bad_sha256 = _encode_baseline(bad_raw)
+        bad_json_res = _run_publish(
+            tmp_path,
+            origin=origin,
+            branch=branch,
+            expected_sha=expected_sha,
+            baseline_b64=bad_b64,
+            baseline_sha256=bad_sha256,
+        )
+        assert bad_json_res.returncode == 1
+        assert "Invalid baseline.json" in bad_json_res.stderr
+        assert (
+            _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, env=env).stdout.strip()
+            == expected_sha
+        )
 
 
 @pytest.mark.parametrize(
@@ -551,16 +789,26 @@ def test_seal_commit_guard_behavior(tmp_path: Path) -> None:
         "## Decision",
         "## Consequences",
         "ASI03",
+        "baseline-sealing",
+        "compute",
+        "publish",
         "expected_sha",
         "refs/heads/main",
         "core.hooksPath=/dev/null",
+        "core.fsmonitor=false",
         "GIT_CONFIG_",
+        "--force-with-lease",
         "GITHUB_TOKEN",
         "on: pull_request",
         "tests/harness/test_workflows.py",
+        "Re-run jobs",
+        "reopened",
+        "verify",
     ],
 )
-def test_adr_0022_documents_security_and_github_token_behavior(token: str) -> None:
+def test_adr_0022_documents_security_and_ci_retrigger(token: str) -> None:
     assert ADR_0022_PATH.is_file(), f"missing ADR: {ADR_0022_PATH}"
     text = ADR_0022_PATH.read_text(encoding="utf-8")
     assert token in text, f"missing required ADR-0022 content: {token!r}"
+    assert "reutiliza o SHA original" in text
+    assert "SHA exato do commit de selagem" in text

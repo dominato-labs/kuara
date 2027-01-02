@@ -2,22 +2,25 @@
 
 ## Visão Geral e Arquitetura
 
-O workflow `.github/workflows/seal-baseline.yml` provê um canal estritamente manual para que o mantenedor humano sele `harness/baseline.json` em uma branch de feature (`feat/*`, `fix/*`, `chore/*`) diretamente pela interface do GitHub, sem acesso a shell no container OpenBot, sem enfraquecer o `Guard 3` (`ASI03`) e sem expor `GITHUB_TOKEN` ou cache compartilhado durante a execução de scripts da branch alvo.
+O workflow `.github/workflows/seal-baseline.yml` separa estritamente a **computação** da baseline (onde o código da branch alvo é executado em um job `compute` com `permissions: contents: read`) da **publicação** do commit (em um job `publish` isolado, em runner limpo sem `uses:`, protegido pelo GitHub Environment `baseline-sealing` com aprovação humana obrigatória e única permissão `contents: write`).
 
 ```mermaid
 flowchart TD
-    A["Humano aciona workflow_dispatch em main (branch, expected_sha obrigatorio)"] --> B{"github.ref == refs/heads/main?"}
-    B -- Não --> Z["Job ignorado pelo GitHub Actions"]
-    B -- Sim --> C["Step 1: Validar TARGET_BRANCH (<=128 chars) e EXPECTED_SHA (SHA-40) via env:"]
-    C -- Inválido --> E1["Falha (exit 1) antes do checkout"]
-    C -- Válido --> D["Step 2: actions/checkout da branch alvo (SHA-40, persist-credentials: false)"]
-    D --> E["Step 3: Conferir HEAD == EXPECTED_SHA, fetch origin/main (GIT_CONFIG_*, core.hooksPath=/dev/null) e exigir ADR"]
-    E -- Falha --> E2["Falha (exit 1) antes de executar scripts do harness"]
-    E -- OK --> F["Step 4: python3 stdlib-only sem GH_TOKEN (check_tamper.py --update && check_controls.py)"]
-    F --> H{"Step 5: git status --porcelain"}
-    H -- Vazio --> OK0["No-op (exit 0, sem commit vazio)"]
-    H -- Outro arquivo sujo --> E3["Abortar (exit 1, sem commit/push)"]
-    H -- Apenas harness/baseline.json --> I["Commit (-c core.hooksPath=/dev/null) + push via GIT_CONFIG_* + ::add-mask::"]
+    A["Disparo workflow_dispatch em main (branch, expected_sha)"] --> B{"github.ref == refs/heads/main?"}
+    B -- Não --> Z["Jobs ignorados"]
+    B -- Sim --> C["Job compute (contents: read): validar TARGET_BRANCH e EXPECTED_SHA"]
+    C --> D["actions/checkout refs/heads/branch (SHA-40, persist-credentials: false)"]
+    D --> E["Conferir HEAD == EXPECTED_SHA, fetch origin/main e exigir ADR"]
+    E --> F["Step sem GH_TOKEN: python3 check_tamper.py --update && check_controls.py"]
+    F --> G{"git status --porcelain"}
+    G -- Vazio --> NOOP["changed=false (exit 0; publish ignorado)"]
+    G -- Outro arquivo sujo --> FAIL1["Falha (exit 1)"]
+    G -- Apenas harness/baseline.json --> H["Validar schema JSON v2 e exportar baseline_b64 + baseline_sha256"]
+    H --> I["GitHub Environment baseline-sealing: aprovacao humana obrigatoria"]
+    I --> J["Job publish (runner limpo, zero uses:, contents: write)"]
+    J --> K["Revalidar inputs, SHA-256 e schema JSON v2"]
+    K --> L["Repo Git temporario limpo + ls-remote == EXPECTED_SHA"]
+    L --> M["Commit filho de EXPECTED_SHA + push --force-with-lease=ref:EXPECTED_SHA via GIT_CONFIG_*"]
 ```
 
 ## Componentes e Contratos
@@ -25,103 +28,74 @@ flowchart TD
 ### 1. `.github/workflows/seal-baseline.yml`
 
 - **Gatilho:** exclusivamente `workflow_dispatch:` com:
-  - `branch`: `type: string`, `required: true`, descrição explicando o formato `feat|fix|chore/<slug>`.
-  - `expected_sha`: `type: string`, `required: true`, descrição explicando a trava obrigatória anti-TOCTOU de 40 dígitos hexadecimais.
-- **Permissões:**
-  - Nível do workflow: `permissions: {}` (nenhuma permissão herdada por padrão).
-  - Nível do job `seal`: `permissions:` com apenas `contents: write`.
-  - Sem `env:` global no job (garante que `GH_TOKEN` nunca vaze para steps que executam código da branch alvo).
-- **Concorrência e limites:**
-  - `concurrency:` com `group: seal-baseline-${{ inputs.branch }}` e `cancel-in-progress: false` para serializar selagens na mesma branch sem interromper um push em andamento.
-  - Job `seal`: `if: github.ref == 'refs/heads/main'`, `runs-on: ubuntu-24.04`, `timeout-minutes: 10`.
-- **Action externa única pinada por SHA-40:**
-  - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` com `ref: ${{ inputs.branch }}`, `fetch-depth: 0`, `persist-credentials: false`.
-  - Sem `astral-sh/setup-uv` e sem `enable-cache: true` (`FINOPS-003`): `check_tamper.py` e `check_controls.py` são 100% Python `stdlib-only` e executam diretamente no `python3` do `ubuntu-24.04` (Python 3.12).
-- **Passo 1 (`Validate inputs`):**
-  - Recebe `TARGET_BRANCH: ${{ inputs.branch }}` e `EXPECTED_SHA: ${{ inputs.expected_sha }}` via `env:`.
-  - Valida em Python inline (`python3 - <<'PY'`):
-    - `TARGET_BRANCH`: comprimento `<= 128`, casa com `^(feat|fix|chore)/[A-Za-z0-9._/-]+$`, rejeita `main`, `master`, `..`, `//`, `@{`, `/.`, prefixo `-`, sufixos `/`, `.`, `.lock`, e qualquer segmento iniciado por `.` ou terminado em `.lock`.
-    - `EXPECTED_SHA`: obrigatório, casa exatamente com `^[0-9a-f]{40}$`.
-  - Executa **antes** do `actions/checkout` para que nenhuma ref malformada seja passada ao checkout.
-- **Passo 2 (`Checkout target branch`):**
-  - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` com `ref: ${{ inputs.branch }}`, `fetch-depth: 0`, `persist-credentials: false`.
-- **Passo 3 (`Verify expected SHA and ADR presence`):**
-  - Recebe `EXPECTED_SHA: ${{ inputs.expected_sha }}` e `GH_TOKEN: ${{ github.token }}` via `env:` do step.
-  - Confere `head_sha="$(git -c core.hooksPath=/dev/null rev-parse HEAD)"`; se `head_sha != EXPECTED_SHA`, aborta com `exit 1` antes de qualquer execução de código da branch alvo.
-  - Mascaramento e `git fetch`: monta `auth_header="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"`, emite `echo "::add-mask::${auth_header}"` e executa `git -c core.hooksPath=/dev/null fetch --no-tags origin refs/heads/main:refs/remotes/origin/main` passando `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=http.https://github.com/.extraheader` e `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}"` apenas no ambiente do comando (nunca em `argv`, nunca em `.git/config`).
-  - Executa `git -c core.hooksPath=/dev/null diff --name-only --diff-filter=AM origin/main...HEAD -- docs/adr/` e exige ao menos um arquivo `docs/adr/*.md` diferente de `docs/adr/0000-template.md`; caso contrário, falha com `exit 1`.
-- **Passo 4 (`Seal baseline and verify controls`):**
-  - **Sem `GH_TOKEN` / `GITHUB_TOKEN` no `env:`**.
-  - Executa:
-    ```bash
-    set -euo pipefail
-    python3 scripts/harness/check_tamper.py --update
-    python3 scripts/harness/check_controls.py
-    ```
-- **Passo 5 (`Commit and push sealed baseline`):**
-  - Recebe `TARGET_BRANCH: ${{ inputs.branch }}` e `GH_TOKEN: ${{ github.token }}` via `env:` do step.
-  - Inspeciona `git -c core.hooksPath=/dev/null status --porcelain`:
-    - Vazio -> imprime aviso de no-op e encerra com `exit 0`.
-    - Qualquer saída diferente de alteração exclusiva em `harness/baseline.json` (` M harness/baseline.json` ou `?? harness/baseline.json`) -> imprime os arquivos inesperados em `stderr` e encerra com `exit 1`.
-  - Executa `git -c core.hooksPath=/dev/null add -- harness/baseline.json`.
-  - Commita via `git -c core.hooksPath=/dev/null -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(harness): seal baseline.json via workflow_dispatch"`.
-  - Mascaramento e push: calcula `auth_header`, emite `echo "::add-mask::${auth_header}"` e executa `git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/${TARGET_BRANCH}"` com `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=http.https://github.com/.extraheader` e `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}"` (sem credencial em `argv`, sem `--force` e sem tocar `main`).
+  - `branch`: `type: string`, `required: true`.
+  - `expected_sha`: `type: string`, `required: true`.
+- **Permissões e concorrência:**
+  - Nível do workflow: `permissions: {}`.
+  - `concurrency:` com `group: seal-baseline-${{ inputs.branch }}` e `cancel-in-progress: false`.
+  - Sem `env:` global em nenhum job.
+- **Job 1: `compute`** (`if: github.ref == 'refs/heads/main'`, `runs-on: ubuntu-24.04`, `timeout-minutes: 10`, `permissions: contents: read`):
+  - **Outputs:** `changed`, `baseline_b64`, `baseline_sha256`.
+  - **Step 1 (`Validate inputs`):** recebe `TARGET_BRANCH` e `EXPECTED_SHA` via `env:`; valida `TARGET_BRANCH` (`<= 128` chars, `^(feat|fix|chore)/[A-Za-z0-9._/-]+$`, rejeita `main`, `master`, `..`, `//`, `@{`, `/.`, `-`, `.lock`, `/` final, segmentos iniciados por `.` ou terminados em `.lock`) e `EXPECTED_SHA` (`^[0-9a-f]{40}$`) antes do checkout.
+  - **Step 2 (`Checkout target branch`):** `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` com `ref: refs/heads/${{ inputs.branch }}`, `fetch-depth: 0`, `persist-credentials: false`. Sem `setup-uv` e sem cache (`FINOPS-003`).
+  - **Step 3 (`Verify expected SHA and ADR presence`):** confere `HEAD == EXPECTED_SHA`, faz `git fetch` de `origin/main` via `GIT_CONFIG_*` + `::add-mask::` + `-c core.hooksPath=/dev/null -c core.fsmonitor=false` e exige ao menos um arquivo `docs/adr/*.md` (excluindo `docs/adr/0000-template.md`) em `origin/main...HEAD`.
+  - **Step 4 (`Seal baseline and verify controls`):** **sem `GH_TOKEN` / `GITHUB_TOKEN` no `env:`**; executa `python3 scripts/harness/check_tamper.py --update` e `python3 scripts/harness/check_controls.py`.
+  - **Step 5 (`Validate and export sealed baseline`, `id: export`):** verifica `git -c core.hooksPath=/dev/null -c core.fsmonitor=false status --porcelain`:
+    - Vazio -> grava `changed=false` em `$GITHUB_OUTPUT` e `exit 0`.
+    - Qualquer arquivo diferente de `harness/baseline.json` -> `exit 1`.
+    - Apenas `harness/baseline.json` -> valida em Python o JSON v2 (`version == 2`, `files` dict não vazio, chaves monitoradas válidas sem `..` ou prefixo `/`, digests `^[0-9a-f]{64}$`, tamanho `<= 65536` bytes), calcula `baseline_b64` e `baseline_sha256` e grava `changed=true`, `baseline_b64` e `baseline_sha256` em `$GITHUB_OUTPUT`.
+- **Job 2: `publish`** (`needs: compute`, `if: github.ref == 'refs/heads/main' && needs.compute.outputs.changed == 'true'`, `runs-on: ubuntu-24.04`, `timeout-minutes: 5`, `environment: baseline-sealing`, `permissions: contents: write`):
+  - **Runner limpo e zero `uses:`:** não faz `actions/checkout` da branch alvo nem executa nenhum código vindo da branch alvo.
+  - **Step único (`Verify remote SHA and publish sealed baseline`):** recebe `TARGET_BRANCH`, `EXPECTED_SHA`, `BASELINE_B64`, `BASELINE_SHA256` e `GH_TOKEN: ${{ github.token }}` via `env:` do step.
+    1. Revalida em Python (`python3 - <<'PY'`): formato de `TARGET_BRANCH` e `EXPECTED_SHA`, decodificação estrita de `BASELINE_B64`, integridade `sha256(decoded) == BASELINE_SHA256` e esquema JSON v2 estrito (`version == 2`, `files` dict não vazio, caminhos monitorados válidos e digests `^[0-9a-f]{64}$`), gravando o payload validado em arquivo temporário fora do workspace com `umask 077`.
+    2. Inicializa um repositório Git temporário limpo (`mktemp -d`), usando `-c core.hooksPath=/dev/null -c core.fsmonitor=false` em todos os comandos Git e autenticação efêmera via `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=http.https://github.com/.extraheader`, `GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}"` após `::add-mask::${auth_header}`.
+    3. Consulta `git ls-remote --heads origin "refs/heads/${TARGET_BRANCH}"`: se vazio (branch removida) ou SHA remoto diferente de `EXPECTED_SHA` (branch avançada ou recuada) -> falha com `exit 1`.
+    4. Faz `git fetch --no-tags --depth=1 origin "${EXPECTED_SHA}"` e `git checkout --detach "${EXPECTED_SHA}"`, verifica `git rev-parse HEAD == EXPECTED_SHA`, grava **somente** `harness/baseline.json` a partir do arquivo validado, confirma que `git status --porcelain` indica alteração exclusiva em `harness/baseline.json`, e commita com `-c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(harness): seal baseline.json via workflow_dispatch"`.
+    5. Executa `git push --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_SHA}" origin "HEAD:refs/heads/${TARGET_BRANCH}"`: compare-and-swap atômico no protocolo Git que rejeita atomicamente qualquer remoção, avanço ou recuo concorrente da branch remota; como o commit local tem `parent == EXPECTED_SHA`, o único caso aceito é fast-forward estrito a partir de `EXPECTED_SHA`.
 
 ### 2. `docs/adr/0022-workflow-dispatch-baseline-sealing.md`
 
-- Usa a numeração `0022` para evitar colisão com `docs/adr/0021-reviewers-v2-core.md` da spec paralela `reviewers-v2-core`.
-- Documenta o contexto, a decisão (Opção A), as mudanças de controle em `tests/harness/test_workflows.py`, o modelo de segurança (`ASI03`, guarda `refs/heads/main`, anti-TOCTOU obrigatório `expected_sha`, isolamento `stdlib-only` sem cache/token no step de selagem, neutralização de `.git/hooks` via `core.hooksPath=/dev/null`, injeção de auth por `GIT_CONFIG_*`, exigência de ADR, commit exclusivo) e a consequência operacional do `GITHUB_TOKEN`: commits enviados por `GITHUB_TOKEN` não re-disparam automaticamente workflows `on: pull_request` no GitHub Actions (proteção anti-recursão da plataforma); o mantenedor reexecuta o CI pela opção "Re-run jobs" do PR ou via `workflow_dispatch` em `ci.yml`.
+- Registra a arquitetura de dois jobs isolados (`compute` read-only + `publish` em runner limpo), a obrigatoriedade do GitHub Environment `baseline-sealing` com revisores humanos obrigatórios restrito à branch `main`, a trava anti-TOCTOU de ponta a ponta (checkout + publicação atômica via `--force-with-lease=<ref>:<expected_sha>`), e o procedimento correto de CI pós-selagem:
+  - Como pushes feitos por `GITHUB_TOKEN` não disparam o evento `pull_request` no GitHub Actions, e `"Re-run jobs"` em um run antigo reutiliza o SHA anterior (não o commit selado), o mantenedor deve iniciar uma nova execução sobre o **novo commit selado** (fechando e reabrindo o PR para gerar um novo evento `pull_request` `reopened` no HEAD selado, ou efetuando um commit/push autenticado como usuário) e conferir explicitamente na aba **Checks** do PR que o job `verify` passou vinculado ao SHA exato do commit selado antes do merge manual.
 
 ### 3. `tests/harness/test_workflows.py` e `tests/harness/test_seal_baseline_workflow.py`
 
-- **`tests/harness/test_workflows.py`:** atualiza a lista exata de workflows declarados para `["ci.yml", "release.yml", "seal-baseline.yml"]` e valida para `seal-baseline.yml`: `permissions: {}` no nível do workflow, exatamente uma linha contendo `write` (`contents: write` no job `seal`), ausência de `write-all`, `id-token`, `packages:` e `actions:`, pinagem SHA-40 em todos os `uses:` e zero `${{` em blocos `run:`.
-- **`tests/harness/test_seal_baseline_workflow.py`:** suíte determinística offline (`tmp_path`, sem rede) cobrindo `check_github_workflows.py` com `strict_finops=True`, todas as propriedades estruturais e de hardening do YAML, testes comportamentais da lógica de validação de `branch`/`expected_sha`/ADR/dirty-check executando os blocos extraídos do workflow contra repositórios Git temporários em `tmp_path`, e verificação do `ADR-0022`.
+- **`tests/harness/test_workflows.py`:** lista `["ci.yml", "release.yml", "seal-baseline.yml"]`; para `seal-baseline.yml`, valida `permissions: {}` no topo, `permissions: contents: read` no job `compute` (zero `write`), `environment: baseline-sealing`, `permissions: contents: write` e zero `uses:` no job `publish`, exatamente `1` linha com `write` no arquivo inteiro, e ausência de `write-all`, `id-token`, `packages:` e `actions:`.
+- **`tests/harness/test_seal_baseline_workflow.py`:** testes offline determinísticos cobrindo `check_github_workflows.py` (`strict_finops=True`), arquitetura de 2 jobs, environment `baseline-sealing`, validação de entradas/ADR/dirty-check/schema JSON v2 e execução real do script de publicação do job `publish` contra `origin` bare local em `tmp_path` nos 4 cenários: sucesso no `EXPECTED_SHA` exato, falha em branch removida, falha em branch avançada e falha em branch recuada (além de payload JSON inválido e divergência de `BASELINE_SHA256`).
 
 ## Decisões Arquiteturais
 
 | ID | Data | Decisão | Motivo | Alternativa Descartada |
 | :--- | :--- | :--- | :--- | :--- |
-| D1 | 2027-01-02 | Acionamento exclusivo via `workflow_dispatch` com guarda `github.ref == 'refs/heads/main'` | Mantém decisão 100% humana (`ASI03`) e garante que apenas a definição mesclada em `main` executa a selagem. | Gatilho automático por label/comentário em PR (aumenta superfície de abuso e exige `pull_request_target`). |
-| D2 | 2027-01-02 | Execução `stdlib-only` com `python3` direto (sem `setup-uv` e sem cache) + `GH_TOKEN` isolado fora do step de selagem | Elimina envenenamento de cache em job com `contents: write` (`FINOPS-003`), reduz supply chain a 1 action e evita exposição de token ao código da branch alvo. | Instalar `astral-sh/setup-uv` com `enable-cache: true` e `uv sync --locked`. |
-| D3 | 2027-01-02 | Trava anti-TOCTOU obrigatória (`expected_sha` `required: true`) + push sem `--force` | Fecha completamente a janela TOCTOU entre revisão humana e checkout e impede sobrescrita concorrente. | Tornar `expected_sha` opcional (deixa janela aberta para push concorrente não revisado). |
-| D4 | 2027-01-02 | Neutralização de hooks (`-c core.hooksPath=/dev/null`) + auth via `GIT_CONFIG_*` e `::add-mask::` | Impede que `.git/hooks/*` adulterados capturem o `GITHUB_TOKEN` e impede que o header base64 apareça em `argv`/`ps`. | Passar `-c http.extraheader=...` em linha de comando sem desabilitar `core.hooksPath`. |
-| D5 | 2027-01-02 | Numeração `ADR-0022` e zero alterações em arquivos protegidos nem `CHANGELOG.md` | Evita colisão com `ADR-0021` (`reviewers-v2-core`) e permite que o PR passe 100% em `verify.py` sem selagem prévia nem bump de versão. | Usar `ADR-0021` ou criar helper em `scripts/harness/`. |
+| D1 | 2027-01-02 | Separar `compute` (`contents: read`) e `publish` (runner limpo, zero `uses:`, `contents: write`) | Impede que código Python da branch alvo compartilhe runner, filesystem ou estado com a publicação privilegiada. | Executar selagem e push no mesmo job com `contents: write`. |
+| D2 | 2027-01-02 | Proteger `publish` com `environment: baseline-sealing` (revisores humanos obrigatórios em `main`) | Garante aprovação humana explícita mesmo que uma credencial autorizada dispare `workflow_dispatch` via API REST. | Confiar apenas em `workflow_dispatch` + `if: github.ref == 'refs/heads/main'`. |
+| D3 | 2027-01-02 | Transferir apenas `baseline_b64` + `baseline_sha256` validados via outputs de job (sem artifacts) | Elimina `actions/upload-artifact`/`download-artifact`, mantém `actions/checkout` como única action e restringe a interface ao JSON v2 validado. | Usar artifacts entre jobs ou refazer checkout da branch alvo no job privilegiado. |
+| D4 | 2027-01-02 | Publicação atômica via `ls-remote` + `git push --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_SHA}"` | Garante compare-and-swap exato no servidor Git (rejeita branch removida, avançada ou recuada) mantendo fast-forward estrito. | `git push` simples sem condição de SHA remoto (aceitaria branch recuada ou recriada). |
+| D5 | 2027-01-02 | Numeração `ADR-0022`, execução `stdlib-only` sem cache e zero alterações em arquivos protegidos | Evita colisão com `ADR-0021`, elimina cache poisoning (`FINOPS-003`) e permite `verify.py` 100% verde sem selagem prévia. | Usar `setup-uv` com cache ou alterar `scripts/harness/*` neste PR. |
 
 ## Segurança
 
-Modelo de ameaças alinhado às diretrizes `ai-security.md`, `security.md` e OWASP LLM/ASI/MCP:
-
 | Ameaça | Controle | Gate / Teste |
 | :--- | :--- | :--- |
-| **ASI03 (Auto-selagem por agente ou elevação de privilégio)** | Gatilho exclusivamente `workflow_dispatch` (requer permissão humana de escrita no GitHub) + guarda `if: github.ref == 'refs/heads/main'` + preservação intacta do `Guard 3` no repositório. | `test_seal_baseline_workflow.py` (gatilho exclusivo e guarda `refs/heads/main`) + `check_controls.py` |
-| **Injeção de shell via inputs (`LLM05` / GHA script injection)** | Zero interpolação `${{ ... }}` em blocos `run:`; `inputs.branch` e `inputs.expected_sha` entram somente via `env:` de step e passam por validação estrita (regex + `<= 128` chars + rejeição de `/.`, `..`, `//`, `@{`, `.lock`, `-`) antes do `actions/checkout`. | `test_workflows.py::test_no_expression_is_interpolated_into_a_run_script` + `check_github_workflows.py` (`strict_finops=True`) + `test_seal_baseline_workflow.py` |
-| **TOCTOU / execução de código adulterado da branch alvo** | Input `expected_sha` **obrigatório** valida `HEAD` antes de rodar `check_tamper.py`; push sem `--force` falha se a branch avançar concorrentemente; step de selagem roda sem `GH_TOKEN` no `env:`. | `test_seal_baseline_workflow.py` (`expected_sha` obrigatório, teste positivo/negativo em `tmp_path`, isolamento de `GH_TOKEN` e ausência de `--force`) |
-| **Sequestro de `.git/hooks` ou vazamento de token em `argv`** | Todos os comandos Git privilegiados (`fetch`, `commit`, `push`) usam `-c core.hooksPath=/dev/null`; header `AUTHORIZATION` entra apenas via `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` após `::add-mask::`. | `test_seal_baseline_workflow.py` (verificação explícita de `core.hooksPath=/dev/null`, `GIT_CONFIG_VALUE_0` e `::add-mask::`) |
-| **Envenenamento de cache em job privilegiado (`FINOPS-003`)** | Execução direta `stdlib-only` com `python3` sem `astral-sh/setup-uv` e sem `enable-cache: true`. | `test_seal_baseline_workflow.py` + `check_github_workflows.py` (`strict_finops=True`) |
-| **Escrita indevida em `main`/`master` ou ref traversal** | Regex estrita `^(feat|fix|chore)/[A-Za-z0-9._/-]+$` bloqueando `main`, `master`, `..`, `//`, `@{`, `/.`, `-`, `.lock` e push explícito em `HEAD:refs/heads/${TARGET_BRANCH}`. | `test_seal_baseline_workflow.py` (matriz de rejeição de nomes maliciosos) |
-| **Selagem sem justificativa arquitetural** | Verificação obrigatória de pelo menos um ADR adicionado ou modificado em `docs/adr/*.md` (exceto `0000-template.md`) no diff `origin/main...HEAD`. | `test_seal_baseline_workflow.py` (teste em `tmp_path` sem ADR falha; com ADR passa) |
-| **Commit poluidor ou exfiltração via arquivos extras** | Verificação de `git status --porcelain` permitindo exclusivamente alteração em `harness/baseline.json`; qualquer outro arquivo aborta com `exit 1`; sem alterações encerra em no-op (`exit 0`). | `test_seal_baseline_workflow.py` (cenários limpo, somente baseline, arquivo extra sujo) |
-| **Exposição de credenciais (`LLM02` / Segredos)** | `persist-credentials: false` no `actions/checkout`; `GITHUB_TOKEN` efêmero apenas nos steps de rede; zero secrets/PATs novos. | `test_workflows.py` + `test_seal_baseline_workflow.py` + `check_secrets.py` |
-| **Supply chain em GitHub Actions (`LLM03`)** | Única action externa (`actions/checkout`) pinada por SHA-40 completo. | `test_workflows.py::test_every_action_is_pinned_to_a_commit_sha` + `check_github_workflows.py` |
+| **Comprometimento do runner privilegiado por código da branch alvo (`ASI03`)** | Separação total em 2 jobs: `compute` executa `check_tamper.py` / `check_controls.py` com `permissions: contents: read` e sem `GH_TOKEN` no step; `publish` roda em runner limpo (zero `uses:`, nunca executa código da branch alvo) aceitando somente JSON v2 validado + conferência de `BASELINE_SHA256`. | `test_workflows.py` + `test_seal_baseline_workflow.py` (separação de jobs, zero `uses:` em `publish`, rejeição de JSON/SHA-256 inválido) |
+| **Disparo automatizado via API REST `workflow_dispatch` (`ASI02` / `ASI03`)** | `environment: baseline-sealing` obrigatório no job `publish` (configurado no GitHub com revisores humanos obrigatórios e restrição à branch `main`) + `if: github.ref == 'refs/heads/main'`. | `test_workflows.py` + `test_seal_baseline_workflow.py` |
+| **TOCTOU no checkout ou na publicação (branch removida, avançada ou recuada)** | `expected_sha` obrigatório conferido após checkout em `compute`, revalidado via `git ls-remote` em `publish` e travado atomicamente por `git push --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_SHA}"` sobre commit filho direto de `EXPECTED_SHA`. | `test_seal_baseline_workflow.py` (testes reais em `tmp_path`: sucesso no SHA exato, falha em branch removida, avançada e recuada) |
+| **Injeção de shell via inputs (`LLM05` / GHA script injection)** | Zero `${{ ... }}` em blocos `run:`; inputs e outputs entram exclusivamente via `env:` de step e são validados em `compute` e revalidados em `publish` (`<= 128` chars, regex estrita). | `test_workflows.py::test_no_expression_is_interpolated_into_a_run_script` + `check_github_workflows.py` (`strict_finops=True`) + `test_seal_baseline_workflow.py` |
+| **Sequestro de `.git/hooks` ou vazamento de token (`LLM02`)** | `persist-credentials: false`, `-c core.hooksPath=/dev/null -c core.fsmonitor=false`, `::add-mask::` no header base64 e autenticação via `GIT_CONFIG_*` apenas em memória; zero secrets/PATs novos. | `test_seal_baseline_workflow.py` + `check_secrets.py` |
+| **Envenenamento de cache em workflow sensível (`FINOPS-003` / `LLM03`)** | Execução `stdlib-only` com `python3`, sem `astral-sh/setup-uv` nem `enable-cache: true`; única action `actions/checkout` pinada por SHA-40 completo com `ref: refs/heads/...`. | `test_workflows.py` + `test_seal_baseline_workflow.py` + `check_github_workflows.py` |
+| **Selagem sem justificativa arquitetural ou commit poluidor** | Exigência de ADR em `docs/adr/*.md` (exceto `0000-template.md`) em `origin/main...HEAD`; `git status --porcelain` permite exclusivamente `harness/baseline.json` em `compute` e em `publish`. | `test_seal_baseline_workflow.py` |
 
 ### Ameaças Consideradas e Não Cobertas
 
-- **Código malicioso revisado e aprovado inadvertidamente pelo humano na branch alvo:** como `check_tamper.py --update` executa Python da branch alvo, o mantenedor deve revisar o diff do commit apontado por `expected_sha` antes de disparar o workflow. O impacto permanece contido pela ausência de `GH_TOKEN` no step de selagem, pela neutralização de `.git/hooks`, pela checagem estrita de `git status --porcelain` e pelo escopo mínimo do `GITHUB_TOKEN` (`contents: write`, sem secrets e sem `workflows: write`).
-- **Re-disparo automático do CI após selagem:** intencionalmente não coberto porque exigiria um PAT ou GitHub App com escopo elevado; o mantenedor reexecuta o CI manualmente após o commit de selagem (documentado no `ADR-0022`).
+- **Aprovação humana inadvertida de uma branch comprometida:** o mantenedor humano aprova a execução no environment `baseline-sealing` após revisar o diff do commit apontado por `expected_sha`; mesmo que `compute` produzisse um `harness/baseline.json` adulterado, `publish` valida o esquema JSON v2 estrito e escreve exclusivamente em `harness/baseline.json` na branch de feature (nunca em `main`, sem `workflows: write` e sem secrets).
+- **Re-disparo automático do CI após selagem:** intencionalmente não coberto para evitar PATs/Apps privilegiados; o procedimento correto de reexecução no novo SHA selado está documentado no `ADR-0022`.
 
 ## Estratégia de Testes
 
 | Critério de Aceite | Teste Planejado |
 | :--- | :--- |
-| Req 1.1 (gatilho exclusivo `workflow_dispatch` e inputs obrigatórios `branch` e `expected_sha`) | `test_seal_baseline_workflow.py::test_workflow_trigger_and_inputs` |
-| Req 1.2 (`permissions: {}` no topo e `contents: write` no job `seal`) | `test_workflows.py::test_workflow_declares_read_only_permissions` + `test_seal_baseline_workflow.py::test_permissions_and_hardening` |
-| Req 1.3 (guarda `refs/heads/main`, `timeout-minutes: 10`, `concurrency`) | `test_seal_baseline_workflow.py::test_permissions_and_hardening` |
-| Req 1.4 (`actions/checkout` SHA-40 com `persist-credentials: false`, sem `setup-uv`/cache) | `test_workflows.py::test_every_action_is_pinned_to_a_commit_sha` + `test_seal_baseline_workflow.py::test_actions_pinned_and_no_cache` |
-| Req 1.5 (zero `${{` em `run:`, inputs via `env:` de step, sem `env:` global) | `test_workflows.py::test_no_expression_is_interpolated_into_a_run_script` + `test_seal_baseline_workflow.py::test_inputs_and_token_isolation` |
-| Req 2.1–2.2 (validação estrita de `branch` <= 128 chars e `expected_sha` obrigatório) | `test_seal_baseline_workflow.py::test_input_validation_script_accepts_and_rejects_cases` |
-| Req 2.3–2.4 (anti-TOCTOU `expected_sha` e exigência de ADR em `docs/adr/`) | `test_seal_baseline_workflow.py::test_expected_sha_and_adr_guard_behavior` |
-| Req 3.1–3.4 (selagem `stdlib-only` sem token, no-op, bloqueio de arquivo sujo, `core.hooksPath=/dev/null`, `GIT_CONFIG_*`, sem `--force`) | `test_seal_baseline_workflow.py::test_seal_commit_guard_behavior` + `test_seal_baseline_workflow.py::test_push_uses_git_config_env_and_disables_hooks` |
-| Req 4.1 (`ADR-0022`) | `test_seal_baseline_workflow.py::test_adr_0022_documents_security_and_github_token_behavior` |
-| Req 4.2 (`test_workflows.py` atualizado) | `uv run pytest tests/harness/test_workflows.py` |
-| Req 4.3 (`check_github_workflows.py` com `strict_finops=True`) | `test_seal_baseline_workflow.py::test_seal_workflow_passes_github_workflow_lint_strict_finops` |
-| Req 4.4 (zero alterações protegidas e `verify.py` completo) | `uv run python scripts/harness/verify.py` (`ALL GATES PASSED`) |
+| Req 1.1–1.5 (gatilho, 2 jobs `compute`/`publish`, `environment: baseline-sealing`, `permissions`, `actions/checkout` SHA-40, zero `${{` em `run:`) | `test_workflows.py` + `test_seal_baseline_workflow.py::test_workflow_trigger_and_inputs`, `test_two_job_isolation_permissions_and_environment`, `test_actions_pinned_and_no_cache`, `test_inputs_and_token_isolation` |
+| Req 2.1–2.4 (validação `branch`/`expected_sha`, anti-TOCTOU no checkout, ADR em `docs/adr/`) | `test_seal_baseline_workflow.py::test_input_validation_script_accepts_and_rejects_cases`, `test_expected_sha_and_adr_guard_behavior` |
+| Req 3.1–3.4 (selagem sem token, no-op, dirty-check, exportação JSON v2 + SHA-256) | `test_seal_baseline_workflow.py::test_compute_export_guard_behavior` |
+| Req 3.5 (publicação em runner limpo com CAS `--force-with-lease`: SHA exato, branch removida, avançada, recuada, JSON/SHA-256 inválido) | `test_seal_baseline_workflow.py::test_publish_conditional_on_exact_remote_sha` |
+| Req 4.1–4.4 (`ADR-0022` com procedimento correto de CI pós-selagem, `check_github_workflows.py --strict-finops`, `verify.py` completo) | `test_seal_baseline_workflow.py::test_adr_0022_documents_security_and_ci_retrigger`, `test_seal_workflow_passes_github_workflow_lint_strict_finops` + `uv run python scripts/harness/verify.py` |
