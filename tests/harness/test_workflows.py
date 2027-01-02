@@ -3,8 +3,11 @@
 - only `ci.yml` and `release.yml` exist (docs/adr/0012-release-automation-workflow.md);
 - every external `uses:` is pinned to a full 40-hex commit SHA (local reusable workflows are
   restricted to `./.github/workflows/<name>.yml`);
-- every workflow declares top-level read-only `permissions:`; `ci.yml` has no `write` at all and
-  `release.yml` grants only `contents: write`, once, inside the `release` job (ADR-0012);
+- every workflow declares top-level read-only `permissions:`; `ci.yml` has no `write` at all,
+  `release.yml` grants only `contents: write` as a workflow/job permission (once, inside the
+  `release` job), keeps `dispatch-catalog-sync` at `contents: read`, and restricts
+  `permission-contents: write` to the `with:` block of `actions/create-github-app-token` inside
+  `dispatch-catalog-sync` (ADR-0012, ADR-0020);
 - no `${{ ... }}` expression is interpolated inside a `run:` script;
 - checkout does not persist credentials, `setup-uv` caches dependencies, and CI avoids
   duplicating `push` on `main`.
@@ -75,10 +78,25 @@ def test_workflow_declares_read_only_permissions(path: Path) -> None:
         assert not re.search(r"(?m)^\s+\w[\w-]*:\s*write\s*$", text)
         assert write_lines == []
         return
-    assert [line.strip() for line in write_lines] == ["contents: write"]
+    assert [line.strip() for line in write_lines] == [
+        "contents: write",
+        "permission-contents: write",
+    ]
     assert re.search(
         r"(?m)^jobs:\n  release:\n(?:    .*\n)*?    permissions:\n      contents: write$", text
     )
+    dispatch_match = re.search(r"(?m)^  dispatch-catalog-sync:\n((?:    .*\n|\s*\n)*)", text)
+    assert dispatch_match is not None
+    dispatch_block = dispatch_match.group(1)
+    assert re.search(r"(?m)^    permissions:\n      contents: read$", dispatch_block)
+    assert not re.search(r"(?m)^\s+contents:\s*write\s*$", dispatch_block)
+    app_token_with = re.search(
+        r"(?m)^        uses: actions/create-github-app-token@[0-9a-f]{40}(?:\s+#.*)?\n"
+        r"        with:\n((?:          .*\n)+)",
+        dispatch_block,
+    )
+    assert app_token_with is not None
+    assert "permission-contents: write" in app_token_with.group(1)
     for forbidden in ("write-all", "id-token", "packages:", "actions:"):
         assert forbidden not in text
 

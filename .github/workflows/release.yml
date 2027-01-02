@@ -28,6 +28,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+      tag: ${{ steps.publish.outputs.tag }}
+      version: ${{ steps.notes.outputs.version }}
+      commit_sha: ${{ steps.publish.outputs.commit_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +43,7 @@ jobs:
         run: python3 harness/policies/release/scripts/extract_release_notes.py --output "$RUNNER_TEMP/release-notes.md" --github-output "$GITHUB_OUTPUT"
 
       - name: Create annotated tag and GitHub Release (idempotent)
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.notes.outputs.version }}
@@ -49,6 +55,9 @@ jobs:
           existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"${tag}\") | .id")"
           if [ -n "${existing}" ]; then
             echo "Release ${tag} already exists; nothing to do."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+            echo "commit_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ref_err="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq '.object.type + " " + .object.sha' 2>&1)"; then
@@ -77,3 +86,86 @@ jobs:
           if [ "${DRAFT}" = "true" ]; then flags+=(--draft); fi
           case "${VERSION}" in *-*) flags+=(--prerelease) ;; esac
           gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "${RUNNER_TEMP}/release-notes.md" "${flags[@]}"
+          if [ "${DRAFT}" = "true" ]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+  dispatch-catalog-sync:
+    needs: release
+    if: github.ref == 'refs/heads/main' && github.repository == 'dominato-labs/kuara' && needs.release.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: catalog-dispatch
+    permissions:
+      contents: read
+    steps:
+      - name: Skip dispatch when GitHub App is not configured
+        if: vars.CATALOG_SYNC_APP_ID == ''
+        run: |
+          echo "::warning::CATALOG_SYNC_APP_ID is not configured; skipping kuara-catalog-release dispatch."
+          exit 0
+
+      - name: Create ephemeral GitHub App installation token
+        id: app_token
+        if: vars.CATALOG_SYNC_APP_ID != '' && !contains(needs.release.outputs.version, '-')
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.CATALOG_SYNC_APP_ID }}
+          private-key: ${{ secrets.CATALOG_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ vars.CATALOG_SYNC_TARGET_OWNER || 'dominato-labs' }}
+          repositories: ${{ vars.CATALOG_SYNC_TARGET_REPO || 'kuara-landing' }}
+          permission-contents: write
+
+      - name: Dispatch kuara-catalog-release event
+        if: vars.CATALOG_SYNC_APP_ID != ''
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          VERSION: ${{ needs.release.outputs.version }}
+          COMMIT_SHA: ${{ needs.release.outputs.commit_sha }}
+          TARGET_OWNER: ${{ vars.CATALOG_SYNC_TARGET_OWNER || 'dominato-labs' }}
+          TARGET_REPO: ${{ vars.CATALOG_SYNC_TARGET_REPO || 'kuara-landing' }}
+        run: |
+          set -euo pipefail
+          case "${VERSION}" in
+            *-*)
+              echo "::warning::Pre-release ${VERSION} skipped; catalog dispatch targets stable releases only."
+              exit 0
+              ;;
+          esac
+          if ! [ -n "${GH_TOKEN}" ]; then
+            echo "Missing installation token for catalog dispatch." >&2
+            exit 1
+          fi
+          tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          sha_re='^[0-9a-f]{40}$'
+          slug_re='^[A-Za-z0-9_.-]+$'
+          if ! [[ "${TAG}" =~ $tag_re ]]; then
+            echo "Invalid release tag format." >&2
+            exit 1
+          fi
+          if ! [ "${TAG}" = "v${VERSION}" ]; then
+            echo "Release tag does not match version." >&2
+            exit 1
+          fi
+          if ! [[ "${COMMIT_SHA}" =~ $sha_re ]]; then
+            echo "Invalid commit SHA format." >&2
+            exit 1
+          fi
+          for target_part in "${TARGET_OWNER}" "${TARGET_REPO}"; do
+            if ! [[ "${target_part}" =~ $slug_re ]]; then
+              echo "Invalid dispatch target identifier." >&2
+              exit 1
+            fi
+            case "${target_part}" in
+              "." | ".." | *".."*)
+                echo "Disallowed path traversal segment in dispatch target." >&2
+                exit 1
+                ;;
+            esac
+          done
+          jq -n --arg tag "$TAG" --arg version "$VERSION" --arg commit_sha "$COMMIT_SHA" '{event_type: "kuara-catalog-release", client_payload: {tag: $tag, version: $version, commit_sha: $commit_sha}}' | gh api "repos/${TARGET_OWNER}/${TARGET_REPO}/dispatches" --method POST --input -
