@@ -14,7 +14,7 @@
   - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 4.4_
   - _Depende de: 1_
 
-- [ ] 3. Criar suíte determinística offline `tests/harness/test_seal_baseline_workflow.py`
+- [x] 3. Criar suíte determinística offline `tests/harness/test_seal_baseline_workflow.py`
   - Escrever testes offline determinísticos cobrindo: lint de `.github/workflows/seal-baseline.yml` via `harness/packs/github/scripts/check_github_workflows.py` com `strict_finops=True` (`0` violações), gatilho exclusivo `workflow_dispatch`, inputs obrigatórios `branch` e `expected_sha`, guarda `refs/heads/main`, `permissions: {}` no topo e `contents: write` apenas no job `seal`, ausência de `setup-uv` e cache, isolamento de `GH_TOKEN` fora do step de selagem, uso de `core.hooksPath=/dev/null`, `GIT_CONFIG_*` e `::add-mask::`, zero `${{` em `run:`, execução da lógica de validação de branch (`<= 128` chars, rejeição de `main`, `master`, `..`, `//`, `@{`, `/.`, `-`, `.lock`, `/` final) e `expected_sha`, execução comportamental em `tmp_path` sem rede das guardas de `expected_sha`, exigência de ADR em `docs/adr/` e checagem de `git status --porcelain` (no-op, apenas `harness/baseline.json`, arquivo extra sujo), e validação das seções essenciais do `ADR-0022`.
   - Verificação: `uv run pytest tests/harness/test_seal_baseline_workflow.py tests/harness/test_workflows.py -q && uv run python scripts/harness/verify.py --fast`
   - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.1, 4.3, 4.4_
