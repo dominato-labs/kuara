@@ -1,0 +1,394 @@
+# seal-baseline - selagem humana manual de harness/baseline.json via workflow_dispatch (ADR-0022).
+name: seal-baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Target feature branch (feat|fix|chore/<slug>)"
+        required: true
+        type: string
+      expected_sha:
+        description: "Expected HEAD commit SHA-40 of the target branch (anti-TOCTOU lock)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: seal-baseline-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  compute:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.export.outputs.changed }}
+      baseline_b64: ${{ steps.export.outputs.baseline_b64 }}
+      baseline_sha256: ${{ steps.export.outputs.baseline_sha256 }}
+    steps:
+      - name: Validate inputs
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          branch = os.environ.get("TARGET_BRANCH", "")
+          expected_sha = os.environ.get("EXPECTED_SHA", "")
+
+          def fail(msg: str) -> None:
+              print(msg, file=sys.stderr)
+              sys.exit(1)
+
+          if not branch or len(branch) > 128:
+              fail("Invalid branch: must be non-empty and at most 128 characters.")
+          if "\r" in branch or "\n" in branch or any(ch.isspace() for ch in branch):
+              fail("Invalid branch: whitespace and control line breaks are not allowed.")
+          if branch in ("main", "master"):
+              fail("Invalid branch: protected branches main and master are not allowed.")
+          if branch.startswith("-"):
+              fail("Invalid branch: must not start with '-'.")
+          if branch.endswith(("/", ".", ".lock")):
+              fail("Invalid branch: must not end with '/', '.', or '.lock'.")
+          if any(tok in branch for tok in ("..", "//", "@{", "/.")):
+              fail("Invalid branch: contains disallowed ref sequence.")
+          if re.fullmatch(r"(?:feat|fix|chore)/[A-Za-z0-9._/-]+", branch) is None:
+              fail("Invalid branch: must match ^(feat|fix|chore)/[A-Za-z0-9._/-]+$.")
+          for segment in branch.split("/")[1:]:
+              if segment.startswith(".") or segment.endswith(".lock"):
+                  fail("Invalid branch: path segments must not start with '.' or end with '.lock'.")
+
+          if re.fullmatch(r"[0-9a-f]{40}", expected_sha) is None:
+              fail("Invalid expected_sha: must match ^[0-9a-f]{40}$.")
+          PY
+
+      - name: Checkout target branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ inputs.branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify expected SHA and ADR presence
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head_sha="$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse HEAD)"
+          if [ "${head_sha}" != "${EXPECTED_SHA}" ]; then
+            echo "Target branch HEAD (${head_sha}) does not match expected_sha (${EXPECTED_SHA})." >&2
+            exit 1
+          fi
+          auth_header="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth_header}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+            git -c core.hooksPath=/dev/null -c core.fsmonitor=false fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          adr_files="$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false diff --name-only --diff-filter=AM origin/main...HEAD -- docs/adr/ | grep -E '^docs/adr/.+\.md$' | grep -vx 'docs/adr/0000-template.md' || true)"
+          if [ -z "${adr_files}" ]; then
+            echo "Refusing to seal baseline: at least one ADR in docs/adr/*.md (excluding 0000-template.md) is required in origin/main...HEAD." >&2
+            exit 1
+          fi
+
+      - name: Seal baseline and verify controls
+        run: |
+          set -euo pipefail
+          python3 scripts/harness/check_tamper.py --update
+          python3 scripts/harness/check_controls.py
+
+      - name: Validate and export sealed baseline
+        id: export
+        run: |
+          set -euo pipefail
+          status_lines="$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false status --porcelain)"
+          if [ -z "${status_lines}" ]; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "baseline.json is already up to date; nothing to publish."
+            exit 0
+          fi
+          if [ "${status_lines}" != " M harness/baseline.json" ] && [ "${status_lines}" != "?? harness/baseline.json" ]; then
+            echo "Unexpected working tree changes outside harness/baseline.json:" >&2
+            printf '%s\n' "${status_lines}" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          MAX_BYTES = 65536
+          SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+          def fail(msg: str) -> None:
+              print(msg, file=sys.stderr)
+              sys.exit(1)
+
+          baseline_path = Path("harness/baseline.json")
+          if not baseline_path.is_file() or baseline_path.is_symlink():
+              fail("Invalid baseline.json: expected a regular file at harness/baseline.json.")
+
+          raw = baseline_path.read_bytes()
+          if not raw or len(raw) > MAX_BYTES:
+              fail(f"Invalid baseline.json: size must be between 1 and {MAX_BYTES} bytes.")
+
+          try:
+              doc = json.loads(raw.decode("utf-8"))
+          except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+              fail(f"Invalid baseline.json: {exc}")
+
+          if not isinstance(doc, dict) or set(doc.keys()) != {"version", "files"}:
+              fail("Invalid baseline.json: expected object with exactly 'version' and 'files'.")
+          if type(doc["version"]) is not int or doc["version"] != 2:
+              fail("Invalid baseline.json: version must be integer 2.")
+          files = doc["files"]
+          if not isinstance(files, dict) or not files:
+              fail("Invalid baseline.json: 'files' must be a non-empty object.")
+
+          for rel_path, digest in files.items():
+              if not isinstance(rel_path, str) or not rel_path:
+                  fail("Invalid baseline.json: file key must be a non-empty string.")
+              if rel_path.startswith("/") or "\\" in rel_path or "\x00" in rel_path:
+                  fail(f"Invalid baseline.json: disallowed file path {rel_path!r}.")
+              if any(seg in ("", ".", "..") for seg in rel_path.split("/")):
+                  fail(f"Invalid baseline.json: invalid path segment in {rel_path!r}.")
+              if not isinstance(digest, str) or SHA256_RE.fullmatch(digest) is None:
+                  fail(f"Invalid baseline.json: invalid SHA-256 digest for {rel_path!r}.")
+
+          baseline_b64 = base64.b64encode(raw).decode("ascii")
+          baseline_sha256 = hashlib.sha256(raw).hexdigest()
+
+          output_path = os.environ.get("GITHUB_OUTPUT", "")
+          if not output_path:
+              fail("GITHUB_OUTPUT is not set.")
+          with Path(output_path).open("a", encoding="utf-8") as fh:
+              print("changed=true", file=fh)
+              print(f"baseline_b64={baseline_b64}", file=fh)
+              print(f"baseline_sha256={baseline_sha256}", file=fh)
+          PY
+
+  publish:
+    needs: compute
+    if: github.ref == 'refs/heads/main' && needs.compute.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: baseline-sealing
+    permissions:
+      contents: write
+    steps:
+      - name: Verify remote SHA and publish sealed baseline
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BASELINE_B64: ${{ needs.compute.outputs.baseline_b64 }}
+          BASELINE_SHA256: ${{ needs.compute.outputs.baseline_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "${work_dir}"' EXIT
+
+          WORK_DIR="${work_dir}" python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          MAX_BYTES = 65536
+          SHA40_RE = re.compile(r"[0-9a-f]{40}")
+          SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+          def fail(msg: str) -> None:
+              print(msg, file=sys.stderr)
+              sys.exit(1)
+
+          branch = os.environ.get("TARGET_BRANCH", "")
+          expected_sha = os.environ.get("EXPECTED_SHA", "")
+          baseline_b64 = os.environ.get("BASELINE_B64", "")
+          baseline_sha256 = os.environ.get("BASELINE_SHA256", "")
+          work_dir = os.environ.get("WORK_DIR", "")
+
+          if not branch or len(branch) > 128:
+              fail("Invalid branch: must be non-empty and at most 128 characters.")
+          if "\r" in branch or "\n" in branch or any(ch.isspace() for ch in branch):
+              fail("Invalid branch: whitespace and control line breaks are not allowed.")
+          if branch in ("main", "master"):
+              fail("Invalid branch: protected branches main and master are not allowed.")
+          if branch.startswith("-"):
+              fail("Invalid branch: must not start with '-'.")
+          if branch.endswith(("/", ".", ".lock")):
+              fail("Invalid branch: must not end with '/', '.', or '.lock'.")
+          if any(tok in branch for tok in ("..", "//", "@{", "/.")):
+              fail("Invalid branch: contains disallowed ref sequence.")
+          if re.fullmatch(r"(?:feat|fix|chore)/[A-Za-z0-9._/-]+", branch) is None:
+              fail("Invalid branch: must match ^(feat|fix|chore)/[A-Za-z0-9._/-]+$.")
+          for segment in branch.split("/")[1:]:
+              if segment.startswith(".") or segment.endswith(".lock"):
+                  fail("Invalid branch: path segments must not start with '.' or end with '.lock'.")
+
+          if SHA40_RE.fullmatch(expected_sha) is None:
+              fail("Invalid expected_sha: must match ^[0-9a-f]{40}$.")
+          if SHA256_RE.fullmatch(baseline_sha256) is None:
+              fail("Invalid baseline_sha256: must match ^[0-9a-f]{64}$.")
+          if not baseline_b64:
+              fail("Invalid baseline_b64: value must be non-empty.")
+
+          try:
+              raw = base64.b64decode(baseline_b64.encode("ascii"), validate=True)
+          except (UnicodeEncodeError, ValueError) as exc:
+              fail(f"Invalid baseline_b64: {exc}")
+
+          if not raw or len(raw) > MAX_BYTES:
+              fail(f"Invalid baseline.json: size must be between 1 and {MAX_BYTES} bytes.")
+
+          actual_sha256 = hashlib.sha256(raw).hexdigest()
+          if actual_sha256 != baseline_sha256:
+              fail(
+                  f"baseline_sha256 mismatch: got {actual_sha256}, expected {baseline_sha256}."
+              )
+
+          try:
+              doc = json.loads(raw.decode("utf-8"))
+          except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+              fail(f"Invalid baseline.json: {exc}")
+
+          if not isinstance(doc, dict) or set(doc.keys()) != {"version", "files"}:
+              fail("Invalid baseline.json: expected object with exactly 'version' and 'files'.")
+          if type(doc["version"]) is not int or doc["version"] != 2:
+              fail("Invalid baseline.json: version must be integer 2.")
+          files = doc["files"]
+          if not isinstance(files, dict) or not files:
+              fail("Invalid baseline.json: 'files' must be a non-empty object.")
+
+          for rel_path, digest in files.items():
+              if not isinstance(rel_path, str) or not rel_path:
+                  fail("Invalid baseline.json: file key must be a non-empty string.")
+              if rel_path.startswith("/") or "\\" in rel_path or "\x00" in rel_path:
+                  fail(f"Invalid baseline.json: disallowed file path {rel_path!r}.")
+              if any(seg in ("", ".", "..") for seg in rel_path.split("/")):
+                  fail(f"Invalid baseline.json: invalid path segment in {rel_path!r}.")
+              if not isinstance(digest, str) or SHA256_RE.fullmatch(digest) is None:
+                  fail(f"Invalid baseline.json: invalid SHA-256 digest for {rel_path!r}.")
+
+          out_path = Path(work_dir) / "validated-baseline.json"
+          out_path.write_bytes(raw)
+          PY
+
+          origin_url="${ORIGIN_URL:-${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git}"
+
+          auth_header=""
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth_header="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+            echo "::add-mask::${auth_header}"
+          fi
+
+          run_git() {
+            if [ -n "${auth_header}" ]; then
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+                git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+            else
+              git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+            fi
+          }
+
+          mkdir -p "${work_dir}/repo"
+          run_git -C "${work_dir}/repo" init -q
+          run_git -C "${work_dir}/repo" remote add origin "${origin_url}"
+
+          remote_line="$(run_git -C "${work_dir}/repo" ls-remote --heads origin "refs/heads/${TARGET_BRANCH}")"
+          if [ -z "${remote_line}" ]; then
+            echo "Remote branch does not exist: refs/heads/${TARGET_BRANCH}" >&2
+            exit 1
+          fi
+          remote_sha="${remote_line%%[[:space:]]*}"
+          if [ "${remote_sha}" != "${EXPECTED_SHA}" ]; then
+            echo "Remote branch SHA mismatch: got ${remote_sha}, expected ${EXPECTED_SHA}." >&2
+            exit 1
+          fi
+
+          run_git -C "${work_dir}/repo" fetch --no-tags --depth=1 origin "${EXPECTED_SHA}"
+          run_git -C "${work_dir}/repo" checkout -q --detach "${EXPECTED_SHA}"
+
+          head_sha="$(run_git -C "${work_dir}/repo" rev-parse HEAD)"
+          if [ "${head_sha}" != "${EXPECTED_SHA}" ]; then
+            echo "Checked out HEAD (${head_sha}) does not match expected_sha (${EXPECTED_SHA})." >&2
+            exit 1
+          fi
+
+          mkdir -p "${work_dir}/trusted-main"
+          run_git -C "${work_dir}/trusted-main" init -q
+          run_git -C "${work_dir}/trusted-main" remote add origin "${origin_url}"
+          run_git -C "${work_dir}/trusted-main" fetch --no-tags --depth=1 origin refs/heads/main
+          run_git -C "${work_dir}/trusted-main" checkout -q --detach FETCH_HEAD
+
+          TRUSTED_HARNESS_DIR="${work_dir}/trusted-main/scripts/harness" \
+            REPO_DIR="${work_dir}/repo" \
+            VALIDATED_BASELINE="${work_dir}/validated-baseline.json" \
+            python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          trusted_harness = os.environ["TRUSTED_HARNESS_DIR"]
+          repo_dir = Path(os.environ["REPO_DIR"])
+          validated_baseline = Path(os.environ["VALIDATED_BASELINE"])
+
+          sys.path.insert(0, trusted_harness)
+          import check_tamper
+
+          findings = check_tamper.verify(root=repo_dir, baseline_path=validated_baseline)
+          if findings:
+              print("Baseline verification against expected_sha failed:", file=sys.stderr)
+              for finding in findings:
+                  print(f"- {finding}", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+          if [ -L "${work_dir}/repo/harness" ] || [ -L "${work_dir}/repo/harness/baseline.json" ]; then
+            echo "Refusing symlinked harness path." >&2
+            exit 1
+          fi
+
+          mkdir -p "${work_dir}/repo/harness"
+          cp "${work_dir}/validated-baseline.json" "${work_dir}/repo/harness/baseline.json"
+
+          status_lines="$(run_git -C "${work_dir}/repo" status --porcelain)"
+          if [ -z "${status_lines}" ]; then
+            echo "baseline.json is already up to date; nothing to commit or push."
+            exit 0
+          fi
+          if [ "${status_lines}" != " M harness/baseline.json" ] && [ "${status_lines}" != "?? harness/baseline.json" ]; then
+            echo "Unexpected working tree changes outside harness/baseline.json:" >&2
+            printf '%s\n' "${status_lines}" >&2
+            exit 1
+          fi
+
+          run_git -C "${work_dir}/repo" add -- harness/baseline.json
+          run_git -C "${work_dir}/repo" \
+            -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(harness): seal baseline.json via workflow_dispatch"
+
+          run_git -C "${work_dir}/repo" push \
+            --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_SHA}" \
+            origin "HEAD:refs/heads/${TARGET_BRANCH}"
