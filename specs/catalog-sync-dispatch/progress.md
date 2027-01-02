@@ -13,22 +13,23 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Wave:** n/a
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
-- **Worktree / Branch:** `wt-catalog-sync-dispatch` (`chore/catalog-sync-dispatch`)
-- **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`) e Tarefas 1, 2, 3 e 4 (`D8`)
-- **Em andamento:** Tarefa 5 (`verify.py` completo e reauditoria independente `code-reviewer` + `security-auditor`)
+- **Worktree / Branch:** `wt-catalog-sync-dispatch` (`chore/catalog-sync-log-masking`)
+- **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`), 4 (`Implement`) e Tarefas 1 a 7 (`D8` e `D9` concluídas)
+- **Em andamento:** nenhum
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** executar `verify.py` completo, confirmar zero identificadores do consumidor em `git diff origin/main..HEAD` e obter `VEREDITO: PASS` atualizado dos dois auditores independentes
+- **Próximo passo:** nenhum (aguardando revisão e merge manual do PR complementar pós-#49)
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` (`SPEC VALID`) | human=`approved` — aprovado pela governança permanente da spec em thread
-- [x] Gate 2 (Design): sensor=`pass` (`SPEC VALID` com `## Segurança`) | human=`approved` — revisão arquitetural `APROVADO` (`D7` e remediação de higiene `D8` incorporadas)
-- [x] Gate 3 (Tasks): sensor=`pass` (`SPEC VALID`) | human=`approved` — plano atualizado com Tarefas 4 e 5 validado por `validate_spec.py`
-- [-] Gate 4 (Implement): sensor=`pending` | human=`pending` — revalidação após remediação `D8` do PR #48
+- [x] Gate 2 (Design): sensor=`pass` (`SPEC VALID` com `## Segurança`) | human=`approved` — revisão arquitetural `APROVADO` (`D7`, `D8` e `D9` incorporadas)
+- [x] Gate 3 (Tasks): sensor=`pass` (`SPEC VALID`) | human=`approved` — plano atualizado com Tarefas 4 a 7 validado por `validate_spec.py`
+- [x] Gate 4 (Implement): sensor=`pass` (`ALL GATES PASSED`, 17 gates) | human=`approved` — auditorias independentes `code-reviewer` e `security-auditor` aprovadas com VEREDITO: PASS pós-`D9`
 
 ## Recall (Decisões Recentes)
 
-- 2027-01-02 - Parametrizar destino exclusivamente por `vars.CATALOG_SYNC_TARGET_OWNER` / `vars.CATALOG_SYNC_TARGET_REPO` sem defaults literais e validar entradas no step `prepare` antes de emitir o token (`D8`) - remove identificadores do consumidor do repositório público e documenta recuperação via reexecução isolada do job falho.
+- 2027-01-02 - Migrar `CATALOG_SYNC_APP_ID`, `CATALOG_SYNC_TARGET_OWNER` e `CATALOG_SYNC_TARGET_REPO` de `vars.*` para `secrets.*` no Environment `catalog-dispatch` e testar mascaramento com valores fictícios (`D9`) - impede impressão dos identificadores no cabeçalho `env:` do runner antes de `prepare` e nos logs de `actions/create-github-app-token`.
+- 2027-01-02 - Parametrizar destino exclusivamente no Environment `catalog-dispatch` sem defaults literais e validar entradas no step `prepare` antes de emitir o token (`D8`) - remove identificadores do consumidor do repositório público e documenta recuperação via reexecução isolada do job falho.
 - 2027-01-01 - Isolar `dispatch-catalog-sync` em segundo job read-only com `environment: catalog-dispatch` e GitHub App efêmero - preserva `ADR-0012` no job `release`, evita PAT estático e mantém o template do pack `github` inalterado sem bump SemVer sobre `0.19.0`.
 
 ## Archival (Referências Frias)

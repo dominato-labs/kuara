@@ -229,18 +229,29 @@ def test_release_workflow_no_expr_in_run_and_no_secrets(workflow_path: Path) -> 
     release_job = _section_block(_section_block(text, "jobs:"), "release:")
     assert release_job, "missing `release` job"
     assert "secrets." not in release_job
+    assert "vars." not in release_job
+    assert "vars." not in text
     assert f"GH_TOKEN: {EXPR_OPEN} github.token {EXPR_CLOSE}" in release_job
 
     if workflow_path == RELEASE_TEMPLATE_PATH:
         assert "secrets." not in text
     else:
+        expected_secrets = [
+            "secrets.CATALOG_SYNC_APP_ID",
+            "secrets.CATALOG_SYNC_TARGET_OWNER",
+            "secrets.CATALOG_SYNC_TARGET_REPO",
+            "secrets.CATALOG_SYNC_APP_ID",
+            "secrets.CATALOG_SYNC_APP_PRIVATE_KEY",
+            "secrets.CATALOG_SYNC_TARGET_OWNER",
+            "secrets.CATALOG_SYNC_TARGET_REPO",
+            "secrets.CATALOG_SYNC_TARGET_OWNER",
+            "secrets.CATALOG_SYNC_TARGET_REPO",
+        ]
         secret_refs = re.findall(r"\bsecrets\.[A-Za-z0-9_.-]+", text)
-        assert secret_refs == ["secrets.CATALOG_SYNC_APP_PRIVATE_KEY"]
+        assert secret_refs == expected_secrets
         dispatch_job = _section_block(_section_block(text, "jobs:"), "dispatch-catalog-sync:")
         assert dispatch_job, "missing `dispatch-catalog-sync` job"
-        assert re.findall(r"\bsecrets\.[A-Za-z0-9_.-]+", dispatch_job) == [
-            "secrets.CATALOG_SYNC_APP_PRIVATE_KEY"
-        ]
+        assert re.findall(r"\bsecrets\.[A-Za-z0-9_.-]+", dispatch_job) == expected_secrets
 
     assert f"{EXPR_OPEN} github.repository {EXPR_CLOSE}" not in text
     assert f"{EXPR_OPEN} github.sha {EXPR_CLOSE}" not in text
@@ -396,6 +407,7 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
     perms = _section_block(dispatch_job, "permissions:")
     assert _parse_simple_mapping(perms) == {"contents": "read"}
     assert "actions/checkout" not in dispatch_job
+    assert "vars." not in dispatch_job
     assert all("||" not in ln for ln in dispatch_job.splitlines() if EXPR_OPEN in ln)
 
     steps = _extract_steps(dispatch_job)
@@ -409,12 +421,12 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
     assert "||" not in prepare_env_block
     prepare_env = _parse_simple_mapping(prepare_env_block)
     assert prepare_env == {
-        "APP_ID": f"{EXPR_OPEN} vars.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
+        "APP_ID": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
         "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
         "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
         "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
-        "TARGET_OWNER": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
-        "TARGET_REPO": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
+        "TARGET_OWNER": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "TARGET_REPO": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
     }
 
     token_step = steps[1]
@@ -427,10 +439,10 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
     ]
     token_with = _parse_simple_mapping(_section_block(token_step, "with:"))
     assert token_with == {
-        "app-id": f"{EXPR_OPEN} vars.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
+        "app-id": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
         "private-key": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_PRIVATE_KEY {EXPR_CLOSE}",
-        "owner": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
-        "repositories": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
+        "owner": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "repositories": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
         "permission-contents": "write",
     }
 
@@ -480,6 +492,9 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
     assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in prerelease_segment
     assert prerelease_segment.find("ready=false") < prerelease_segment.find("exit 0")
 
+    assert "^[1-9][0-9]*$" in prepare_script
+    idx_app_id_re = prepare_script.find("^[1-9][0-9]*$")
+    assert idx_app_id_re < idx_ready_true
     assert "^[0-9a-f]{40}$" in prepare_script
     assert "^[A-Za-z0-9_.-]+$" in prepare_script
     assert '*".."*' in prepare_script
@@ -500,8 +515,8 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
         "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
         "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
         "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
-        "TARGET_OWNER": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
-        "TARGET_REPO": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
+        "TARGET_OWNER": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "TARGET_REPO": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
     }
 
     run_blocks = _extract_run_blocks(dispatch_step)
@@ -524,6 +539,196 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
     )
     normalized_script = " ".join(script.split())
     assert expected_payload in normalized_script
+
+
+def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> None:
+    text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+    dispatch_job = _section_block(_section_block(text, "jobs:"), "dispatch-catalog-sync:")
+    assert dispatch_job, "missing `dispatch-catalog-sync` job"
+
+    steps = _extract_steps(dispatch_job)
+    assert len(steps) == 3
+
+    prepare_env_map = _parse_simple_mapping(_section_block(steps[0], "env:"))
+    token_with_map = _parse_simple_mapping(_section_block(steps[1], "with:"))
+    dispatch_env_map = _parse_simple_mapping(_section_block(steps[2], "env:"))
+
+    prepare_script = _extract_run_blocks(steps[0])[0]
+    dispatch_script = _extract_run_blocks(steps[2])[0]
+
+    for script in (prepare_script, dispatch_script):
+        for line in script.splitlines():
+            stripped = line.strip()
+            if "$GITHUB_OUTPUT" in stripped:
+                assert stripped in {
+                    'echo "ready=false" >> "$GITHUB_OUTPUT"',
+                    'echo "ready=true" >> "$GITHUB_OUTPUT"',
+                }, f"unexpected GITHUB_OUTPUT write: {stripped}"
+            if "echo" in stripped or "::warning::" in stripped or ">&2" in stripped:
+                for ident in ("APP_ID", "TARGET_OWNER", "TARGET_REPO"):
+                    assert f"${ident}" not in stripped and f"${{{ident}}}" not in stripped, (
+                        f"sensitive identifier interpolated in log output: {stripped}"
+                    )
+
+    expr_re = re.compile(re.escape(EXPR_OPEN) + r"\s*([A-Za-z0-9_.-]+)\s*" + re.escape(EXPR_CLOSE))
+
+    def _resolve_mapping(
+        mapping: dict[str, str],
+        *,
+        secrets_ctx: dict[str, str],
+        vars_ctx: dict[str, str],
+        outputs_ctx: dict[str, str],
+        token_output: str,
+        masked_values: set[str],
+    ) -> dict[str, str]:
+        resolved: dict[str, str] = {}
+        for key, raw_value in mapping.items():
+
+            def _replace(match: re.Match[str]) -> str:
+                ref = match.group(1)
+                if ref.startswith("secrets."):
+                    val = secrets_ctx.get(ref.removeprefix("secrets."), "")
+                    if val:
+                        masked_values.add(val)
+                    return val
+                if ref == "steps.app_token.outputs.token":
+                    if token_output:
+                        masked_values.add(token_output)
+                    return token_output
+                if ref.startswith("vars."):
+                    return vars_ctx.get(ref.removeprefix("vars."), "")
+                if ref.startswith("needs.release.outputs."):
+                    return outputs_ctx.get(ref.removeprefix("needs.release.outputs."), "")
+                return match.group(0)
+
+            resolved[key] = expr_re.sub(_replace, raw_value)
+        return resolved
+
+    def _mask_log(raw_log: str, masked_values: set[str]) -> str:
+        masked = raw_log
+        for value in sorted(masked_values, key=len, reverse=True):
+            masked = masked.replace(value, "***")
+        return masked
+
+    app_id = "984321"
+    owner = "example-org-alpha"
+    repo = "example-catalog-consumer"
+    priv_key = "fake" + "-pem-material"
+    inst_token = "fake" + "-install-token"
+    tag = "v0.19.0"
+    version = "0.19.0"
+    commit_sha = "a" * 40
+
+    outputs_ctx = {"tag": tag, "version": version, "commit_sha": commit_sha}
+
+    # Scenario 1: full configuration across all 3 steps.
+    full_secrets = {
+        "CATALOG_SYNC_APP_ID": app_id,
+        "CATALOG_SYNC_TARGET_OWNER": owner,
+        "CATALOG_SYNC_TARGET_REPO": repo,
+        "CATALOG_SYNC_APP_PRIVATE_KEY": priv_key,
+    }
+    full_masked: set[str] = set()
+    prep_env = _resolve_mapping(
+        prepare_env_map,
+        secrets_ctx=full_secrets,
+        vars_ctx={},
+        outputs_ctx=outputs_ctx,
+        token_output=inst_token,
+        masked_values=full_masked,
+    )
+    tok_with = _resolve_mapping(
+        token_with_map,
+        secrets_ctx=full_secrets,
+        vars_ctx={},
+        outputs_ctx=outputs_ctx,
+        token_output=inst_token,
+        masked_values=full_masked,
+    )
+    disp_env = _resolve_mapping(
+        dispatch_env_map,
+        secrets_ctx=full_secrets,
+        vars_ctx={},
+        outputs_ctx=outputs_ctx,
+        token_output=inst_token,
+        masked_values=full_masked,
+    )
+    full_log_lines = [
+        "env:",
+        *(f"  {k}: {v}" for k, v in prep_env.items()),
+        "with:",
+        *(f"  {k}: {v}" for k, v in tok_with.items()),
+        (
+            f"Token requested for {tok_with['owner']}/{tok_with['repositories']}"
+            f" with app {tok_with['app-id']}"
+        ),
+        "env:",
+        *(f"  {k}: {v}" for k, v in disp_env.items()),
+        f"gh api repos/{disp_env['TARGET_OWNER']}/{disp_env['TARGET_REPO']}/dispatches",
+    ]
+    full_masked_log = _mask_log("\n".join(full_log_lines), full_masked)
+    for sensitive in (app_id, owner, repo, priv_key, inst_token):
+        assert sensitive not in full_masked_log
+    for expected_masked in (
+        "  APP_ID: ***",
+        "  TARGET_OWNER: ***",
+        "  TARGET_REPO: ***",
+        "  app-id: ***",
+        "  private-key: ***",
+        "  owner: ***",
+        "  repositories: ***",
+        "Token requested for ***/*** with app ***",
+        "  GH_TOKEN: ***",
+        "gh api repos/***/***/dispatches",
+    ):
+        assert expected_masked in full_masked_log, f"expected masked line: {expected_masked}"
+    assert tag in full_masked_log
+    assert version in full_masked_log
+    assert commit_sha in full_masked_log
+
+    # Scenario 2: partial configuration that skips inside `prepare`.
+    partial_secrets = {
+        "CATALOG_SYNC_APP_ID": app_id,
+        "CATALOG_SYNC_TARGET_OWNER": owner,
+        "CATALOG_SYNC_TARGET_REPO": "",
+    }
+    partial_masked: set[str] = set()
+    partial_prep_env = _resolve_mapping(
+        prepare_env_map,
+        secrets_ctx=partial_secrets,
+        vars_ctx={},
+        outputs_ctx=outputs_ctx,
+        token_output="",
+        masked_values=partial_masked,
+    )
+    warning_match = re.search(r'(?m)^\s*echo\s+"(::warning::[^"]+)"\s*$', prepare_script)
+    assert warning_match is not None, "missing ::warning:: line in prepare script"
+    partial_log = "\n".join(
+        [
+            "env:",
+            *(f"  {k}: {v}" for k, v in partial_prep_env.items()),
+            warning_match.group(1),
+        ]
+    )
+    partial_masked_log = _mask_log(partial_log, partial_masked)
+    assert app_id not in partial_masked_log
+    assert owner not in partial_masked_log
+    assert "  APP_ID: ***" in partial_masked_log
+    assert "  TARGET_OWNER: ***" in partial_masked_log
+
+    # Scenario 3: negative control confirming `vars.*` would remain unmasked.
+    neg_masked: set[str] = set()
+    neg_env = _resolve_mapping(
+        {"TARGET_REPO": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}"},
+        secrets_ctx={},
+        vars_ctx={"CATALOG_SYNC_TARGET_REPO": repo},
+        outputs_ctx=outputs_ctx,
+        token_output="",
+        masked_values=neg_masked,
+    )
+    neg_log = _mask_log(f"  TARGET_REPO: {neg_env['TARGET_REPO']}", neg_masked)
+    assert repo in neg_log
+    assert neg_masked == set()
 
 
 def test_pack_template_stays_agnostic_without_catalog_dispatch() -> None:
@@ -580,6 +785,7 @@ def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
     ):
         assert heading_or_meta in text, f"missing required ADR section/meta: {heading_or_meta}"
 
+    assert "vars.CATALOG_SYNC_" not in text
     for token in (
         "kuara-catalog-release",
         "dispatch-catalog-sync",
@@ -587,6 +793,10 @@ def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
         "CATALOG_SYNC_APP_ID",
         "CATALOG_SYNC_TARGET_OWNER",
         "CATALOG_SYNC_TARGET_REPO",
+        "secrets.CATALOG_SYNC_APP_ID",
+        "secrets.CATALOG_SYNC_TARGET_OWNER",
+        "secrets.CATALOG_SYNC_TARGET_REPO",
+        "secrets.CATALOG_SYNC_APP_PRIVATE_KEY",
         "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
         "github.repository == 'dominato-labs/kuara'",
         "harness/packs/github/templates/workflows/release.yml",
@@ -602,4 +812,5 @@ def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
     assert "pré-release" in lowered or "prerelease" in lowered
     assert "fork" in lowered
     assert "recuperação operacional" in lowered
+    assert "mascar" in lowered
     assert "{" + "{" not in text, "ADR must not contain literal double opening braces"
