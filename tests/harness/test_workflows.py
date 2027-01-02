@@ -5,8 +5,8 @@
   restricted to `./.github/workflows/<name>.yml`);
 - every workflow declares top-level read-only `permissions:`; `ci.yml` has no `write` at all,
   `release.yml` grants only `contents: write` as a workflow/job permission (once, inside the
-  `release` job), keeps `dispatch-catalog-sync` at `contents: read`, and restricts
-  `permission-contents: write` to the `with:` block of `actions/create-github-app-token` inside
+  `release` job), keeps `dispatch-catalog-sync` at `contents: read` with zero `uses:`, and
+  restricts the second `write` line to the scoped installation-token request payload inside
   `dispatch-catalog-sync` (ADR-0012, ADR-0020);
 - no `${{ ... }}` expression is interpolated inside a `run:` script;
 - checkout does not persist credentials, `setup-uv` caches dependencies, and CI avoids
@@ -21,7 +21,7 @@ import pytest
 
 ROOT = config.REPO_ROOT
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)")
+USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)", re.MULTILINE)
 PINNED = re.compile(
     r"^(?:[\w.-]+/[\w./-]+@[0-9a-f]{40}|\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml)$"
 )
@@ -78,10 +78,9 @@ def test_workflow_declares_read_only_permissions(path: Path) -> None:
         assert not re.search(r"(?m)^\s+\w[\w-]*:\s*write\s*$", text)
         assert write_lines == []
         return
-    assert [line.strip() for line in write_lines] == [
-        "contents: write",
-        "permission-contents: write",
-    ]
+    assert len(write_lines) == 2
+    assert write_lines[0].strip() == "contents: write"
+    assert "'{repositories: [$repo], permissions: {contents: \"write\"}}'" in write_lines[1]
     assert re.search(
         r"(?m)^jobs:\n  release:\n(?:    .*\n)*?    permissions:\n      contents: write$", text
     )
@@ -90,13 +89,8 @@ def test_workflow_declares_read_only_permissions(path: Path) -> None:
     dispatch_block = dispatch_match.group(1)
     assert re.search(r"(?m)^    permissions:\n      contents: read$", dispatch_block)
     assert not re.search(r"(?m)^\s+contents:\s*write\s*$", dispatch_block)
-    app_token_with = re.search(
-        r"(?m)^        uses: actions/create-github-app-token@[0-9a-f]{40}(?:\s+#.*)?\n"
-        r"        with:\n((?:          .*\n)+)",
-        dispatch_block,
-    )
-    assert app_token_with is not None
-    assert "permission-contents: write" in app_token_with.group(1)
+    assert not USES.search(dispatch_block)
+    assert "'{repositories: [$repo], permissions: {contents: \"write\"}}'" in dispatch_block
     for forbidden in ("write-all", "id-token", "packages:", "actions:"):
         assert forbidden not in text
 

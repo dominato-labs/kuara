@@ -244,8 +244,6 @@ def test_release_workflow_no_expr_in_run_and_no_secrets(workflow_path: Path) -> 
             "secrets.CATALOG_SYNC_APP_PRIVATE_KEY",
             "secrets.CATALOG_SYNC_TARGET_OWNER",
             "secrets.CATALOG_SYNC_TARGET_REPO",
-            "secrets.CATALOG_SYNC_TARGET_OWNER",
-            "secrets.CATALOG_SYNC_TARGET_REPO",
         ]
         secret_refs = re.findall(r"\bsecrets\.[A-Za-z0-9_.-]+", text)
         assert secret_refs == expected_secrets
@@ -410,8 +408,12 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
     assert "vars." not in dispatch_job
     assert all("||" not in ln for ln in dispatch_job.splitlines() if EXPR_OPEN in ln)
 
+    assert "actions/create-github-app-token" not in text
+    assert "app-slug" not in text
+    assert not re.search(r"(?m)^\s*(?:-\s+)?uses:\s*", dispatch_job)
+
     steps = _extract_steps(dispatch_job)
-    assert len(steps) == 3
+    assert len(steps) == 2
 
     prepare_step = steps[0]
     prepare_lines = [ln.strip() for ln in prepare_step.splitlines()]
@@ -429,28 +431,22 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
         "TARGET_REPO": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
     }
 
-    token_step = steps[1]
-    assert "||" not in token_step
-    token_lines = [ln.strip() for ln in token_step.splitlines()]
-    assert "id: app_token" in token_lines
-    assert "if: steps.prepare.outputs.ready == 'true'" in token_lines
-    assert "uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" in [
-        ln.split("#", 1)[0].strip() for ln in token_lines
-    ]
-    token_with = _parse_simple_mapping(_section_block(token_step, "with:"))
-    assert token_with == {
-        "app-id": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
-        "private-key": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_PRIVATE_KEY {EXPR_CLOSE}",
-        "owner": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
-        "repositories": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
-        "permission-contents": "write",
-    }
-
-    dispatch_step = steps[2]
-    assert "||" not in dispatch_step
+    dispatch_step = steps[1]
     assert "if: steps.prepare.outputs.ready == 'true'" in [
         ln.strip() for ln in dispatch_step.splitlines()
     ]
+    dispatch_env_block = _section_block(dispatch_step, "env:")
+    assert "||" not in dispatch_env_block
+    dispatch_env = _parse_simple_mapping(dispatch_env_block)
+    assert dispatch_env == {
+        "APP_ID": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
+        "APP_PRIVATE_KEY": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_PRIVATE_KEY {EXPR_CLOSE}",
+        "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
+        "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
+        "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
+        "TARGET_OWNER": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "TARGET_REPO": f"{EXPR_OPEN} secrets.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
+    }
 
 
 def test_dispatch_catalog_sync_validation_and_payload() -> None:
@@ -459,7 +455,7 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
     assert dispatch_job, "missing `dispatch-catalog-sync` job"
 
     steps = _extract_steps(dispatch_job)
-    assert len(steps) == 3
+    assert len(steps) == 2
 
     prepare_step = steps[0]
     prepare_runs = _extract_run_blocks(prepare_step)
@@ -504,14 +500,15 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
         '*".."*'
     )
 
-    dispatch_step = steps[2]
+    dispatch_step = steps[1]
     assert "if: steps.prepare.outputs.ready == 'true'" in [
         ln.strip() for ln in dispatch_step.splitlines()
     ]
 
     env_map = _parse_simple_mapping(_section_block(dispatch_step, "env:"))
     assert env_map == {
-        "GH_TOKEN": f"{EXPR_OPEN} steps.app_token.outputs.token {EXPR_CLOSE}",
+        "APP_ID": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
+        "APP_PRIVATE_KEY": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_PRIVATE_KEY {EXPR_CLOSE}",
         "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
         "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
         "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
@@ -524,12 +521,45 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
     script = run_blocks[0]
     assert EXPR_OPEN not in script
     assert "set -euo pipefail" in script
+    assert "umask 077" in script
+    assert "GITHUB_OUTPUT" not in script
+    assert "GITHUB_ENV" not in script
 
-    idx_token_check = script.find('[ -n "${GH_TOKEN}" ]')
+    idx_key_check = script.find('[ -n "${APP_PRIVATE_KEY}" ]')
+    idx_trap = script.find("trap cleanup EXIT")
+    idx_revoke = script.find("https://api.github.com/installation/token")
+    idx_sign = script.find("openssl dgst -sha256 -binary -sign")
+    idx_inst = script.find(
+        "https://api.github.com/repos/${TARGET_OWNER}/${TARGET_REPO}/installation"
+    )
+    idx_mask_slug = script.find('echo "::add-mask::${app_slug}"')
+    idx_unset_slug = script.find("unset app_slug")
+    idx_access_tokens = script.find(
+        "https://api.github.com/app/installations/${installation_id}/access_tokens"
+    )
+    idx_mask_token = script.find('echo "::add-mask::${install_token}"')
     idx_api = script.find("gh api")
-    assert idx_token_check >= 0
-    assert idx_api >= 0
-    assert idx_token_check < idx_api
+    assert all(
+        pos >= 0
+        for pos in (
+            idx_key_check,
+            idx_trap,
+            idx_revoke,
+            idx_sign,
+            idx_inst,
+            idx_mask_slug,
+            idx_unset_slug,
+            idx_access_tokens,
+            idx_mask_token,
+            idx_api,
+        )
+    )
+    assert "DELETE" in script[:idx_revoke]
+    assert idx_key_check < idx_sign < idx_inst < idx_mask_slug < idx_unset_slug
+    assert idx_unset_slug < idx_access_tokens < idx_mask_token < idx_api
+    assert "*$'\\n'*" in script and "*$'\\r'*" in script
+    assert "'{repositories: [$repo], permissions: {contents: \"write\"}}'" in script
+    assert "--write-out" not in script
 
     expected_payload = (
         'jq -n --arg tag "$TAG" --arg version "$VERSION" --arg commit_sha "$COMMIT_SHA"'
@@ -547,28 +577,56 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
     assert dispatch_job, "missing `dispatch-catalog-sync` job"
 
     steps = _extract_steps(dispatch_job)
-    assert len(steps) == 3
+    assert len(steps) == 2
 
     prepare_env_map = _parse_simple_mapping(_section_block(steps[0], "env:"))
-    token_with_map = _parse_simple_mapping(_section_block(steps[1], "with:"))
-    dispatch_env_map = _parse_simple_mapping(_section_block(steps[2], "env:"))
+    dispatch_env_map = _parse_simple_mapping(_section_block(steps[1], "env:"))
 
     prepare_script = _extract_run_blocks(steps[0])[0]
-    dispatch_script = _extract_run_blocks(steps[2])[0]
+    dispatch_script = _extract_run_blocks(steps[1])[0]
 
-    for script in (prepare_script, dispatch_script):
-        for line in script.splitlines():
-            stripped = line.strip()
-            if "$GITHUB_OUTPUT" in stripped:
-                assert stripped in {
-                    'echo "ready=false" >> "$GITHUB_OUTPUT"',
-                    'echo "ready=true" >> "$GITHUB_OUTPUT"',
-                }, f"unexpected GITHUB_OUTPUT write: {stripped}"
-            if "echo" in stripped or "::warning::" in stripped or ">&2" in stripped:
-                for ident in ("APP_ID", "TARGET_OWNER", "TARGET_REPO"):
-                    assert f"${ident}" not in stripped and f"${{{ident}}}" not in stripped, (
-                        f"sensitive identifier interpolated in log output: {stripped}"
-                    )
+    assert "GITHUB_OUTPUT" not in dispatch_script
+    assert "GITHUB_ENV" not in dispatch_script
+
+    allowed_mask_lines = {
+        'echo "::add-mask::${app_jwt}"',
+        'echo "::add-mask::${app_slug}"',
+        'echo "::add-mask::${install_token}"',
+    }
+    sensitive_idents = (
+        "APP_ID",
+        "APP_PRIVATE_KEY",
+        "TARGET_OWNER",
+        "TARGET_REPO",
+        "app_slug",
+        "app_jwt",
+        "install_token",
+    )
+    for line in prepare_script.splitlines():
+        stripped = line.strip()
+        if "$GITHUB_OUTPUT" in stripped:
+            assert stripped in {
+                'echo "ready=false" >> "$GITHUB_OUTPUT"',
+                'echo "ready=true" >> "$GITHUB_OUTPUT"',
+            }, f"unexpected GITHUB_OUTPUT write: {stripped}"
+        if "echo" in stripped or "::warning::" in stripped or ">&2" in stripped:
+            for ident in sensitive_idents:
+                assert f"${ident}" not in stripped and f"${{{ident}}}" not in stripped, (
+                    f"sensitive identifier interpolated in log output: {stripped}"
+                )
+
+    found_mask_lines: set[str] = set()
+    for line in dispatch_script.splitlines():
+        stripped = line.strip()
+        if stripped in allowed_mask_lines:
+            found_mask_lines.add(stripped)
+            continue
+        if "echo" in stripped or "::warning::" in stripped or ">&2" in stripped:
+            for ident in sensitive_idents:
+                assert f"${ident}" not in stripped and f"${{{ident}}}" not in stripped, (
+                    f"sensitive identifier interpolated in log output: {stripped}"
+                )
+    assert found_mask_lines == allowed_mask_lines
 
     expr_re = re.compile(re.escape(EXPR_OPEN) + r"\s*([A-Za-z0-9_.-]+)\s*" + re.escape(EXPR_CLOSE))
 
@@ -578,7 +636,6 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
         secrets_ctx: dict[str, str],
         vars_ctx: dict[str, str],
         outputs_ctx: dict[str, str],
-        token_output: str,
         masked_values: set[str],
     ) -> dict[str, str]:
         resolved: dict[str, str] = {}
@@ -591,10 +648,6 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
                     if val:
                         masked_values.add(val)
                     return val
-                if ref == "steps.app_token.outputs.token":
-                    if token_output:
-                        masked_values.add(token_output)
-                    return token_output
                 if ref.startswith("vars."):
                     return vars_ctx.get(ref.removeprefix("vars."), "")
                 if ref.startswith("needs.release.outputs."):
@@ -610,10 +663,28 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
             masked = masked.replace(value, "***")
         return masked
 
+    def _simulate_runner_events(
+        commands: list[tuple[str, str]],
+        masked_values: set[str],
+    ) -> list[str]:
+        """Simulate ActionCommandManager (::add-mask::) and FileCommandManager (GITHUB_OUTPUT)."""
+        debug_lines: list[str] = []
+        for kind, payload in commands:
+            if kind == "add-mask":
+                # ActionCommandManager registers the secret before logging Processed debug output.
+                masked_values.add(payload)
+                debug_lines.append(f"##[debug]Processed: ::add-mask::{payload}")
+            elif kind == "output":
+                name, value = payload.split("=", 1)
+                debug_lines.append(f"##[debug]Set output {name} = {value}")
+        return debug_lines
+
     app_id = "984321"
+    app_slug = "example-internal-catalog-app"
     owner = "example-org-alpha"
     repo = "example-catalog-consumer"
     priv_key = "fake" + "-pem-material"
+    app_jwt = "fake" + "-app-jwt"
     inst_token = "fake" + "-install-token"
     tag = "v0.19.0"
     version = "0.19.0"
@@ -621,7 +692,7 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
 
     outputs_ctx = {"tag": tag, "version": version, "commit_sha": commit_sha}
 
-    # Scenario 1: full configuration across all 3 steps.
+    # Scenario 1: full configuration across both steps, including ACTIONS_STEP_DEBUG=true logs.
     full_secrets = {
         "CATALOG_SYNC_APP_ID": app_id,
         "CATALOG_SYNC_TARGET_OWNER": owner,
@@ -634,15 +705,6 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
         secrets_ctx=full_secrets,
         vars_ctx={},
         outputs_ctx=outputs_ctx,
-        token_output=inst_token,
-        masked_values=full_masked,
-    )
-    tok_with = _resolve_mapping(
-        token_with_map,
-        secrets_ctx=full_secrets,
-        vars_ctx={},
-        outputs_ctx=outputs_ctx,
-        token_output=inst_token,
         masked_values=full_masked,
     )
     disp_env = _resolve_mapping(
@@ -650,38 +712,41 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
         secrets_ctx=full_secrets,
         vars_ctx={},
         outputs_ctx=outputs_ctx,
-        token_output=inst_token,
         masked_values=full_masked,
+    )
+    step0_debug = _simulate_runner_events([("output", "ready=true")], full_masked)
+    step1_debug = _simulate_runner_events(
+        [
+            ("add-mask", app_jwt),
+            ("add-mask", app_slug),
+            ("add-mask", inst_token),
+        ],
+        full_masked,
     )
     full_log_lines = [
         "env:",
         *(f"  {k}: {v}" for k, v in prep_env.items()),
-        "with:",
-        *(f"  {k}: {v}" for k, v in tok_with.items()),
-        (
-            f"Token requested for {tok_with['owner']}/{tok_with['repositories']}"
-            f" with app {tok_with['app-id']}"
-        ),
+        *step0_debug,
         "env:",
         *(f"  {k}: {v}" for k, v in disp_env.items()),
+        *step1_debug,
         f"gh api repos/{disp_env['TARGET_OWNER']}/{disp_env['TARGET_REPO']}/dispatches",
     ]
     full_masked_log = _mask_log("\n".join(full_log_lines), full_masked)
-    for sensitive in (app_id, owner, repo, priv_key, inst_token):
+    for sensitive in (app_id, app_slug, owner, repo, priv_key, app_jwt, inst_token):
         assert sensitive not in full_masked_log
     for expected_masked in (
         "  APP_ID: ***",
+        "  APP_PRIVATE_KEY: ***",
         "  TARGET_OWNER: ***",
         "  TARGET_REPO: ***",
-        "  app-id: ***",
-        "  private-key: ***",
-        "  owner: ***",
-        "  repositories: ***",
-        "Token requested for ***/*** with app ***",
-        "  GH_TOKEN: ***",
+        "##[debug]Set output ready = true",
+        "##[debug]Processed: ::add-mask::***",
         "gh api repos/***/***/dispatches",
     ):
         assert expected_masked in full_masked_log, f"expected masked line: {expected_masked}"
+    assert "Set output app-slug" not in full_masked_log
+    assert "Set output token" not in full_masked_log
     assert tag in full_masked_log
     assert version in full_masked_log
     assert commit_sha in full_masked_log
@@ -698,7 +763,6 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
         secrets_ctx=partial_secrets,
         vars_ctx={},
         outputs_ctx=outputs_ctx,
-        token_output="",
         masked_values=partial_masked,
     )
     warning_match = re.search(r'(?m)^\s*echo\s+"(::warning::[^"]+)"\s*$', prepare_script)
@@ -723,12 +787,17 @@ def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> Non
         secrets_ctx={},
         vars_ctx={"CATALOG_SYNC_TARGET_REPO": repo},
         outputs_ctx=outputs_ctx,
-        token_output="",
         masked_values=neg_masked,
     )
     neg_log = _mask_log(f"  TARGET_REPO: {neg_env['TARGET_REPO']}", neg_masked)
     assert repo in neg_log
     assert neg_masked == set()
+
+    # Scenario 4: negative control confirming ACTIONS_STEP_DEBUG exposes unmasked `app-slug`.
+    legacy_masked: set[str] = {app_id}
+    legacy_debug = _simulate_runner_events([("output", f"app-slug={app_slug}")], legacy_masked)
+    legacy_log = _mask_log("\n".join(legacy_debug), legacy_masked)
+    assert f"##[debug]Set output app-slug = {app_slug}" in legacy_log
 
 
 def test_pack_template_stays_agnostic_without_catalog_dispatch() -> None:
@@ -797,13 +866,16 @@ def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
         "secrets.CATALOG_SYNC_TARGET_OWNER",
         "secrets.CATALOG_SYNC_TARGET_REPO",
         "secrets.CATALOG_SYNC_APP_PRIVATE_KEY",
-        "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
+        "actions/create-github-app-token",
+        "ACTIONS_STEP_DEBUG",
+        "app-slug",
+        "/installation/token",
+        "CATALOG_SYNC_APP_PRIVATE_KEY",
+        "ready == 'true'",
         "github.repository == 'dominato-labs/kuara'",
         "harness/packs/github/templates/workflows/release.yml",
         "tests/harness/test_workflows.py",
-        "permission-contents: write",
         "contents: write",
-        "with:",
         "Re-run failed jobs",
     ):
         assert token in text, f"missing required ADR detail: {token}"
