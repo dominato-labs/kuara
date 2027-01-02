@@ -7,7 +7,7 @@
   - Verificação: `uv run python scripts/harness/verify.py --fast`
   - _Requisitos: 4.1, 4.4_
 
-- [ ] 2. Implementar `.github/workflows/seal-baseline.yml` e atualizar `tests/harness/test_workflows.py`
+- [x] 2. Implementar `.github/workflows/seal-baseline.yml` e atualizar `tests/harness/test_workflows.py`
   - Atualizar `tests/harness/test_workflows.py` primeiro (Red -> Green) para declarar exatamente `["ci.yml", "release.yml", "seal-baseline.yml"]`, validar `permissions: {}` no topo e `contents: write` exclusivamente no job `seal` para `seal-baseline.yml` (mantendo `contents: read` para `ci.yml` e `release.yml`), manter proibição de `write-all`, `id-token`, `packages:` e `actions:`, pinagem SHA-40 e ausência de `${{` em `run:`.
   - Criar `.github/workflows/seal-baseline.yml` seguindo integralmente o design aprovado no Gate 2 (gatilho exclusivo `workflow_dispatch`, inputs obrigatórios `branch` e `expected_sha`, `permissions: {}`, `concurrency` com `cancel-in-progress: false`, job `seal` com `if: github.ref == 'refs/heads/main'`, `timeout-minutes: 10`, `permissions: contents: write`, validação Python pré-checkout, `actions/checkout` SHA-40 com `persist-credentials: false`, conferência de `HEAD == EXPECTED_SHA` e ADR em `docs/adr/` contra `origin/main`, selagem `python3` stdlib-only sem `GH_TOKEN`, commit exclusivo de `harness/baseline.json` com `-c core.hooksPath=/dev/null` e push via `GIT_CONFIG_*` + `::add-mask::` sem `--force`).
   - Verificação: `uv run pytest tests/harness/test_workflows.py -q && uv run python scripts/harness/verify.py --fast`

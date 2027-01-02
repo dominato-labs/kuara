@@ -1,0 +1,131 @@
+# seal-baseline - selagem humana manual de harness/baseline.json via workflow_dispatch (ADR-0022).
+name: seal-baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Target feature branch (feat|fix|chore/<slug>)"
+        required: true
+        type: string
+      expected_sha:
+        description: "Expected HEAD commit SHA-40 of the target branch (anti-TOCTOU lock)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: seal-baseline-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  seal:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Validate inputs
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          branch = os.environ.get("TARGET_BRANCH", "")
+          expected_sha = os.environ.get("EXPECTED_SHA", "")
+
+          def fail(msg: str) -> None:
+              print(msg, file=sys.stderr)
+              sys.exit(1)
+
+          if not branch or len(branch) > 128:
+              fail("Invalid branch: must be non-empty and at most 128 characters.")
+          if "\r" in branch or "\n" in branch or any(ch.isspace() for ch in branch):
+              fail("Invalid branch: whitespace and control line breaks are not allowed.")
+          if branch in ("main", "master"):
+              fail("Invalid branch: protected branches main and master are not allowed.")
+          if branch.startswith("-"):
+              fail("Invalid branch: must not start with '-'.")
+          if branch.endswith(("/", ".", ".lock")):
+              fail("Invalid branch: must not end with '/', '.', or '.lock'.")
+          if any(tok in branch for tok in ("..", "//", "@{", "/.")):
+              fail("Invalid branch: contains disallowed ref sequence.")
+          if re.fullmatch(r"(?:feat|fix|chore)/[A-Za-z0-9._/-]+", branch) is None:
+              fail("Invalid branch: must match ^(feat|fix|chore)/[A-Za-z0-9._/-]+$.")
+          for segment in branch.split("/")[1:]:
+              if segment.startswith(".") or segment.endswith(".lock"):
+                  fail("Invalid branch: path segments must not start with '.' or end with '.lock'.")
+
+          if re.fullmatch(r"[0-9a-f]{40}", expected_sha) is None:
+              fail("Invalid expected_sha: must match ^[0-9a-f]{40}$.")
+          PY
+
+      - name: Checkout target branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify expected SHA and ADR presence
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head_sha="$(git -c core.hooksPath=/dev/null rev-parse HEAD)"
+          if [ "${head_sha}" != "${EXPECTED_SHA}" ]; then
+            echo "Target branch HEAD (${head_sha}) does not match expected_sha (${EXPECTED_SHA})." >&2
+            exit 1
+          fi
+          auth_header="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth_header}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+            git -c core.hooksPath=/dev/null fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          adr_files="$(git -c core.hooksPath=/dev/null diff --name-only --diff-filter=AM origin/main...HEAD -- docs/adr/ | grep -E '^docs/adr/.+\.md$' | grep -vx 'docs/adr/0000-template.md' || true)"
+          if [ -z "${adr_files}" ]; then
+            echo "Refusing to seal baseline: at least one ADR in docs/adr/*.md (excluding 0000-template.md) is required in origin/main...HEAD." >&2
+            exit 1
+          fi
+
+      - name: Seal baseline and verify controls
+        run: |
+          set -euo pipefail
+          python3 scripts/harness/check_tamper.py --update
+          python3 scripts/harness/check_controls.py
+
+      - name: Commit and push sealed baseline
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status_lines="$(git -c core.hooksPath=/dev/null status --porcelain)"
+          if [ -z "${status_lines}" ]; then
+            echo "baseline.json is already up to date; nothing to commit or push."
+            exit 0
+          fi
+          if [ "${status_lines}" != " M harness/baseline.json" ] && [ "${status_lines}" != "?? harness/baseline.json" ]; then
+            echo "Unexpected working tree changes outside harness/baseline.json:" >&2
+            printf '%s\n' "${status_lines}" >&2
+            exit 1
+          fi
+          git -c core.hooksPath=/dev/null add -- harness/baseline.json
+          git -c core.hooksPath=/dev/null \
+            -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(harness): seal baseline.json via workflow_dispatch"
+          auth_header="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth_header}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+            git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/${TARGET_BRANCH}"
