@@ -15,9 +15,9 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Spec Par:** n/a
 - **Worktree / Branch:** `wt-catalog-sync-dispatch` (`chore/catalog-sync-in-memory-token`)
 - **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`), 4 (`Implement`) e Tarefas 1 a 9 (`D8`, `D9` e `D10` concluídas)
-- **Em andamento:** nenhum
+- **Em andamento:** revalidação do PR #51 após correção do tratamento de falhas de revogação
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** nenhum (aguardando revisão e merge manual do PR complementar pós-#50)
+- **Próximo passo:** confirmar o novo parecer de release e o check `verify` antes do merge manual
 
 ## Gates
 
@@ -28,7 +28,9 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 
 ## Recall (Decisões Recentes)
 
-- 2027-01-02 - Substituir `actions/create-github-app-token` por emissão e revogação direta do token de instalação em memória sem gravar `app-slug` nem `token` em `$GITHUB_OUTPUT`, mascarando `app_slug`/`app_jwt`/`install_token` via `::add-mask::` e distinguindo a ausência de `CATALOG_SYNC_APP_PRIVATE_KEY` no `ADR-0020` (`D10`) - elimina exposição de `app-slug` em `##[debug]Set output` sob `ACTIONS_STEP_DEBUG`.
+- PR #51 - O `cleanup` descartava a resposta de revogação e ocultava erros de transporte. Agora, o sucesso requer HTTP `204` com transporte bem-sucedido. Outros resultados geram aviso sem dados sensíveis e preservam o código de saída original. A resposta da emissão usa arquivo temporário de acesso restrito, removido após a leitura.
+
+- 2027-01-02 - Substituir `actions/create-github-app-token` por emissão e revogação direta do token de instalação pela API REST sem gravar `app-slug` nem `token` em `$GITHUB_OUTPUT`, mascarando `app_slug`/`app_jwt`/`install_token` via `::add-mask::` e distinguindo a ausência de `CATALOG_SYNC_APP_PRIVATE_KEY` no `ADR-0020` (`D10`) - elimina exposição de `app-slug` em `##[debug]Set output` sob `ACTIONS_STEP_DEBUG`.
 
 - 2027-01-02 - Migrar `CATALOG_SYNC_APP_ID`, `CATALOG_SYNC_TARGET_OWNER` e `CATALOG_SYNC_TARGET_REPO` de `vars.*` para `secrets.*` no Environment `catalog-dispatch` e testar mascaramento com valores fictícios (`D9`) - impede impressão dos identificadores no cabeçalho `env:` do runner antes de `prepare` e nos logs de `actions/create-github-app-token`.
 - 2027-01-02 - Parametrizar destino exclusivamente no Environment `catalog-dispatch` sem defaults literais e validar entradas no step `prepare` antes de emitir o token (`D8`) - remove identificadores do consumidor do repositório público e documenta recuperação via reexecução isolada do job falho.

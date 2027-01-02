@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Protocol, cast
@@ -569,6 +570,77 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
     )
     normalized_script = " ".join(script.split())
     assert expected_payload in normalized_script
+
+
+@pytest.mark.parametrize(
+    ("http_status", "curl_exit", "dispatch_exit", "warns"),
+    [
+        ("204", 0, 0, False),
+        ("200", 0, 0, True),
+        ("500", 0, 0, True),
+        ("000", 28, 0, True),
+        ("204", 18, 0, True),
+        ("204", 0, 1, False),
+        ("500", 0, 1, True),
+    ],
+)
+def test_dispatch_catalog_sync_revocation_preserves_dispatch_result(
+    tmp_path: Path, http_status: str, curl_exit: int, dispatch_exit: int, warns: bool
+) -> None:
+    text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+    job = _section_block(_section_block(text, "jobs:"), "dispatch-catalog-sync:")
+    script = _extract_run_blocks(_extract_steps(job)[1])[0]
+    cleanup, separator, _ = script[script.index("cleanup() {") :].partition("trap cleanup EXIT")
+    assert separator
+
+    response_file = tmp_path / "response"
+    response_file.touch()
+    stub = r"""
+set -euo pipefail
+resp_file=$1
+install_token=fixture-credential
+curl() {
+  printf 'DELETE\n' >> calls
+  [[ " $* " == *" --request DELETE "* ]] || return 99
+  [[ "${!#}" == https://api.github.com/installation/token ]] || return 99
+  [[ " $* " == *" --output /dev/null "* ]] || return 99
+  if [[ " $* " == *" -w %{http_code} "* ]]; then
+    printf '%s' "$http_status"
+  fi
+  return "$curl_exit"
+}
+http_status=$2
+curl_exit=$3
+dispatch() {
+  printf 'POST\n' >> calls
+  return "$1"
+}
+"""
+    result = subprocess.run(
+        [
+            "bash",
+            "--noprofile",
+            "--norc",
+            "-c",
+            stub + cleanup + separator + '\ndispatch "$4"\n',
+            "test-workflow",
+            str(response_file),
+            http_status,
+            str(curl_exit),
+            str(dispatch_exit),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == dispatch_exit
+    assert not response_file.exists()
+    assert (tmp_path / "calls").read_text(encoding="utf-8") == "POST\nDELETE\n"
+    assert result.stderr == ""
+    expected_warning = "::warning::Could not confirm GitHub App installation token revocation.\n"
+    assert result.stdout == (expected_warning if warns else "")
 
 
 def test_dispatch_catalog_sync_masks_dummy_identifiers_across_all_steps() -> None:
