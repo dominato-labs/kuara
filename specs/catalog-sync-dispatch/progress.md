@@ -1,8 +1,8 @@
 # Progresso: catalog-sync-dispatch
 
 - **Feature:** `catalog-sync-dispatch` em `specs/catalog-sync-dispatch/`
-- **Fase atual:** Implement
-- **Última atualização:** 2027-01-01
+- **Fase atual:** Review
+- **Última atualização:** 2027-01-02
 
 Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para retomadas rápidas; detalhes históricos ficam arquivados em `design.md` e `docs/adr/`.
 
@@ -14,17 +14,17 @@ Memória paginada entre sessões: mantenha o **Core State** enxuto no topo para 
 - **Handoff Origem:** n/a
 - **Spec Par:** n/a
 - **Worktree / Branch:** `wt-catalog-sync-dispatch` (`chore/catalog-sync-dispatch`)
-- **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`), Tarefa 1 (`release.yml` + testes) e Tarefa 2 (`ADR-0020`)
-- **Em andamento:** Tarefa 3 (`verify.py` completo e auditorias independentes)
+- **Concluído:** Gates 1 (`Specify`), 2 (`Design`), 3 (`Tasks`), Gate 4 (`Implement`) e Tarefas 1, 2 e 3
+- **Em andamento:** nenhum
 - **Bloqueios e anti-loop:** nenhum
-- **Próximo passo:** executar `verify.py` completo, revisar `git diff --stat origin/main` e obter `VEREDITO: PASS` de `code-reviewer` e `security-auditor`
+- **Próximo passo:** nenhum (pronto para abertura de Pull Request)
 
 ## Gates
 
 - [x] Gate 1 (Specify): sensor=`pass` (`SPEC VALID`) | human=`approved` — aprovado pela governança permanente da spec em thread
 - [x] Gate 2 (Design): sensor=`pass` (`SPEC VALID` com `## Segurança`) | human=`approved` — revisão arquitetural `APROVADO` (recomendações D7 incorporadas) e aprovado pela governança da thread
 - [x] Gate 3 (Tasks): sensor=`pass` (`SPEC VALID`) | human=`approved` — aprovado pela governança permanente da spec em thread
-- [-] Gate 4 (Implement): sensor=`pending` | human=`pending` — `verify.py` completo verde + `VEREDITO: PASS` independente
+- [x] Gate 4 (Implement): sensor=`pass` (`ALL GATES PASSED`, 17 gates) | human=`approved` — auditorias independentes `code-reviewer` e `security-auditor` concluídas com `VEREDITO: PASS`
 
 ## Recall (Decisões Recentes)
 
