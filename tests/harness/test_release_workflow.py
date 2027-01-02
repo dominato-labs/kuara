@@ -396,23 +396,32 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
     perms = _section_block(dispatch_job, "permissions:")
     assert _parse_simple_mapping(perms) == {"contents": "read"}
     assert "actions/checkout" not in dispatch_job
+    assert all("||" not in ln for ln in dispatch_job.splitlines() if EXPR_OPEN in ln)
 
     steps = _extract_steps(dispatch_job)
     assert len(steps) == 3
 
-    warn_step = steps[0]
-    assert "if: vars.CATALOG_SYNC_APP_ID == ''" in [ln.strip() for ln in warn_step.splitlines()]
-    warn_run = "\n".join(_extract_run_blocks(warn_step))
-    assert "::warning::" in warn_run
-    assert "exit 0" in warn_run
+    prepare_step = steps[0]
+    prepare_lines = [ln.strip() for ln in prepare_step.splitlines()]
+    assert "id: prepare" in prepare_lines
+    assert not any(ln.startswith("uses:") for ln in prepare_lines)
+    prepare_env_block = _section_block(prepare_step, "env:")
+    assert "||" not in prepare_env_block
+    prepare_env = _parse_simple_mapping(prepare_env_block)
+    assert prepare_env == {
+        "APP_ID": f"{EXPR_OPEN} vars.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
+        "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
+        "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
+        "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
+        "TARGET_OWNER": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "TARGET_REPO": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
+    }
 
     token_step = steps[1]
+    assert "||" not in token_step
     token_lines = [ln.strip() for ln in token_step.splitlines()]
     assert "id: app_token" in token_lines
-    assert (
-        "if: vars.CATALOG_SYNC_APP_ID != '' && !contains(needs.release.outputs.version, '-')"
-        in token_lines
-    )
+    assert "if: steps.prepare.outputs.ready == 'true'" in token_lines
     assert "uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" in [
         ln.split("#", 1)[0].strip() for ln in token_lines
     ]
@@ -420,12 +429,16 @@ def test_dispatch_catalog_sync_job_security_invariants() -> None:
     assert token_with == {
         "app-id": f"{EXPR_OPEN} vars.CATALOG_SYNC_APP_ID {EXPR_CLOSE}",
         "private-key": f"{EXPR_OPEN} secrets.CATALOG_SYNC_APP_PRIVATE_KEY {EXPR_CLOSE}",
-        "owner": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER || 'dominato-labs' {EXPR_CLOSE}",
-        "repositories": (
-            f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO || 'kuara-landing' {EXPR_CLOSE}"
-        ),
+        "owner": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "repositories": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
         "permission-contents": "write",
     }
+
+    dispatch_step = steps[2]
+    assert "||" not in dispatch_step
+    assert "if: steps.prepare.outputs.ready == 'true'" in [
+        ln.strip() for ln in dispatch_step.splitlines()
+    ]
 
 
 def test_dispatch_catalog_sync_validation_and_payload() -> None:
@@ -435,8 +448,51 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
 
     steps = _extract_steps(dispatch_job)
     assert len(steps) == 3
+
+    prepare_step = steps[0]
+    prepare_runs = _extract_run_blocks(prepare_step)
+    assert len(prepare_runs) == 1
+    prepare_script = prepare_runs[0]
+    assert EXPR_OPEN not in prepare_script
+    assert "set -euo pipefail" in prepare_script
+
+    missing_cfg_match = re.search(
+        r'(?ms)if \[ -z "\$\{APP_ID\}" \] \|\| \[ -z "\$\{TARGET_OWNER\}" \] '
+        r'\|\| \[ -z "\$\{TARGET_REPO\}" \]; then\n(.*?)\nfi',
+        prepare_script,
+    )
+    assert missing_cfg_match is not None, "missing Environment variables guard"
+    missing_cfg_branch = missing_cfg_match.group(1)
+    assert "::warning::" in missing_cfg_branch
+    assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in missing_cfg_branch
+    assert missing_cfg_branch.find("ready=false") < missing_cfg_branch.find("exit 0")
+
+    idx_prerelease = prepare_script.find("*-*")
+    idx_tag_re = prepare_script.find(r"^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$")
+    idx_ready_true = prepare_script.find('echo "ready=true" >> "$GITHUB_OUTPUT"')
+    assert idx_prerelease >= 0
+    assert idx_tag_re >= 0
+    assert idx_ready_true >= 0
+    assert idx_prerelease < idx_tag_re < idx_ready_true
+
+    prerelease_segment = prepare_script[idx_prerelease:idx_tag_re]
+    assert "::warning::" in prerelease_segment
+    assert 'echo "ready=false" >> "$GITHUB_OUTPUT"' in prerelease_segment
+    assert prerelease_segment.find("ready=false") < prerelease_segment.find("exit 0")
+
+    assert "^[0-9a-f]{40}$" in prepare_script
+    assert "^[A-Za-z0-9_.-]+$" in prepare_script
+    assert '*".."*' in prepare_script
+    assert '"." | ".."' in prepare_script or ("'.'" in prepare_script and "'..'" in prepare_script)
+    assert '[ "${TAG}" = "v${VERSION}" ]' in prepare_script
+    assert prepare_script.rfind('echo "ready=true" >> "$GITHUB_OUTPUT"') > prepare_script.find(
+        '*".."*'
+    )
+
     dispatch_step = steps[2]
-    assert "if: vars.CATALOG_SYNC_APP_ID != ''" in [ln.strip() for ln in dispatch_step.splitlines()]
+    assert "if: steps.prepare.outputs.ready == 'true'" in [
+        ln.strip() for ln in dispatch_step.splitlines()
+    ]
 
     env_map = _parse_simple_mapping(_section_block(dispatch_step, "env:"))
     assert env_map == {
@@ -444,12 +500,8 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
         "TAG": f"{EXPR_OPEN} needs.release.outputs.tag {EXPR_CLOSE}",
         "VERSION": f"{EXPR_OPEN} needs.release.outputs.version {EXPR_CLOSE}",
         "COMMIT_SHA": f"{EXPR_OPEN} needs.release.outputs.commit_sha {EXPR_CLOSE}",
-        "TARGET_OWNER": (
-            f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER || 'dominato-labs' {EXPR_CLOSE}"
-        ),
-        "TARGET_REPO": (
-            f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO || 'kuara-landing' {EXPR_CLOSE}"
-        ),
+        "TARGET_OWNER": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_OWNER {EXPR_CLOSE}",
+        "TARGET_REPO": f"{EXPR_OPEN} vars.CATALOG_SYNC_TARGET_REPO {EXPR_CLOSE}",
     }
 
     run_blocks = _extract_run_blocks(dispatch_step)
@@ -458,23 +510,11 @@ def test_dispatch_catalog_sync_validation_and_payload() -> None:
     assert EXPR_OPEN not in script
     assert "set -euo pipefail" in script
 
-    idx_prerelease = script.find("*-*")
     idx_token_check = script.find('[ -n "${GH_TOKEN}" ]')
     idx_api = script.find("gh api")
-    assert idx_prerelease >= 0
     assert idx_token_check >= 0
     assert idx_api >= 0
-    assert idx_prerelease < idx_token_check < idx_api
-    prerelease_segment = script[idx_prerelease:idx_token_check]
-    assert "::warning::" in prerelease_segment
-    assert "exit 0" in prerelease_segment
-
-    assert r"^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$" in script
-    assert "^[0-9a-f]{40}$" in script
-    assert "^[A-Za-z0-9_.-]+$" in script
-    assert '*".."*' in script
-    assert '"." | ".."' in script or ("'.'" in script and "'..'" in script)
-    assert '[ "${TAG}" = "v${VERSION}" ]' in script
+    assert idx_token_check < idx_api
 
     expected_payload = (
         'jq -n --arg tag "$TAG" --arg version "$VERSION" --arg commit_sha "$COMMIT_SHA"'
@@ -490,7 +530,6 @@ def test_pack_template_stays_agnostic_without_catalog_dispatch() -> None:
     text = RELEASE_TEMPLATE_PATH.read_text(encoding="utf-8")
     for forbidden in (
         "dispatch-catalog-sync",
-        "kuara-landing",
         "catalog-dispatch",
         "CATALOG_SYNC_",
         "create-github-app-token",
@@ -536,6 +575,7 @@ def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
         "- Status: Accepted",
         "## Context",
         "## Decision",
+        "### Recuperação operacional",
         "## Consequences",
     ):
         assert heading_or_meta in text, f"missing required ADR section/meta: {heading_or_meta}"
@@ -544,19 +584,22 @@ def test_adr_0020_records_cross_repo_catalog_sync_dispatch() -> None:
         "kuara-catalog-release",
         "dispatch-catalog-sync",
         "catalog-dispatch",
-        "dominato-catalog-sync",
+        "CATALOG_SYNC_APP_ID",
+        "CATALOG_SYNC_TARGET_OWNER",
+        "CATALOG_SYNC_TARGET_REPO",
         "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
-        "dominato-labs/kuara-landing",
         "github.repository == 'dominato-labs/kuara'",
         "harness/packs/github/templates/workflows/release.yml",
         "tests/harness/test_workflows.py",
         "permission-contents: write",
         "contents: write",
         "with:",
+        "Re-run failed jobs",
     ):
         assert token in text, f"missing required ADR detail: {token}"
 
     assert "draft" in lowered
     assert "pré-release" in lowered or "prerelease" in lowered
     assert "fork" in lowered
+    assert "recuperação operacional" in lowered
     assert "{" + "{" not in text, "ADR must not contain literal double opening braces"
